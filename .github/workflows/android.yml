@@ -23,3 +23,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash ci/release.sh
+  emulator:
+    runs-on: ubuntu-latest
+    needs: apk
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-validation-build
+      - name: Sign ephemeral emulator build
+        run: |
+          keytool -genkeypair -alias test -keystore test.p12 -storepass android -keyalg RSA -dname CN=Smoke
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:android --out test.apk aligned.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          script: bash ci/smoke.sh
