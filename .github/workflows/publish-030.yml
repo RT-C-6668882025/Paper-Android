@@ -1,0 +1,38 @@
+name: Publish verified Paper 0.3.0
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-030.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VALIDATED: d5dfe3831a04f7fae263c554c9ea682f650e54ad
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 6
+      - name: Confirm successful Android tests and unchanged app
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$VALIDATED" HEAD -- src ci release
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52298534611/jobs" > "$RUNNER_TEMP/tested.json"
+          jq -e --arg sha "$VALIDATED" '[.jobs[] | select(.head_sha==$sha and .conclusion=="success") | .name] | sort == ["apk","emulator","gateway"]' "$RUNNER_TEMP/tested.json"
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-validation-build
+          github-token: ${{ github.token }}
+          run-id: 52298534611
+      - name: Test updated relay
+        run: cd gateway && npm ci --ignore-scripts --no-audit && node test.mjs
+        env:
+          GH_TOKEN: ''
+      - name: Verify APK and publish at the current branch head
+        run: bash ci/release.sh

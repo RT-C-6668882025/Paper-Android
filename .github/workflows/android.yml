@@ -8,6 +8,7 @@ on:
       - '.github/workflows/gateway.yml'
       - 'README.md'
       - '.github/workflows/android.yml'
+      - '.github/workflows/publish-030.yml'
 permissions:
   contents: read
 jobs:
