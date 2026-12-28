@@ -1,0 +1,28 @@
+services:
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PAPER_HOST: ${PAPER_HOST:?set PAPER_HOST}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - config:/config
+  paper:
+    build: .
+    network_mode: service:edge
+    depends_on: [edge]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PUBLIC_URL: https://${PAPER_HOST:?set PAPER_HOST}
+      DEVICE_KEY: ${DEVICE_KEY:?set DEVICE_KEY}
+      OWNER_KEY: ${OWNER_KEY:?set OWNER_KEY}
+volumes:
+  tls:
+  config:

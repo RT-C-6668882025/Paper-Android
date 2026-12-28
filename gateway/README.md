@@ -9,3 +9,20 @@
 5. 手机停止共享后不会继续响应操作。网关上的 OAuth 令牌有效 15 分钟，期限内会访问同一网关的新共享会话，切换信任方前应重启网关并轮换口令。撤回共享不能删除客户端已经取得的内容。
 
 网关临时接触明文页面内容。只适用于可信个人设备与单用户客户端，不可作为开放的多租户服务。真实域名和客户端还需联调。
+
+## 独立服务器的 Docker 方式
+
+此方案需要独立域名、Docker Compose v2，以及可用的 80 和 443 端口。已有 Nginx 的服务器应采用上面的反向代理方案，保留现有服务。保持网关单实例，依赖常驻内存，不能直接部署为无状态函数。复制以下步骤前先将示例域名替换成自己的域名并配置 DNS。
+
+~~~sh
+cd gateway
+umask 077
+test ! -e .env && (
+  echo PAPER_HOST=paper.example.org
+  echo DEVICE_KEY=$(openssl rand -hex 32)
+  echo OWNER_KEY=$(openssl rand -hex 32)
+) > .env
+docker compose up -d --build
+~~~
+
+不要提交 .env 文件。容器构建阶段会运行网关测试。Caddy 负责外部 HTTPS，网关只监听共享网络命名空间内的回环地址。

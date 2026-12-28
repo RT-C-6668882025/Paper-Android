@@ -9,3 +9,6 @@ out/
 pdf/
 android-14/
 node_modules/
+
+.env
+.env.*
