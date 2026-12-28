@@ -1,0 +1,10 @@
+*.p12
+pw
+*.apk*
+*.jar
+*.aar
+*.zip
+classes/
+out/
+pdf/
+android-14/
