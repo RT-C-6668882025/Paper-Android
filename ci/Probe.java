@@ -31,7 +31,15 @@ public class Probe extends Instrumentation {
    for(String name:new String[]{"read_page","preview_page","add_text"}){
     String req=Mcp.obj("jsonrpc","2.0","id",3,"method","tools/call","params",Mcp.obj("name",name,"arguments",Mcp.obj("text","example","revision",m.rev,"x",0.1,"y",0.2,"size",1))).toString();
     String res=post(m.token,req);
-    if(!res.contains(name.equals("read_page")?"world":name.equals("preview_page")?"image/jpeg":"pending"))throw new AssertionError(name);
+    org.json.JSONObject result=new org.json.JSONObject(res.substring(res.indexOf('{'))).getJSONObject("result");
+    org.json.JSONObject part=result.getJSONArray("content").getJSONObject(0);
+    if(result.optBoolean("isError"))throw new AssertionError(name+": "+part);
+    if(name.equals("preview_page")){
+     if(!part.getString("mimeType").equals("image/jpeg"))throw new AssertionError("mime");
+     byte[] raw=android.util.Base64.decode(part.getString("data"),0);
+     Bitmap preview=BitmapFactory.decodeByteArray(raw,0,raw.length);
+     if(preview==null||preview.getWidth()!=80||preview.getHeight()!=90)throw new AssertionError("jpeg");
+    }else if(!part.getString("text").contains(name.equals("read_page")?"world":"pending"))throw new AssertionError(name);
     if(name.equals("add_text")&&!post(m.token,req.replace(m.rev,"expired")).contains("isError"))throw new AssertionError("stale");
    }
   }finally{m.close();}
