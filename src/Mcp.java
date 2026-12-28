@@ -51,7 +51,7 @@ final class Mcp implements Closeable {
   if(method.equals("initialize")){
    String v=p.optString("protocolVersion");
    if(!Arrays.asList("2025-03-26","2025-06-18","2025-11-25").contains(v))v="2025-06-18";
-   result=obj("protocolVersion",v,"serverInfo",obj("name","paper-android","version","0.3.0"),"capabilities",obj("tools",obj("listChanged",false)));
+   result=obj("protocolVersion",v,"serverInfo",obj("name","paper-android","version","0.4.0"),"capabilities",obj("tools",obj("listChanged",false)));
   }else if(method.equals("ping"))result=obj();
   else if(method.equals("tools/list"))result=obj("tools",tools());
   else if(method.equals("tools/call")){

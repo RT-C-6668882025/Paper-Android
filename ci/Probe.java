@@ -44,6 +44,70 @@ public class Probe extends Instrumentation {
    }
   }finally{m.close();}
  }
+ void snap(Home h,String label)throws Exception{
+  waitForIdleSync();Thread.sleep(350);
+  Bitmap[] b=new Bitmap[1];runOnMainSync(()->{
+   android.view.View v=h.getWindow().getDecorView();
+   float f=Math.min(1,640f/Math.max(v.getHeight(),v.getWidth()));
+   b[0]=Bitmap.createBitmap(Math.round(v.getWidth()*f),Math.round(v.getHeight()*f),Bitmap.Config.ARGB_8888);
+   Canvas c=new Canvas(b[0]);c.scale(f,f);v.draw(c);
+  });
+  ByteArrayOutputStream out=new ByteArrayOutputStream();b[0].compress(Bitmap.CompressFormat.JPEG,84,out);
+  String data=android.util.Base64.encodeToString(out.toByteArray(),2);
+  for(int i=0;i<data.length();i+=2400)android.util.Log.i("PaperShot",label+"="+data.substring(i,Math.min(i+2400,data.length())));
+ }
+ void waitPage(Home h)throws Exception{
+  for(int i=0;i<80;i++){waitForIdleSync();if(h.preview!=null&&!h.busy)return;Thread.sleep(100);}
+  throw new AssertionError("render timed out");
+ }
+ void event(Board b,int kind,float x,float y){
+  long time=SystemClock.uptimeMillis();android.view.MotionEvent e=android.view.MotionEvent.obtain(time,time,kind,x,y,0);b.dispatchTouchEvent(e);e.recycle();
+ }
+ void ui(File doc)throws Exception{
+  android.content.Intent intent=new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+  Home h=(Home)startActivitySync(intent);snap(h,"HOME");
+  runOnMainSync(()->{h.current=android.net.Uri.fromFile(doc);h.copy=doc;h.count=1;h.title="非谓语动词复习笔记.pdf";h.render();});
+  waitPage(h);snap(h,"PAGE");
+  for(int i=0;i<50&&h.board.hits.isEmpty();i++){waitForIdleSync();Thread.sleep(100);}
+  if(h.board.hits.isEmpty())throw new AssertionError("missing text hitboxes");
+  runOnMainSync(()->h.footer.getChildAt(0).performClick());snap(h,"SELECT");
+  runOnMainSync(()->h.mark("动名词作宾语",null));waitForIdleSync();Thread.sleep(350);
+  runOnMainSync(()->{
+   Board b=h.board;float x=b.page.left+b.selected.centerX()*b.s,y=b.page.top+b.selected.centerY()*b.s;
+   event(b,0,x,y);event(b,2,x+b.page.width()*.2f,y+b.page.height()*.13f);event(b,1,x+b.page.width()*.2f,y+b.page.height()*.13f);
+   if(b.x<.24f)throw new AssertionError("drag");
+   b.scaleAt(x,y,1.1f);if(b.zoom<=1)throw new AssertionError("zoom");
+  });snap(h,"MOVE");
+  runOnMainSync(()->h.board.finish());Thread.sleep(250);waitPage(h);
+  if(Engine.layers(h.copy,0).length()!=1)throw new AssertionError("layer save");
+  runOnMainSync(()->h.footer.getChildAt(3).performClick());waitForIdleSync();Thread.sleep(350);
+  runOnMainSync(()->{
+   Board b=h.board;
+   for(int j=0;j<2;j++){
+    float x=b.page.left+b.page.width()*.12f,y=b.page.top+b.page.height()*(.36f+.04f*j);
+    event(b,0,x,y);event(b,2,x+b.page.width()*.45f,y);event(b,1,x+b.page.width()*.45f,y);
+   }
+   h.history(false);if(b.strokes.size()!=1)throw new AssertionError("undo");
+   h.history(true);if(b.strokes.size()!=2)throw new AssertionError("redo");
+  });snap(h,"INK");
+  runOnMainSync(()->h.setRequestedOrientation(0));Thread.sleep(1400);snap(h,"WIDE");
+  if(h.board.getWidth()<h.board.getHeight())throw new AssertionError("rotate");
+  runOnMainSync(()->h.finish());
+ }
+ void sample(File f)throws Exception{
+  try(PDDocument doc=new PDDocument()){
+   PDPage page=new PDPage();doc.addPage(page);
+   try(PDPageContentStream ops=new PDPageContentStream(doc,page)){
+    String[] lines={"UNIT  06      /      ENGLISH GRAMMAR","Non-finite verbs","01   Gerunds as objects","I enjoy playing badminton.","She finished reading the book.","02   Infinitives of purpose","He came here to study English.","03   Practice","We decided ____ (take) the train.","Do you mind ____ (open) the door?"};
+    int[] y={730,667,589,541,502,361,310,208,150,110};
+    for(int i=0;i<lines.length;i++){
+     boolean strong=i==1||i==2||i==5||i==7;ops.beginText();ops.setFont(strong?PDType1Font.HELVETICA_BOLD:PDType1Font.HELVETICA,i==0?14:i==1?38:strong?23:20);
+     ops.setNonStrokingColor(i==0?0.02f:.09f,i==0?.34f:.14f,i==0?.78f:.22f);ops.newLineAtOffset(54,y[i]);ops.showText(lines[i]);ops.endText();
+    }
+   }
+   doc.save(f);
+  }
+ }
  public void onCreate(Bundle b){super.onCreate(b);start();}
  public void onStart(){
   Bundle result=new Bundle();
@@ -65,7 +129,7 @@ public class Probe extends Instrumentation {
    if(!Engine.text(c,0,-1,null,null).contains("world")||Engine.layers(c,0).length()!=1||Engine.picture(c,0,0).getWidth()!=80)throw new AssertionError();
    Engine.remove(c,0,0,b);
    if(Engine.layers(b,0).length()!=0||!Engine.text(b,0,-1,null,null).contains("world"))throw new AssertionError();
-   testMcp(b,pic);result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK");
+   testMcp(b,pic);sample(a);ui(a);result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK");
   }catch(Throwable e){result.putString("status",android.util.Log.getStackTraceString(e));}
   finish(0,result);
  }

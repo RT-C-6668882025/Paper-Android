@@ -7,4 +7,5 @@ adb shell cat /sdcard/ui.xml | grep -q '打开 PDF' || { adb logcat -d -b crash;
 echo PAPER_HOME_OK
 adb install -r test-probe.apk
 adb shell am instrument -w studio.paper.probe/studio.paper.workspace.Probe | tee results.txt
-grep PAPER_ENGINE_OK results.txt
+adb logcat -d -s PaperShot:I -v raw | grep -E "^(HOME|PAGE|SELECT|MOVE|INK|WIDE)=" || true
+grep PAPER_UI_OK results.txt

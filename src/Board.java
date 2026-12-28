@@ -1,0 +1,207 @@
+package studio.paper.workspace;
+import android.graphics.*;
+import android.view.*;
+import java.util.*;
+import java.io.*;
+import org.json.*;
+import com.tom_roush.pdfbox.text.*;
+import com.tom_roush.pdfbox.pdmodel.*;
+
+final class Board extends View {
+ final Home h;
+ Bitmap paper;
+ final Paint paint=new Paint(3);
+ final RectF page=new RectF(),selected=new RectF();
+ float zoom=1,offsetX,offsetY,s,downX,downY,lastX,lastY,startScale,startDistance;
+ boolean moving,resize,multi,typing,pen;
+ String text;
+ Bitmap photo;
+ float x=.12f,y=.32f,size=1;
+ int color=0xff151820;
+ final List<Path> strokes=new ArrayList<>(),undone=new ArrayList<>();
+ final List<Integer> colors=new ArrayList<>(),oldColors=new ArrayList<>();
+ final List<Float> widths=new ArrayList<>(),oldWidths=new ArrayList<>();
+ List<Hit> hits=Collections.emptyList();
+ final ScaleGestureDetector pinch;
+ final GestureDetector gesture;
+ Board(Home a){
+  super(a);h=a;setContentDescription("PDF 页面，双击缩放，左右滑动翻页");setClickable(true);
+  pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+   public boolean onScale(ScaleGestureDetector d){scaleAt(d.getFocusX(),d.getFocusY(),zoom*d.getScaleFactor());return true;}
+  });pinch.setQuickScaleEnabled(false);
+  gesture=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
+   public boolean onDown(MotionEvent e){return true;}
+   public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
+   public boolean onSingleTapConfirmed(MotionEvent e){
+    if(!h.editing&&!multi&&h.board==Board.this)tap(e.getX(),e.getY());return true;
+   }
+  });
+ }
+ void scaleAt(float fx,float fy,float z){
+  float next=Math.max(1,Math.min(6,z)),f=next/zoom;
+  offsetX=(offsetX+getWidth()/2f-fx)*f+fx-getWidth()/2f;
+  offsetY=(offsetY+getHeight()/2f-fy)*f+fy-getHeight()/2f;zoom=next;invalidate();
+ }
+ static float clamp(float v,float m){return Math.min(m,Math.max(-m,v));}
+ void layoutPage(){
+  s=Math.max(.001f,Math.min((getWidth()-h.dp(20))/(float)paper.getWidth(),(getHeight()-h.dp(12))/(float)paper.getHeight())*zoom);
+  float w=paper.getWidth()*s,a=paper.getHeight()*s;
+  offsetX=clamp(offsetX,Math.max(0,(w-getWidth())/2+h.dp(10)));offsetY=clamp(offsetY,Math.max(0,(a-getHeight())/2+h.dp(6)));
+  page.set((getWidth()-w)/2+offsetX,(getHeight()-a)/2+offsetY,(getWidth()+w)/2+offsetX,(getHeight()+a)/2+offsetY);
+ }
+ void tap(float px,float py){
+  if(paper==null)return;
+  float u=(px-page.left)/page.width(),v=(py-page.top)/page.height();
+  if(h.select){
+   Hit best=null;float dist=Float.MAX_VALUE;
+   for(Hit hit:hits){
+    RectF rect=new RectF(hit.r);rect.inset(-h.dp(7)/page.width(),-h.dp(7)/page.height());
+    if(rect.contains(u,v)){
+     if(hit.layer){best=hit;break;}
+     float d=Math.abs(hit.r.centerY()-v)+Math.abs(hit.r.centerX()-u)*.02f;
+     if(d<dist){dist=d;best=hit;}
+    }
+   }
+   if(best!=null)h.pickHit(best);else h.msg("这里没有可识别的对象，可用「文字」添加内容");
+  }else h.toggleBars();
+ }
+ void setPage(Bitmap b){paper=b;invalidate();}
+ int W(){return paper.getWidth();}
+ int H(){return paper.getHeight();}
+ void paintLayer(Canvas c){
+  paint.setStyle(Paint.Style.FILL);paint.setColor(color);paint.setAlpha(255);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
+  if(pen){
+   paint.setStyle(Paint.Style.STROKE);
+   for(int i=0;i<strokes.size();i++){paint.setColor(colors.get(i));paint.setStrokeWidth(widths.get(i));c.drawPath(strokes.get(i),paint);}
+   return;
+  }
+  float w,a,baseline=0;
+  if(photo!=null){w=W()*.38f*size;a=w*photo.getHeight()/photo.getWidth();}
+  else{
+   paint.setTextSize(W()*.03f*size);w=Math.max(8,paint.measureText(text));a=paint.descent()-paint.ascent();baseline=-paint.ascent();
+  }
+  float left=Math.max(0,Math.min(W()-w,x*W())),top=Math.max(0,Math.min(H()-a,y*H()-baseline));
+  x=left/W();y=(top+baseline)/H();selected.set(left,top,left+w,top+a);
+  if(photo!=null)c.drawBitmap(photo,null,selected,paint);else c.drawText(text,left,top+baseline,paint);
+ }
+ void drawSelection(Canvas c){
+  float r=h.dp(5)/s;
+  paint.setColor(h.blue());paint.setStrokeWidth(h.dp(2)/s);paint.setStyle(Paint.Style.STROKE);
+  RectF box=new RectF(selected);box.inset(-r,-r);c.drawRoundRect(box,r,r,paint);
+  paint.setStyle(Paint.Style.FILL);
+  for(int i=0;i<4;i++){
+   float a=i%2==0?box.left:box.right,b=i<2?box.top:box.bottom;
+   paint.setColor(h.blue());c.drawCircle(a,b,i==3?r*1.65f:r,paint);paint.setColor(Color.WHITE);c.drawCircle(a,b,i==3?r:r*.56f,paint);
+  }
+ }
+ protected void onDraw(Canvas c){
+  if(paper==null)return;
+  layoutPage();paint.setStyle(Paint.Style.FILL);paint.setColor(0x11000000);
+  for(int i=1;i<=3;i++)c.drawRoundRect(page.left-i,page.top,page.right+i,page.bottom+2*i,3,3,paint);
+  paint.setColor(Color.WHITE);c.drawBitmap(paper,null,page,paint);
+  c.save();c.translate(page.left,page.top);c.scale(s,s);
+  if(!h.editing&&h.select){
+   for(Hit hit:hits){
+    RectF b=new RectF(hit.r.left*W(),hit.r.top*H(),hit.r.right*W(),hit.r.bottom*H());
+    paint.setColor(0x190077ff);c.drawRoundRect(b,6,6,paint);
+    paint.setColor(0x990077ff);paint.setStrokeWidth(h.dp(1)/s);c.drawLine(b.left,b.bottom,b.right,b.bottom,paint);
+   }
+  }
+  if(h.editing){
+   c.save();c.clipRect(0,0,W(),H());paintLayer(c);c.restore();if(!pen)drawSelection(c);
+  }
+  c.restore();
+ }
+ boolean strokeHistory(boolean forward){
+  List<Path> from=forward?undone:strokes;if(from.isEmpty())return false;
+  int i=from.size()-1;(forward?strokes:undone).add(from.remove(i));
+  (forward?colors:oldColors).add((forward?oldColors:colors).remove(i));
+  (forward?widths:oldWidths).add((forward?oldWidths:widths).remove(i));invalidate();return true;
+ }
+ void finish(){
+  if(pen&&strokes.isEmpty()){h.leave();return;}
+  if(!pen&&(selected.width()>W()+1||selected.height()>H()+1)){h.msg("内容超出页面，请缩小或缩短文字");return;}
+  Bitmap layer=Bitmap.createBitmap(W(),H(),Bitmap.Config.ARGB_8888);paintLayer(new Canvas(layer));
+  File base=h.background;int rgba=color;
+  h.change((f,p,out)->Engine.overlay(base,p,layer,out,new JSONObject().put("kind",pen?"ink":text!=null?"text":"image").put("text",text).put("x",x).put("y",y).put("size",size).put("color",rgba).put("w",selected.width()/W()).put("h",selected.height()/H()).toString(),photo));
+ }
+ public boolean performClick(){super.performClick();return true;}
+ public boolean onTouchEvent(MotionEvent e){
+  if(paper==null||h.busy)return true;
+  int k=e.getActionMasked();float px=e.getX(),py=e.getY();
+  float u=(px-page.left)/s,v=(py-page.top)/s;
+  if(k==0){multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
+  if(k==5){
+   if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
+   multi=true;strokeActive=false;
+  }
+  pinch.onTouchEvent(e);
+  if(!h.editing)gesture.onTouchEvent(e);
+  if(multi||pinch.isInProgress())return true;
+  if(k==0){
+   if(pen){
+    strokeActive=page.contains(px,py);if(!strokeActive)return true;
+    Path path=new Path();path.moveTo(u,v);path.lineTo(u+.1f,v);strokes.add(path);
+    colors.add(color);widths.add(W()*(Color.alpha(color)<255?.025f:.0035f));undone.clear();oldColors.clear();oldWidths.clear();h.historyStyle();
+   }else if(h.editing){
+    float radius=h.dp(24)/s;
+    resize=Math.hypot(u-selected.right,v-selected.bottom)<radius;
+    RectF zone=new RectF(selected);zone.inset(-radius*.65f,-radius*.65f);
+    moving=zone.contains(u,v)||resize;
+    startScale=size;startDistance=Math.max(radius,(float)Math.hypot(u-selected.left,v-selected.top));
+   }
+  }else if(k==2){
+   if(pen&&strokeActive)strokes.get(strokes.size()-1).lineTo(u,v);
+   else if(h.editing&&moving){
+    if(resize)size=Math.max(.2f,Math.min(3f,startScale*(float)Math.hypot(u-selected.left,v-selected.top)/startDistance));
+    else{x+=(px-lastX)/page.width();y+=(py-lastY)/page.height();}
+   }else if(zoom>1){offsetX+=px-lastX;offsetY+=py-lastY;}
+   lastX=px;lastY=py;
+  }else if(k==1){
+   strokeActive=false;
+   if(!h.editing&&zoom==1&&Math.abs(px-downX)>h.dp(60)&&Math.abs(px-downX)>Math.abs(py-downY)*1.4f)h.turn(px<downX?1:-1);
+   if(h.editing&&!pen&&text!=null&&moving&&!resize&&Math.hypot(px-downX,py-downY)<h.dp(6))h.retype();
+  }
+  invalidate();return true;
+ }
+ boolean strokeActive;
+ static class Hit{
+  RectF r;int id;boolean layer;String value;JSONObject meta;
+  Hit(RectF r,int id,String value,JSONObject meta){this.r=r;this.id=id;this.value=value;this.meta=meta;layer=meta!=null;}
+ }
+ static List<Hit> index(File f,int pg,int w,int height){
+  List<Hit> out=new ArrayList<>();
+  try{
+   JSONArray layers=Engine.layers(f,pg);
+   for(int i=layers.length()-1;i>=0;i--){
+    JSONObject m=layers.getJSONObject(i);if("ink".equals(m.optString("kind")))continue;
+    float x=(float)m.optDouble("x",0),y=(float)m.optDouble("y",0),scale=(float)m.optDouble("size",1);
+    boolean txt=m.has("text");float bw=(float)m.optDouble("w",.38*scale),bh=(float)m.optDouble("h",txt?.04*scale:.22*scale);
+    if(txt)y-=.028f*scale*w/height;
+    out.add(new Hit(new RectF(x,y,x+bw,y+bh),i,txt?m.getString("text"):null,m));
+   }
+   List<String> runs=Engine.text(f,pg,-1,null,null);
+   if(runs.isEmpty())return out;
+   try(PDDocument doc=PDDocument.load(f)){
+    if(doc.getPage(pg).getRotation()!=0)return out;
+    StringBuilder glyphs=new StringBuilder();List<RectF> bounds=new ArrayList<>();
+    PDFTextStripper tracker=new PDFTextStripper(){
+     protected void processTextPosition(TextPosition t){
+      String str=t.getUnicode();if(str==null||str.length()==0||glyphs.length()>60000)return;
+      float x=t.getX(),y=t.getY(),a=Math.max(t.getHeight(),t.getFontSizeInPt()*.75f);
+      RectF b=new RectF(x/t.getPageWidth(),(y-a)/t.getPageHeight(),(x+t.getWidth())/t.getPageWidth(),(y+a*.22f)/t.getPageHeight());
+      glyphs.append(str);for(int k=0;k<str.length();k++)bounds.add(b);
+     }
+    };
+    tracker.setStartPage(pg+1);tracker.setEndPage(pg+1);tracker.getText(doc);
+    int cursor=0;
+    for(int i=0;i<runs.size()&&i<3000;i++){
+     String value=runs.get(i);int start=glyphs.indexOf(value,cursor);if(start<0)continue;
+     cursor=start+value.length();RectF b=new RectF(bounds.get(start));for(int j=start+1;j<cursor;j++)b.union(bounds.get(j));
+     out.add(new Hit(b,i,value,null));
+    }
+   }
+  }catch(Exception|OutOfMemoryError ignored){}
+  return out;
+ }
+}

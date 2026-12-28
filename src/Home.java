@@ -14,7 +14,7 @@ import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-public class Home extends Activity {
+public class Home extends Chrome {
  final ExecutorService work=Executors.newSingleThreadExecutor();
  SharedPreferences prefs;
  ContentResolver cr;
@@ -24,51 +24,35 @@ public class Home extends Activity {
  String title;
  File copy; final String session=UUID.randomUUID().toString();
 
- int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
- LinearLayout box(int dir){
-  LinearLayout l=new LinearLayout(this);l.setOrientation(dir);l.setGravity(Gravity.CENTER_VERTICAL);return l;
- }
- TextView label(String s,int size){
-  TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xff183a33);
-  t.setPadding(dp(12),dp(14),dp(12),dp(14));t.setGravity(Gravity.CENTER_VERTICAL);
-  if(size>19)t.setTypeface(Typeface.DEFAULT_BOLD);return t;
- }
- TextView action(String s,Runnable r){
-  TextView t=label(s,16);t.setGravity(Gravity.CENTER);t.setTextColor(0xff086750);t.setOnClickListener(v->r.run());
-  t.setBackgroundResource(android.R.drawable.list_selector_background);return t;
- }
- void primary(TextView t){
-  GradientDrawable g=new GradientDrawable();g.setColor(0xff116955);g.setCornerRadius(dp(16));t.setBackground(g);t.setTextColor(Color.WHITE);
- }
- void cell(LinearLayout bar,View t){bar.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
- void fill(LinearLayout l,View t){l.addView(t,new LinearLayout.LayoutParams(-1,0,1));}
  LinearLayout screen(){stopShare();
-  version++;LinearLayout l=box(1);l.setBackgroundColor(0xfff8faf7);int p=dp(14);l.setPadding(p,p,p,p);setContentView(l);return l;
+  version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
-  super.onCreate(b);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());prefs=getSharedPreferences("paper",0);cr=getContentResolver();
-  getWindow().setStatusBarColor(0xff116955);home();
+  super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());prefs=getSharedPreferences("paper",0);cr=getContentResolver();
+  getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();
  }
  String name(Uri u){
   try(Cursor c=cr.query(u,new String[]{"_display_name"},null,null,null)){
    if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);
   }catch(Exception ignored){}return "文档";
  }
+ void welcome(LinearLayout panel){
+  TextView folder=label("选择工作区",20);folder.setGravity(Gravity.CENTER);panel.addView(folder,-1,-2);
+  TextView sub=label("选择本机或云盘文件夹，\n下次打开时从这里继续。",15);sub.setGravity(Gravity.CENTER);sub.setTextColor(gray());panel.addView(sub,-1,-2);gap(panel,14);
+  TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
+ }
  void home(){
-  current=null;preview=null;undo.clear();dirty=false;
+  current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
-  TextView choose=action("切换工作区  ▾",this::spaces);l.addView(choose);
-  TextView head=label(root==null?"纸页":prefs.getString("name"+root,"我的工作区"),27);l.addView(head);
-  ScrollView sc=new ScrollView(this);list=box(1);sc.addView(list);fill(l,sc);
-  LinearLayout bar=box(0);l.addView(bar);
-  cell(bar,action("打开 PDF",()->pick(2)));
-  TextView add=action("＋ 新建 PDF",this::create);primary(add);cell(bar,add);
+  LinearLayout top=box(0);TextView head=label(root==null?"纸页":prefs.getString("name"+root,"工作区"),31);truncate(head);cell(top,head);
+  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);narrow(l,top,720,12);
+  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
+  LinearLayout bar=dock(l);TextView open=action("打开 PDF",()->pick(2));cell(bar,open);
+  TextView add=action("＋ 新建",this::create);primary(add);cell(bar,add);
   if(root==null){
-   list.addView(label("选择一个文件夹作为工作区，或直接打开一份 PDF。",16));
-   TextView t=action("选择工作区",()->pick(1));primary(t);list.addView(t);
-   list.addView(label("云盘未提供文件夹入口时，请使用「打开 PDF」。",14));return;
+   LinearLayout panel=box(1);panel.setPadding(dp(20),dp(24),dp(20),dp(20));panel.setBackground(round(sheet(),24));welcome(panel);gap(list,20);list.addView(panel,-1,-2);return;
   }
   list.addView(label("正在读取文件…",14));Uri tree=root;
   work.execute(()->{
@@ -87,10 +71,15 @@ public class Home extends Activity {
     rows.sort((a,b)->Long.compare(b.time,a.time));
     runOnUiThread(()->{
      if(token!=version)return;head.setText(title);prefs.edit().putString("name"+tree,title).apply();
-     list.removeAllViews();list.addView(label(rows.size()+" 份 PDF · 当前文件夹",14));
-     if(rows.isEmpty())list.addView(label("这里还没有 PDF。可新建文件或切换工作区。",16));
+     TextView sub=label(rows.size()+" 份 PDF · 最近修改",14);sub.setTextColor(gray());list.removeAllViews();list.addView(sub);
+     if(rows.isEmpty())list.addView(label("还没有 PDF，点下方「新建」开始。",16));
+     LinearLayout group=box(1);group.setBackground(round(sheet(),20));list.addView(group,-1,-2);
      for(Entry e:rows){
-      TextView t=action(e.n,()->open(e.u));t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);list.addView(t);
+      LinearLayout line=box(0);line.setPadding(dp(14),dp(9),dp(10),dp(9));touch(line,0,18);line.setOnClickListener(v->open(e.u));
+      TextView badge=label("PDF",11);badge.setTextColor(blue());badge.setBackground(round(tint(),9));badge.setPadding(0,0,0,0);badge.setGravity(Gravity.CENTER);line.addView(badge,dp(40),dp(50));
+      LinearLayout file=box(1);TextView name=label(e.n,16);truncate(name);name.setPadding(dp(12),0,0,0);file.addView(name);
+      TextView date=label(e.time>0?android.text.format.DateFormat.format("yyyy/M/d  HH:mm",e.time).toString():"PDF 文档",12);date.setTextColor(gray());date.setPadding(dp(12),dp(4),0,0);file.addView(date);cell(line,file);
+      TextView chevron=label("›",20);chevron.setTextColor(gray());line.addView(chevron);group.addView(line,-1,-2);
      }
     });
    }catch(Exception e){runOnUiThread(()->{if(token==version){list.removeAllViews();list.addView(action("读取失败，重新授权文件夹",()->pick(1)));}});}
@@ -102,9 +91,9 @@ public class Home extends Activity {
   ArrayList<String> names=new ArrayList<>();
   for(String id:ids)names.add(prefs.getString("name"+id,"文件夹")+" · "+Uri.parse(id).getAuthority());
   names.add("＋ 选择其他文件夹");
-  new AlertDialog.Builder(this).setTitle("工作区").setItems(names.toArray(new String[0]),(d,i)->{
+  popup("工作区",names.toArray(new String[0]),i->{
    if(i==ids.size())pick(1);else{prefs.edit().putString("root",ids.get(i)).apply();home();}
-  }).show();
+  });
  }
  void pick(int code){
   Intent i=new Intent(code==1?Intent.ACTION_OPEN_DOCUMENT_TREE:code==2?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT);
@@ -163,20 +152,112 @@ public class Home extends Activity {
   });
  }
  PdfRenderer reader(File f)throws IOException{return new PdfRenderer(ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY));}
- void render(){preview=null;
+ Board board;
+ TextView backStep,nextStep;
+ File background;
+ boolean select,busy,hidden;
+ final ArrayDeque<File> redo=new ArrayDeque<>();
+ LinearLayout header,footer;
+ View pageBar;
+ int zoomPage=-1;
+ void toggleBars(){
+  hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
+  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);
+ }
+ void turn(int delta){
+  if(busy||page+delta<0||page+delta>=count)return;
+  page+=delta;render();
+ }
+ void historyStyle(){
+  if(backStep==null||board==null)return;
+  boolean a=editing?!board.strokes.isEmpty():!undo.isEmpty(),b=editing?!board.undone.isEmpty():!redo.isEmpty();
+  backStep.setEnabled(a);nextStep.setEnabled(b);backStep.setAlpha(a?1:.26f);nextStep.setAlpha(b?1:.26f);
+ }
+ void history(boolean forward){
+  if(busy)return;
+  if(editing){board.strokeHistory(forward);historyStyle();return;}
+  ArrayDeque<File> from=forward?redo:undo;
+  if(from.isEmpty())return;
+  (forward?undo:redo).push(copy);copy=from.pop();dirty=true;render();
+ }
+ void historyButtons(LinearLayout t){
+  backStep=glyph("undo","撤销",false,()->history(false));nextStep=glyph("redo","重做",false,()->history(true));
+  t.addView(backStep);t.addView(nextStep);historyStyle();
+ }
+ void initBoard(LinearLayout l){
+  Board old=board;board=new Board(this);
+  if(old!=null&&zoomPage==page){board.zoom=old.zoom;board.offsetX=old.offsetX;board.offsetY=old.offsetY;}
+  zoomPage=page;fill(l,board);
+ }
+ void tools(LinearLayout l){
+  footer=dock(l);
+  String[] labels={"选择","文字","图片","画笔","图层"};
+  String[] ids={"select","text","image","pen","layers"};
+  for(int i=0;i<5;i++){
+   int k=i;TextView t=glyph(ids[i],labels[i],true,()->{
+    if(busy||preview==null)return;
+    if(k==0){select=!select;styleSelect();board.invalidate();if(select&&board.hits.isEmpty())msg("未识别出可选内容，可添加文字或图片");}
+    if(k==1)input("",s->{if(!s.isEmpty())mark(s,null);});
+    if(k==2)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),5);
+    if(k==3)mark(null,null);
+    if(k==4)layers();
+   });cell(footer,t);
+  }
+  styleSelect();
+ }
+ void styleSelect(){
+  TextView first=(TextView)footer.getChildAt(0);first.setSelected(select);color(first,select?blue():ink());touch(first,select?tint():0,25);
+ }
+ void pickHit(Board.Hit hit){
+  if(hit.layer)remake(copy,page,hit.id,hit.value,hit.meta);
+  else input(hit.value,s->{if(!s.equals(hit.value))change((src,n,out)->Engine.text(src,n,hit.id,s,out));});
+ }
+ void render(){
+  preview=null;editing=false;hidden=false;busy=false;
   LinearLayout l=screen();int token=version,index=page;File f=copy;
-  prefs.edit().putInt("pos"+current,page).apply();
-  LinearLayout top=box(0);l.addView(top);top.addView(action("‹ 返回",this::leave));TextView n=label(title,15);n.setSingleLine();cell(top,n);shareButton=action("MCP",this::share);top.addView(shareButton);top.addView(action("编辑",this::editor));top.addView(action("另存",this::export));
-  ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.FIT_CENTER);fill(l,img);
-  LinearLayout bar=box(0);l.addView(bar);cell(bar,action("上一页",()->{if(page>0){page--;render();}}));cell(bar,action((page+1)+" / "+count,()->jump()));cell(bar,action("下一页",()->{if(page+1<count){page++;render();}}));
+  header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
+  header.addView(glyph("back","返回工作区",false,this::leave));
+  LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setPadding(0,0,0,0);names.addView(n);
+  TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());names.addView(state);cell(header,names);
+  initBoard(l);l.removeView(board);
+  historyButtons(header);TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());header.addView(save);
+  header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF"},i->{
+   if(busy)return;
+   if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();
+  })));
+  fill(l,board);
+  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);l.addView(nav,-1,-2);
+  TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
+  prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
+  nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
+  gap(nav,14);shareButton=action("MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
+  tools(l);
   work.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
     float s=2400f/Math.max(p.getWidth(),p.getHeight());
     Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*s)),Math.max(1,Math.round(p.getHeight()*s)),Bitmap.Config.ARGB_8888);
     b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-    runOnUiThread(()->{if(token==version){preview=b;img.setImageBitmap(b);}else b.recycle();});
-   }catch(Exception e){runOnUiThread(()->msg("此页渲染失败")); }
+    runOnUiThread(()->{if(token==version){preview=b;board.setPage(b);}else b.recycle();});
+    List<Board.Hit> targets=Board.index(f,index,b.getWidth(),b.getHeight());
+    runOnUiThread(()->{if(token==version){board.hits=targets;board.invalidate();}});
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("此页渲染失败"));}
   });
+ }
+ void retype(){
+  Board b=board;input(b.text,s->{if(board==b&&!s.isEmpty()){b.text=s;b.invalidate();}});
+ }
+ void input(String value,java.util.function.Consumer<String> fn){
+  Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout l=box(1);l.setBackground(round(sheet(),24));l.setPadding(dp(12),dp(8),dp(12),dp(20));
+  EditText field=new EditText(this);field.setHint("输入文字");field.setTextColor(ink());field.setHintTextColor(gray());field.setText(value);field.setSingleLine();field.setImeOptions(6);field.setTextSize(18);
+  field.setSelectAllOnFocus(true);field.setBackground(round(bg(),13));field.setPadding(dp(14),dp(12),dp(14),dp(12));
+  LinearLayout row=box(0);row.addView(action("取消",dialog::dismiss));TextView t=label(value.isEmpty()?"添加文字":"修改文字",16);t.setTypeface(Typeface.DEFAULT_BOLD);t.setGravity(Gravity.CENTER);cell(row,t);
+  Runnable done=()->{dialog.dismiss();fn.accept(field.getText().toString());};
+  row.addView(action("完成",done));l.addView(row,-1,-2);gap(l,8);l.addView(field,-1,-2);
+  field.setOnEditorActionListener((v,i,e)->{done.run();return true;});dialog.setContentView(l);
+  Window w=dialog.getWindow();w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));w.setGravity(Gravity.BOTTOM);w.setDimAmount(.18f);
+  w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  field.requestFocus();dialog.show();w.setLayout(Math.min(dp(560),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);
  }
  void jump(){
   EditText e=new EditText(this);e.setInputType(2);
@@ -188,7 +269,7 @@ public class Home extends Activity {
  final ArrayDeque<File> undo=new ArrayDeque<>();
  final ArrayList<File> temps=new ArrayList<>();
  Bitmap preview;
- void leave(){
+ void leave(){if(busy)return;
   if(editing){editing=false;render();return;}
   if(!dirty){home();return;}
   new AlertDialog.Builder(this).setTitle("有未导出的修改").setPositiveButton("另存 PDF",(d,i)->export())
@@ -206,12 +287,12 @@ public class Home extends Activity {
     try(InputStream in=new FileInputStream(f);OutputStream out=cr.openOutputStream(uri,"wt")){
      byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
     }
-    runOnUiThread(()->{if(copy==f)dirty=false;msg("已另存为 PDF");});
+    runOnUiThread(()->{if(copy==f){dirty=false;render();}msg("已另存为 PDF");});
    }catch(Exception ex){runOnUiThread(()->msg("另存失败，请选择其他位置"));}
   });
  }
  interface Edit{void apply(File src,int p,File dest)throws Exception;}
- void change(Edit job){stopShare();
+ void change(Edit job){if(busy)return;busy=true;stopShare();
   File old=copy;int p=page;int token=++version;msg("正在应用修改…");
   work.execute(()->{
    try{
@@ -220,8 +301,8 @@ public class Home extends Activity {
     try(PdfRenderer pdf=reader(next);PdfRenderer.Page check=pdf.openPage(p)){
      if(check.getWidth()<1)throw new IOException();
     }
-    runOnUiThread(()->{if(token==version){undo.push(old);copy=next;dirty=true;editing=false;render();}});
-   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("修改失败，可能缺少字形或文件受限。原件未变。"));}
+    runOnUiThread(()->{if(token==version){redo.clear();undo.push(old);copy=next;dirty=true;editing=false;render();}});
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{busy=false;msg("修改失败，可能缺少字形或文件受限。原件未变。");});}
   });
  }
  volatile Mcp mcp;
@@ -322,24 +403,6 @@ public class Home extends Activity {
   else try{relay=new Relay(url,key,m);prefs.edit().putString("gateway",url).apply();relay.start(ready,error);}catch(Exception e){error.run();}
   shareButton.postDelayed(()->{if(mcp==m){stopShare();msg("共享已自动到期");}},15*60*1000);
  }
- void editor(){
-  String[] labels={"修改原文","添加文字","手写圈画","插入图片","撤销上一步","另存 PDF","管理本页图层"};
-  new AlertDialog.Builder(this).setTitle("第 "+(page+1)+" 页").setItems(labels,(d,k)->{
-   if(k==5){export();return;}
-   if(k==4){if(!undo.isEmpty()){copy=undo.pop();dirty=true;render();}else msg("没有可撤销的修改");return;}
-   if(preview==null){msg("请等待页面显示");return;}
-   if(k==6)layers();if(k==0)lines();
-   if(k==1)input("",s->{if(!s.isEmpty())mark(s,null);});
-   if(k==2)mark(null,null);
-   if(k==3)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),5);
-  }).show();
- }
- void input(String value,java.util.function.Consumer<String> fn){
-  EditText field=new EditText(this);field.setText(value);field.setSingleLine();
-  new AlertDialog.Builder(this).setTitle(value.isEmpty()?"添加文字":"修改原文 · 沿用原字体").setView(field)
-   .setMessage(value.isEmpty()?"输入后拖动到指定位置":"建议保持相近长度，修改后检查是否重叠。")
-   .setPositiveButton("确定",(d,i)->fn.accept(field.getText().toString())).setNegativeButton("取消",null).show();
- }
  void layers(){
   int token=version,p=page;File f=copy;
   work.execute(()->{
@@ -352,15 +415,12 @@ public class Home extends Activity {
     runOnUiThread(()->{
      if(version!=token)return;
      if(names.length==0){msg("本页还没有纸页图层");return;}
-     new AlertDialog.Builder(this).setTitle("本页图层").setItems(names,(dlg,id)->{
+     popup("本页图层",names,id->{
       org.json.JSONObject o=arr.optJSONObject(id);
       boolean ink="ink".equals(o.optString("kind"));
-      new AlertDialog.Builder(this).setTitle(names[id]).setItems(ink?new String[]{"删除"}:new String[]{"重新编辑","删除"},(d,k)->{
-       if(ink||k==1)change((src,n,out)->Engine.remove(src,n,id,out));
-       else if(o.has("text"))input(o.optString("text"),s->{if(!s.isEmpty())remake(f,p,id,s,o);});
-       else remake(f,p,id,null,o);
-      }).show();
-     }).show();
+      if(ink)popup("手写笔迹",new String[]{"删除本组笔迹"},k->change((src,n,out)->Engine.remove(src,n,id,out)));
+      else remake(f,p,id,o.has("text")?o.optString("text"):null,o);
+     });
     });
    }catch(Exception e){runOnUiThread(()->msg("无法读取图层"));} 
   });
@@ -407,55 +467,35 @@ public class Home extends Activity {
  }
  void mark(String text,Bitmap photo){mark(text,photo,copy,new org.json.JSONObject());}
  void mark(String text,Bitmap photo,File base,org.json.JSONObject meta){
-  editing=true;LinearLayout l=screen();LinearLayout top=box(0);l.addView(top);
-  boolean pen=text==null&&photo==null;
-  int w=preview.getWidth(),h=preview.getHeight();
-  Bitmap layer=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-  Canvas c=new Canvas(layer);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-  paint.setStrokeWidth(w/240f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setColor(pen?0xffd24a36:0xff183a33);
-  ImageView view=new ImageView(this);
-  view.setImageDrawable(new Layer(getResources(),preview,layer));
-  float[] xy={(float)meta.optDouble("x",.12)*w,(float)meta.optDouble("y",.32)*h,(float)meta.optDouble("size",1)};
-  Runnable draw=()->{
-   if(!pen){
-    layer.eraseColor(Color.TRANSPARENT);
-    if(photo!=null){
-     float size=w*.38f*xy[2];c.drawBitmap(photo,null,new RectF(xy[0],xy[1],xy[0]+size,xy[1]+size*photo.getHeight()/photo.getWidth()),paint);
-    }else{paint.setTextSize(w*.03f*xy[2]);c.drawText(text,xy[0],xy[1],paint);}
+  editing=true;hidden=false;background=base;LinearLayout l=screen();LinearLayout top=box(0);l.addView(top);
+  initBoard(l);Board b=board;b.paper=preview;b.pen=text==null&&photo==null;b.text=text;b.photo=photo;
+  b.x=(float)meta.optDouble("x",.12);b.y=(float)meta.optDouble("y",.32);b.size=(float)meta.optDouble("size",1);b.color=meta.optInt("color",b.pen?0xffde3830:0xff171a20);
+  top.addView(action("取消",this::leave));
+  TextView name=label(b.pen?"画笔":text!=null?"文字":"图片",17);name.setTypeface(Typeface.DEFAULT_BOLD);name.setGravity(Gravity.CENTER);truncate(name);cell(top,name);
+  if(b.pen)historyButtons(top);
+  TextView done=action("完成",()->{if(!busy)b.finish();});primary(done);top.addView(done);
+  TextView hint=label(b.pen?"单指书写，双指缩放":"拖动选框移动，拖右下角缩放",13);hint.setGravity(Gravity.CENTER);hint.setTextColor(gray());l.addView(hint,-1,-2);
+  LinearLayout controls=dock(l);
+  if(!b.pen){
+   if(text!=null)cell(controls,glyph("text","改字",true,this::retype));
+   cell(controls,glyph("minus","缩小",true,()->{b.size=Math.max(.2f,b.size*.85f);b.invalidate();}));
+   cell(controls,glyph("plus","放大",true,()->{b.size=Math.min(3,b.size*1.15f);b.invalidate();}));
+   if(text!=null)cell(controls,glyph("pen","颜色",true,()->popup("文字颜色",new String[]{"黑色","蓝色","红色","绿色","白色"},i->{b.color=new int[]{0xff171a20,0xff005ed0,0xffda3026,0xff007c58,Color.WHITE}[i];b.invalidate();})));
+   if(base!=copy){
+    TextView del=glyph("delete","删除",true,()->change((f,i,out)->{try(FileInputStream in=new FileInputStream(base);FileOutputStream dest=new FileOutputStream(out)){byte[] buf=new byte[8192];int n;while((n=in.read(buf))>0)dest.write(buf,0,n);}}));
+    color(del,red());cell(controls,del);
    }
-   view.invalidate();
-  };
-  draw.run();
-  view.setOnTouchListener((a,e)->{
-   Matrix inv=new Matrix();if(!view.getImageMatrix().invert(inv))return true;
-   float[] q={e.getX(),e.getY()};inv.mapPoints(q);
-   if(pen&&e.getActionMasked()==MotionEvent.ACTION_MOVE)c.drawLine(xy[0],xy[1],q[0],q[1],paint);
-   if(pen&&e.getActionMasked()==MotionEvent.ACTION_DOWN)c.drawPoint(q[0],q[1],paint);
-   xy[0]=q[0];xy[1]=q[1];draw.run();return true;
-  });
-  cell(top,action("取消",this::leave));cell(top,action("应用",()->change((s,p,f)->Engine.overlay(base,p,layer,f,new org.json.JSONObject().put("kind",pen?"ink":text!=null?"text":"image").put("text",text).put("x",xy[0]/w).put("y",xy[1]/h).put("size",xy[2]).toString(),photo))));
-  fill(l,view);
-  if(pen)l.addView(action("清空本次笔迹",()->{layer.eraseColor(0);view.invalidate();}));
-  else{
-   l.addView(label("拖动定位 · 滑动调整大小",14));
-   SeekBar bar=new SeekBar(this);bar.setMax(180);bar.setProgress((int)(xy[2]*100)-20);l.addView(bar);
-   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-    public void onProgressChanged(SeekBar b,int i,boolean user){xy[2]=(i+20)/100f;draw.run();}
-    public void onStartTrackingTouch(SeekBar b){}
-    public void onStopTrackingTouch(SeekBar b){}
-   });
+  }else{
+   int[] palette={0xff171a20,0xff005ed0,0xffde3830,0xff007c58,0x89ffcd00};
+   for(int i=0;i<palette.length;i++){
+    int c=palette[i];TextView swatch=action("●",()->{
+     b.color=c;for(int j=0;j<controls.getChildCount();j++){View child=controls.getChildAt(j);child.setSelected(palette[j]==c);touch(child,palette[j]==c?tint():0,25);}
+    });
+    swatch.setTextSize(23);swatch.setPadding(0,0,0,0);swatch.setContentDescription(new String[]{"黑笔","蓝笔","红笔","绿笔","荧光笔"}[i]);swatch.setTextColor(c|0xff000000);
+    swatch.setSelected(c==b.color);touch(swatch,c==b.color?tint():0,25);cell(controls,swatch);
+   }
   }
  }
- static class Layer extends android.graphics.drawable.Drawable{
-  Bitmap base,overlay;
-  Layer(android.content.res.Resources r,Bitmap b,Bitmap o){base=b;overlay=o;}
-  public int getIntrinsicWidth(){return base.getWidth();}
-  public int getIntrinsicHeight(){return base.getHeight();}
-  public void draw(Canvas c){c.drawBitmap(base,null,getBounds(),null);c.drawBitmap(overlay,null,getBounds(),null);}
-  public void setAlpha(int a){}
-  public void setColorFilter(ColorFilter f){}
-  public int getOpacity(){return PixelFormat.OPAQUE;}
- }
- public void onBackPressed(){if(current!=null)leave();else super.onBackPressed();}
+ public void onBackPressed(){if(hidden&&board!=null)toggleBars();else if(current!=null)leave();else super.onBackPressed();}
  protected void onDestroy(){stopShare();version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
 }

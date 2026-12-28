@@ -16,5 +16,5 @@ mv classes.zip classes.jar
 (cd out; zip -q ../base.apk classes.dex)
 "$B/zipalign" -f 4 base.apk aligned.apk
 if [ "${UNSIGNED:-0}" = 1 ]; then exit 0; fi
-"$B/apksigner" sign --ks local.p12 --ks-pass file:pw --out Paper-0.3.0.apk aligned.apk
-"$B/apksigner" verify --verbose Paper-0.3.0.apk
+"$B/apksigner" sign --ks local.p12 --ks-pass file:pw --out Paper-0.4.0.apk aligned.apk
+"$B/apksigner" verify --verbose Paper-0.4.0.apk

@@ -7,7 +7,7 @@ unzip -qo bt.zip
 curl -fsSL --retry 3 https://raw.githubusercontent.com/Sable/android-platforms/master/android-33/android.jar -o android.jar
 echo '4fade8d5e04130bd8ccd74d5fec6c86b01ad75c3ee877ccc5d660255c4c78646  android.jar'|sha256sum -c -
 UNSIGNED=1 bash src/build.sh
-if test -f release/Paper-0.3.0.apk; then python ci/check.py; fi
+if test -f release/Paper-0.4.0.apk; then python ci/check.py; fi
 android-14/aapt dump badging aligned.apk | grep launchable-activity
 unzip -tq aligned.apk
 sha256sum aligned.apk

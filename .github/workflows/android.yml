@@ -68,7 +68,7 @@ jobs:
       - run: cd gateway && npm ci --ignore-scripts --no-audit && node test.mjs
   publish:
     needs: [apk, emulator, gateway]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
