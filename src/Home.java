@@ -225,12 +225,12 @@ public class Home extends Activity {
   });
  }
  void editor(){
-  String[] labels={"修改原文","添加文字","手写圈画","插入图片","撤销上一步","另存 PDF"};
+  String[] labels={"修改原文","添加文字","手写圈画","插入图片","撤销上一步","另存 PDF","管理本页图层"};
   new AlertDialog.Builder(this).setTitle("第 "+(page+1)+" 页").setItems(labels,(d,k)->{
    if(k==5){export();return;}
    if(k==4){if(!undo.isEmpty()){copy=undo.pop();dirty=true;render();}else msg("没有可撤销的修改");return;}
    if(preview==null){msg("请等待页面显示");return;}
-   if(k==0)lines();
+   if(k==6)layers();if(k==0)lines();
    if(k==1)input("",s->{if(!s.isEmpty())mark(s,null);});
    if(k==2)mark(null,null);
    if(k==3)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),5);
@@ -241,6 +241,46 @@ public class Home extends Activity {
   new AlertDialog.Builder(this).setTitle(value.isEmpty()?"添加文字":"修改原文 · 沿用原字体").setView(field)
    .setMessage(value.isEmpty()?"输入后拖动到指定位置":"建议保持相近长度，修改后检查是否重叠。")
    .setPositiveButton("确定",(d,i)->fn.accept(field.getText().toString())).setNegativeButton("取消",null).show();
+ }
+ void layers(){
+  int token=version,p=page;File f=copy;
+  work.execute(()->{
+   try{
+    org.json.JSONArray arr=Engine.layers(f,p);String[] names=new String[arr.length()];
+    for(int i=0;i<names.length;i++){
+     org.json.JSONObject o=arr.getJSONObject(i);
+     names[i]=(i+1)+"  "+(o.has("text")?o.getString("text"):o.optString("kind").equals("ink")?"手写笔迹":"图片");
+    }
+    runOnUiThread(()->{
+     if(version!=token)return;
+     if(names.length==0){msg("本页还没有纸页图层");return;}
+     new AlertDialog.Builder(this).setTitle("本页图层").setItems(names,(dlg,id)->{
+      org.json.JSONObject o=arr.optJSONObject(id);
+      boolean ink="ink".equals(o.optString("kind"));
+      new AlertDialog.Builder(this).setTitle(names[id]).setItems(ink?new String[]{"删除"}:new String[]{"重新编辑","删除"},(d,k)->{
+       if(ink||k==1)change((src,n,out)->Engine.remove(src,n,id,out));
+       else if(o.has("text"))input(o.optString("text"),s->{if(!s.isEmpty())remake(f,p,id,s,o);});
+       else remake(f,p,id,null,o);
+      }).show();
+     }).show();
+    });
+   }catch(Exception e){runOnUiThread(()->msg("无法读取图层"));} 
+  });
+ }
+ void remake(File f,int p,int id,String value,org.json.JSONObject o){
+  int token=version;
+  work.execute(()->{
+   try{
+    File bg=File.createTempFile("paperbg",".pdf",getCacheDir());temps.add(bg);
+    Engine.remove(f,p,id,bg);Bitmap picture=value==null?Engine.picture(f,p,id):null;
+    try(PdfRenderer pdf=reader(bg);PdfRenderer.Page pg=pdf.openPage(p)){
+     float s=2400f/Math.max(pg.getWidth(),pg.getHeight());
+     Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(s*pg.getWidth())),Math.max(1,Math.round(s*pg.getHeight())),Bitmap.Config.ARGB_8888);
+     b.eraseColor(Color.WHITE);pg.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+     runOnUiThread(()->{if(token==version){preview=b;mark(value,picture,bg,o);}});
+    }
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("无法编辑该图层"));}
+  });
  }
  void lines(){
   int v=version,p=page;File f=copy;
@@ -267,7 +307,8 @@ public class Home extends Activity {
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("图片读取失败"));}
   });
  }
- void mark(String text,Bitmap photo){
+ void mark(String text,Bitmap photo){mark(text,photo,copy,new org.json.JSONObject());}
+ void mark(String text,Bitmap photo,File base,org.json.JSONObject meta){
   editing=true;LinearLayout l=screen();LinearLayout top=box(0);l.addView(top);
   boolean pen=text==null&&photo==null;
   int w=preview.getWidth(),h=preview.getHeight();
@@ -276,7 +317,7 @@ public class Home extends Activity {
   paint.setStrokeWidth(w/240f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setColor(pen?0xffd24a36:0xff183a33);
   ImageView view=new ImageView(this);
   view.setImageDrawable(new Layer(getResources(),preview,layer));
-  float[] xy={w*.12f,h*.32f,1};
+  float[] xy={(float)meta.optDouble("x",.12)*w,(float)meta.optDouble("y",.32)*h,(float)meta.optDouble("size",1)};
   Runnable draw=()->{
    if(!pen){
     layer.eraseColor(Color.TRANSPARENT);
@@ -294,12 +335,12 @@ public class Home extends Activity {
    if(pen&&e.getActionMasked()==MotionEvent.ACTION_DOWN)c.drawPoint(q[0],q[1],paint);
    xy[0]=q[0];xy[1]=q[1];draw.run();return true;
   });
-  cell(top,action("取消",this::leave));cell(top,action("应用",()->change((s,p,f)->Engine.overlay(s,p,layer,f))));
+  cell(top,action("取消",this::leave));cell(top,action("应用",()->change((s,p,f)->Engine.overlay(base,p,layer,f,new org.json.JSONObject().put("kind",pen?"ink":text!=null?"text":"image").put("text",text).put("x",xy[0]/w).put("y",xy[1]/h).put("size",xy[2]).toString(),photo))));
   fill(l,view);
   if(pen)l.addView(action("清空本次笔迹",()->{layer.eraseColor(0);view.invalidate();}));
   else{
    l.addView(label("拖动定位 · 滑动调整大小",14));
-   SeekBar bar=new SeekBar(this);bar.setMax(180);bar.setProgress(80);l.addView(bar);
+   SeekBar bar=new SeekBar(this);bar.setMax(180);bar.setProgress((int)(xy[2]*100)-20);l.addView(bar);
    bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
     public void onProgressChanged(SeekBar b,int i,boolean user){xy[2]=(i+20)/100f;draw.run();}
     public void onStartTrackingTouch(SeekBar b){}

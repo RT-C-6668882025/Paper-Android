@@ -18,7 +18,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-validation-build
-          path: aligned.apk
+          path: |
+            aligned.apk
+            probe.apk
       - if: github.ref == 'refs/heads/main' && hashFiles('ci/release.json') != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,6 +42,7 @@ jobs:
         run: |
           keytool -genkeypair -alias test -keystore test.p12 -storepass android -keyalg RSA -dname CN=Smoke
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:android --out test.apk aligned.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:android --out test-probe.apk probe.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm

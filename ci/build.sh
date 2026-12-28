@@ -10,3 +10,8 @@ UNSIGNED=1 bash src/build.sh
 android-14/aapt dump badging aligned.apk | grep launchable-activity
 unzip -tq aligned.apk
 sha256sum aligned.apk
+mkdir probe
+java -jar ecj.jar -1.8 -proc:none -classpath android.jar:classes.jar:pdf/classes.jar -d probe ci/Probe.java
+android-14/d8 --min-api 29 --lib android.jar --classpath classes.jar --classpath pdf/classes.jar --output probe probe/studio/paper/workspace/Probe.class
+android-14/aapt package -f -M ci/AndroidManifest.xml -I android.jar -F probe.apk
+(cd probe;zip -q ../probe.apk classes.dex)

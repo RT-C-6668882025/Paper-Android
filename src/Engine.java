@@ -37,6 +37,8 @@ final class Engine {
   try(PDDocument doc=PDDocument.load(source)){
    if(!doc.getCurrentAccessPermission().canModify())throw new IOException();
    PDPage page=doc.getPage(index);
+   List<PDStream> extra=new ArrayList<>();
+   page.setContents(split(page,extra));
    PDFStreamParser parser=new PDFStreamParser(page);parser.parse();
    List<Object> tokens=parser.getTokens();
    List<Run> runs=new ArrayList<>();
@@ -62,12 +64,55 @@ final class Engine {
     r.str.setValue(bytes);
     PDStream stream=new PDStream(doc);
     try(OutputStream out=stream.createOutputStream(COSName.FLATE_DECODE)){new ContentStreamWriter(out).writeTokens(tokens);}
-    page.setContents(stream);doc.save(dest);
+    extra.add(0,stream);page.setContents(extra);doc.save(dest);
    }
    return labels;
   }
  }
- static void overlay(File src,int index,Bitmap bitmap,File dest)throws IOException{
+ static final COSName META=COSName.getPDFName("PaperV1");
+ static final COSName DATA=COSName.getPDFName("PaperBitmap");
+ static List<PDStream> split(PDPage p,List<PDStream> layers){
+  List<PDStream> base=new ArrayList<>();
+  Iterator<PDStream> it=p.getContentStreams();
+  while(it.hasNext()){
+   PDStream stream=it.next();
+   if(stream.getCOSObject().containsKey(META))layers.add(stream);else base.add(stream);
+  }
+  return base;
+ }
+ static org.json.JSONArray layers(File src,int page)throws Exception{
+  try(PDDocument doc=PDDocument.load(src)){
+   ArrayList<PDStream> items=new ArrayList<>();split(doc.getPage(page),items);
+   org.json.JSONArray list=new org.json.JSONArray();
+   for(PDStream s:items)list.put(new org.json.JSONObject(s.getCOSObject().getString(META)));
+   return list;
+  }
+ }
+ static Bitmap picture(File src,int page,int id)throws Exception{
+  try(PDDocument doc=PDDocument.load(src)){
+   ArrayList<PDStream> items=new ArrayList<>();split(doc.getPage(page),items);
+   COSStream data=(COSStream)items.get(id).getCOSObject().getDictionaryObject(DATA);
+   try(InputStream in=data.createInputStream()){
+    Bitmap b=android.graphics.BitmapFactory.decodeStream(in);
+    if(b==null)throw new IOException();return b;
+   }
+  }
+ }
+ static void remove(File src,int index,int id,File dest)throws Exception{
+  try(PDDocument doc=PDDocument.load(src)){
+   if(!doc.getCurrentAccessPermission().canModify())throw new IOException();
+   PDPage p=doc.getPage(index);
+   ArrayList<PDStream> keep=new ArrayList<>();Iterator<PDStream> streams=p.getContentStreams();int counter=0;
+   while(streams.hasNext()){
+    PDStream st=streams.next();if(st.getCOSObject().containsKey(META)&&counter++==id)continue;
+    keep.add(st);
+   }
+   if(id<0||id>=counter)throw new IOException();
+   p.setContents(keep);doc.save(dest);
+  }
+ }
+ static void overlay(File src,int index,Bitmap bitmap,File dest,String metadata,Bitmap photo)throws IOException{
+
   try(PDDocument doc=PDDocument.load(src)){
    if(!doc.getCurrentAccessPermission().canModify())throw new IOException();
    PDPage p=doc.getPage(index);PDRectangle r=p.getCropBox();
@@ -80,6 +125,13 @@ final class Engine {
    }
    try(PDPageContentStream out=new PDPageContentStream(doc,p,PDPageContentStream.AppendMode.APPEND,true,true)){
     out.drawImage(LosslessFactory.createFromImage(doc,bitmap),m);
+   }
+   Iterator<PDStream> it=p.getContentStreams();PDStream last=it.next();while(it.hasNext())last=it.next();
+   last.getCOSObject().setString(META,metadata);
+   if(photo!=null){
+    PDStream data=new PDStream(doc);
+    try(OutputStream out=data.createOutputStream()){if(!photo.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();}
+    last.getCOSObject().setItem(DATA,data.getCOSObject());
    }
    doc.save(dest);
   }

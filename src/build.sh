@@ -1,7 +1,7 @@
 set -eu
 B=${B:-android-14}
 if ! test -f pdf.aar;then
- curl -fsSL https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.3.07.0/pdfbox-android-2.0.3.07.0.aar -o pdf.aar
+ curl -fsSL https://repo.maven.apache.org/maven2/com/tom-roush/pdfbox-android/2.0.27.0/pdfbox-android-2.0.27.0.aar -o pdf.aar
 fi
 echo '30277f879cfd571db2a137582c95516a0d4ea6778e945519bc58ca93d57d88c7  pdf.aar'|sha256sum -c -
 unzip -qo pdf.aar -d pdf
