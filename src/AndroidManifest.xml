@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.paper.workspace" android:versionCode="4" android:versionName="0.4.0">
 <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
 <uses-permission android:name="android.permission.INTERNET"/>
-<application android:label="纸页" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+<application android:icon="@drawable/paper" android:label="纸页" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
 <activity android:name=".Home" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity></application></manifest>

@@ -51,6 +51,7 @@ class Chrome extends android.app.Activity {
  TextView glyph(String name,String desc,boolean caption,Runnable r){
   TextView t=action(caption?desc:"",r);t.setTextSize(12);t.setContentDescription(desc);t.setTooltipText(desc);
   t.setPadding(0,dp(5),0,dp(5));t.setGravity(Gravity.CENTER);t.setTextColor(ink());t.setCompoundDrawablePadding(dp(2));
+  if(!caption){t.setTextSize(0);t.setIncludeFontPadding(false);t.setCompoundDrawablePadding(0);}
   Icon icon=new Icon(name,dp(23));icon.setBounds(0,0,dp(23),dp(23));
   t.setCompoundDrawables(null,icon,null,null);t.setCompoundDrawableTintList(ColorStateList.valueOf(ink()));
   t.setMaxLines(1);t.setEllipsize(TextUtils.TruncateAt.END);return t;

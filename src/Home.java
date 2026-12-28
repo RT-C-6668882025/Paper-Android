@@ -9,7 +9,7 @@ import android.view.*;
 import android.widget.*;
 import android.graphics.*;
 import android.graphics.pdf.*;
-import android.graphics.drawable.GradientDrawable;
+
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -209,7 +209,7 @@ public class Home extends Chrome {
   TextView first=(TextView)footer.getChildAt(0);first.setSelected(select);color(first,select?blue():ink());touch(first,select?tint():0,25);
  }
  void pickHit(Board.Hit hit){
-  if(hit.layer)remake(copy,page,hit.id,hit.value,hit.meta);
+  if(busy)return;if(hit.layer)remake(copy,page,hit.id,hit.value,hit.meta);
   else input(hit.value,s->{if(!s.equals(hit.value))change((src,n,out)->Engine.text(src,n,hit.id,s,out));});
  }
  void render(){
@@ -217,7 +217,7 @@ public class Home extends Chrome {
   LinearLayout l=screen();int token=version,index=page;File f=copy;
   header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
   header.addView(glyph("back","返回工作区",false,this::leave));
-  LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setPadding(0,0,0,0);names.addView(n);
+  LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
   historyButtons(header);TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());header.addView(save);
@@ -315,7 +315,7 @@ public class Home extends Chrome {
  }
  void share(){
   if(preview==null){msg("页面正在加载");return;}
-  if(mcp!=null){showAccess(mcp);return;}
+  if(busy)return;if(mcp!=null){showAccess(mcp);return;}
   new AlertDialog.Builder(this).setTitle("共享当前第 "+(page+1)+" 页")
    .setMessage("允许已授权的客户端读取本页文字、图层与预览图。修改需逐次确认。翻页、应用修改或退出文档即断开。远程模式下网关可看到共享内容。")
    .setPositiveButton("仅本机",(d,i)->connect("",""))
@@ -496,6 +496,6 @@ public class Home extends Chrome {
    }
   }
  }
- public void onBackPressed(){if(hidden&&board!=null)toggleBars();else if(current!=null)leave();else super.onBackPressed();}
+ public void onBackPressed(){if(hidden&&board!=null)toggleBars();else if(select&&!editing&&current!=null&&preview!=null){select=false;styleSelect();board.invalidate();}else if(current!=null)leave();else super.onBackPressed();}
  protected void onDestroy(){stopShare();version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
 }

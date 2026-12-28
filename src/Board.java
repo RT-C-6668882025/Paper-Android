@@ -13,7 +13,7 @@ final class Board extends View {
  final Paint paint=new Paint(3);
  final RectF page=new RectF(),selected=new RectF();
  float zoom=1,offsetX,offsetY,s,downX,downY,lastX,lastY,startScale,startDistance;
- boolean moving,resize,multi,typing,pen;
+ boolean moving,resize,multi,pen;
  String text;
  Bitmap photo;
  float x=.12f,y=.32f,size=1;
@@ -52,9 +52,10 @@ final class Board extends View {
  void tap(float px,float py){
   if(paper==null)return;
   float u=(px-page.left)/page.width(),v=(py-page.top)/page.height();
-  if(h.select){
+  if(h.select||!hits.isEmpty()){
    Hit best=null;float dist=Float.MAX_VALUE;
    for(Hit hit:hits){
+    if(!hit.layer&&!h.select)continue;
     RectF rect=new RectF(hit.r);rect.inset(-h.dp(7)/page.width(),-h.dp(7)/page.height());
     if(rect.contains(u,v)){
      if(hit.layer){best=hit;break;}
@@ -62,7 +63,7 @@ final class Board extends View {
      if(d<dist){dist=d;best=hit;}
     }
    }
-   if(best!=null)h.pickHit(best);else h.msg("这里没有可识别的对象，可用「文字」添加内容");
+   if(best!=null)h.pickHit(best);else if(!h.select)h.toggleBars();else h.msg("这里没有可识别的对象，可用「文字」添加内容");
   }else h.toggleBars();
  }
  void setPage(Bitmap b){paper=b;invalidate();}
@@ -145,13 +146,13 @@ final class Board extends View {
     colors.add(color);widths.add(W()*(Color.alpha(color)<255?.025f:.0035f));undone.clear();oldColors.clear();oldWidths.clear();h.historyStyle();
    }else if(h.editing){
     float radius=h.dp(24)/s;
-    resize=Math.hypot(u-selected.right,v-selected.bottom)<radius;
+    resize=Math.hypot(u-selected.right-h.dp(5)/s,v-selected.bottom-h.dp(5)/s)<radius && (u>selected.centerX()||v>selected.bottom);
     RectF zone=new RectF(selected);zone.inset(-radius*.65f,-radius*.65f);
     moving=zone.contains(u,v)||resize;
     startScale=size;startDistance=Math.max(radius,(float)Math.hypot(u-selected.left,v-selected.top));
    }
   }else if(k==2){
-   if(pen&&strokeActive)strokes.get(strokes.size()-1).lineTo(u,v);
+   if(pen&&strokeActive){Path stroke=strokes.get(strokes.size()-1);for(int i=0;i<e.getHistorySize();i++)stroke.lineTo((e.getHistoricalX(i)-page.left)/s,(e.getHistoricalY(i)-page.top)/s);stroke.lineTo(u,v);}
    else if(h.editing&&moving){
     if(resize)size=Math.max(.2f,Math.min(3f,startScale*(float)Math.hypot(u-selected.left,v-selected.top)/startDistance));
     else{x+=(px-lastX)/page.width();y+=(py-lastY)/page.height();}
@@ -159,7 +160,7 @@ final class Board extends View {
    lastX=px;lastY=py;
   }else if(k==1){
    strokeActive=false;
-   if(!h.editing&&zoom==1&&Math.abs(px-downX)>h.dp(60)&&Math.abs(px-downX)>Math.abs(py-downY)*1.4f)h.turn(px<downX?1:-1);
+   if(!h.editing&&zoom<=1.01f&&Math.abs(px-downX)>h.dp(60)&&Math.abs(px-downX)>Math.abs(py-downY)*1.4f)h.turn(px<downX?1:-1);
    if(h.editing&&!pen&&text!=null&&moving&&!resize&&Math.hypot(px-downX,py-downY)<h.dp(6))h.retype();
   }
   invalidate();return true;
