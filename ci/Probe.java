@@ -6,6 +6,36 @@ import java.io.*;
 import com.tom_roush.pdfbox.pdmodel.*;
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font;
 public class Probe extends Instrumentation {
+ static String post(String key,String body)throws Exception{
+  try(java.net.Socket s=new java.net.Socket("127.0.0.1",Mcp.PORT)){
+   s.setSoTimeout(5000);
+   String msg="POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:"+Mcp.PORT+"\r\nAuthorization: Bearer "+key+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
+   s.getOutputStream().write(msg.getBytes("UTF-8"));
+   BufferedReader r=new BufferedReader(new InputStreamReader(s.getInputStream()));StringBuilder b=new StringBuilder();String line;
+   while((line=r.readLine())!=null)b.append(line);return b.toString();
+  }
+ }
+ static void testMcp(File doc,Bitmap pic)throws Exception{
+  Mcp m=new Mcp(new Mcp.Target(){
+   public String list()throws Exception{return Mcp.obj("runs",new org.json.JSONArray(Engine.text(doc,0,-1,null,null))).toString();}
+   public String status(){return "ready";}
+   public Bitmap preview(){return pic;}
+   public String propose(String n,org.json.JSONObject a){return "pending";}
+  });
+  java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(1);
+  try{
+   m.start(ready::countDown,()->{});if(!ready.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("start");
+   String init=Mcp.obj("jsonrpc","2.0","id",1,"method","initialize").toString();
+   if(!post("invalid",init).contains("401")||!post(m.token,init).contains("paper-android"))throw new AssertionError("auth");
+   if(!post(m.token,Mcp.obj("jsonrpc","2.0","id",2,"method","tools/list").toString()).contains("edit_layer"))throw new AssertionError("list");
+   for(String name:new String[]{"read_page","preview_page","add_text"}){
+    String req=Mcp.obj("jsonrpc","2.0","id",3,"method","tools/call","params",Mcp.obj("name",name,"arguments",Mcp.obj("text","example","revision",m.rev,"x",0.1,"y",0.2,"size",1))).toString();
+    String res=post(m.token,req);
+    if(!res.contains(name.equals("read_page")?"world":name.equals("preview_page")?"image/jpeg":"pending"))throw new AssertionError(name);
+    if(name.equals("add_text")&&!post(m.token,req.replace(m.rev,"expired")).contains("isError"))throw new AssertionError("stale");
+   }
+  }finally{m.close();}
+ }
  public void onCreate(Bundle b){super.onCreate(b);start();}
  public void onStart(){
   Bundle result=new Bundle();
@@ -27,7 +57,7 @@ public class Probe extends Instrumentation {
    if(!Engine.text(c,0,-1,null,null).contains("world")||Engine.layers(c,0).length()!=1||Engine.picture(c,0,0).getWidth()!=80)throw new AssertionError();
    Engine.remove(c,0,0,b);
    if(Engine.layers(b,0).length()!=0||!Engine.text(b,0,-1,null,null).contains("world"))throw new AssertionError();
-   result.putString("status","PAPER_ENGINE_OK");
+   testMcp(b,pic);result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK");
   }catch(Throwable e){result.putString("status",android.util.Log.getStackTraceString(e));}
   finish(0,result);
  }

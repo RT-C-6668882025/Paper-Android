@@ -42,7 +42,7 @@ public class Home extends Activity {
  }
  void cell(LinearLayout bar,View t){bar.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
  void fill(LinearLayout l,View t){l.addView(t,new LinearLayout.LayoutParams(-1,0,1));}
- LinearLayout screen(){
+ LinearLayout screen(){stopShare();
   version++;LinearLayout l=box(1);l.setBackgroundColor(0xfff8faf7);int p=dp(14);l.setPadding(p,p,p,p);setContentView(l);return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
@@ -166,7 +166,7 @@ public class Home extends Activity {
  void render(){preview=null;
   LinearLayout l=screen();int token=version,index=page;File f=copy;
   prefs.edit().putInt("pos"+current,page).apply();
-  LinearLayout top=box(0);l.addView(top);top.addView(action("‹ 返回",this::leave));TextView n=label(title,15);n.setSingleLine();cell(top,n);top.addView(action("编辑",this::editor));top.addView(action("另存",this::export));
+  LinearLayout top=box(0);l.addView(top);top.addView(action("‹ 返回",this::leave));TextView n=label(title,15);n.setSingleLine();cell(top,n);shareButton=action("MCP",this::share);top.addView(shareButton);top.addView(action("编辑",this::editor));top.addView(action("另存",this::export));
   ImageView img=new ImageView(this);img.setScaleType(ImageView.ScaleType.FIT_CENTER);fill(l,img);
   LinearLayout bar=box(0);l.addView(bar);cell(bar,action("上一页",()->{if(page>0){page--;render();}}));cell(bar,action((page+1)+" / "+count,()->jump()));cell(bar,action("下一页",()->{if(page+1<count){page++;render();}}));
   work.execute(()->{
@@ -211,7 +211,7 @@ public class Home extends Activity {
   });
  }
  interface Edit{void apply(File src,int p,File dest)throws Exception;}
- void change(Edit job){
+ void change(Edit job){stopShare();
   File old=copy;int p=page;int token=++version;msg("正在应用修改…");
   work.execute(()->{
    try{
@@ -223,6 +223,104 @@ public class Home extends Activity {
     runOnUiThread(()->{if(token==version){undo.push(old);copy=next;dirty=true;editing=false;render();}});
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("修改失败，可能缺少字形或文件受限。原件未变。"));}
   });
+ }
+ volatile Mcp mcp;
+ Relay relay;
+ TextView shareButton;
+ void stopShare(){
+  if(relay!=null){relay.close();relay=null;}
+  if(mcp!=null){mcp.close();mcp=null;}
+  if(shareButton!=null)shareButton.setText("MCP");
+ }
+ void share(){
+  if(preview==null){msg("页面正在加载");return;}
+  if(mcp!=null){showAccess(mcp);return;}
+  new AlertDialog.Builder(this).setTitle("共享当前第 "+(page+1)+" 页")
+   .setMessage("允许已授权的客户端读取本页文字、图层与预览图。修改需逐次确认。翻页、应用修改或退出文档即断开。远程模式下网关可看到共享内容。")
+   .setPositiveButton("仅本机",(d,i)->connect("",""))
+   .setNeutralButton("远程网关",(d,i)->remote())
+   .setNegativeButton("取消",null).show();
+ }
+ void remote(){
+  LinearLayout l=box(1);EditText url=new EditText(this),key=new EditText(this);
+  url.setHint("https://你的网关域名");url.setSingleLine();url.setText(prefs.getString("gateway",""));
+  key.setHint("设备连接密钥");key.setSingleLine();key.setInputType(129);l.addView(url);l.addView(key);
+  new AlertDialog.Builder(this).setTitle("连接私有 HTTPS 网关").setView(l)
+   .setMessage("仅使用自己信任的 Paper 网关。密钥不保存在手机上。")
+   .setPositiveButton("连接",(d,i)->{String base=url.getText().toString().trim();if(!base.isEmpty())connect(base,key.getText().toString().trim());})
+   .setNegativeButton("取消",null).show();
+ }
+ void showAccess(Mcp m){
+  if(m!=mcp)return;
+  String endpoint=relay==null?Mcp.URL:relay.base+"/mcp";
+  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("已共享第 "+(page+1)+" 页")
+   .setMessage(endpoint+(relay==null?"\n\n使用 Bearer 令牌，仅限同设备客户端。":"\n\n请在客户端使用网关的独立访问令牌。"))
+   .setPositiveButton("关闭窗口",null).setNegativeButton("停止共享",(d,i)->stopShare());
+  if(relay==null)b.setNeutralButton("复制令牌",(d,i)->{
+   android.content.ClipData clip=ClipData.newPlainText("Paper MCP",m.token);
+   android.os.PersistableBundle flags=new android.os.PersistableBundle();flags.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(flags);
+   getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("令牌已复制，请勿公开");
+  });b.show();
+ }
+ void connect(String url,String key){
+  stopShare();File source=copy;int pg=page;int token=version;Bitmap image=preview;
+  class Target implements Mcp.Target{
+   Mcp owner;
+   volatile String state="ready";
+   public String list()throws Exception{
+    if(owner!=mcp)throw new IOException();
+    return Mcp.obj("page",pg+1,"runs",new org.json.JSONArray(Engine.text(source,pg,-1,null,null)),"layers",Engine.layers(source,pg)).toString();
+   }
+   public Bitmap preview()throws Exception{
+    if(owner!=mcp)throw new IOException();
+    float s=Math.min(1f,1400f/Math.max(image.getWidth(),image.getHeight()));
+    return Bitmap.createScaledBitmap(image,Math.max(1,(int)(s*image.getWidth())),Math.max(1,(int)(s*image.getHeight())),true);
+   }
+   public String status(){return state;}
+   public synchronized String propose(String n,org.json.JSONObject a)throws Exception{
+    if(owner!=mcp||"pending".equals(state))throw new IOException();
+    int id=a.optInt("id",-1);String txt=a.optString("text","");
+    String desc;Bitmap pic=null;boolean remove=n.equals("delete_layer"),edit=n.equals("edit_layer"),replace=n.equals("replace_text");
+    if(replace)desc="原文  "+Engine.text(source,pg,-1,null,null).get(id)+"\n改为  "+txt;
+    else if(remove||edit){
+     org.json.JSONObject item=Engine.layers(source,pg).getJSONObject(id);
+     desc=(remove?"删除":"调整")+"图层 "+(id+1)+"  "+item.optString("text",item.optString("kind"));
+     if(edit){
+      if("image".equals(item.optString("kind")))pic=Engine.picture(source,pg,id);
+      else if(item.has("text"))desc+="\n改为  "+txt;else throw new IOException();
+     }
+    }else if(n.equals("add_image")){
+     byte[] bytes=android.util.Base64.decode(a.getString("base64"),0);
+     BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
+     BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+     if(opts.outWidth<1||opts.outHeight<1||(long)opts.outWidth*opts.outHeight>6000000)throw new IOException();
+     pic=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(pic==null)throw new IOException();desc="插入图片";
+    }else desc="新增文字  "+txt;
+    Bitmap photo=pic;String summary=desc;
+    state="pending";
+    runOnUiThread(()->{
+     if(token!=version||owner!=mcp)return;
+     AlertDialog.Builder dialog=new AlertDialog.Builder(Home.this).setTitle("MCP 修改建议 · 第 "+(pg+1)+" 页").setMessage(summary);
+     if(photo!=null){ImageView sample=new ImageView(Home.this);sample.setAdjustViewBounds(true);sample.setMaxHeight(dp(180));sample.setImageBitmap(photo);dialog.setView(sample);}
+     dialog.setOnCancelListener(d->state="rejected").setNegativeButton("拒绝",(d,i)->state="rejected")
+      .setPositiveButton(remove||replace?"应用":"调整位置",(d,i)->{
+       if(token!=version||owner!=mcp){msg("授权已过期");return;}
+       stopShare();
+       if(remove)change((s,p,out)->Engine.remove(s,p,id,out));
+       else if(replace)change((s,p,out)->Engine.text(s,p,id,txt,out));
+       else if(edit)remake(source,pg,id,photo==null?txt:null,a);
+       else mark(photo==null?txt:null,photo,source,a);
+      }).show();
+    });
+    return "pending: confirm on phone. Approval ends this page session.";
+   }
+  }
+  Target t=new Target();Mcp m=new Mcp(t);t.owner=m;mcp=m;shareButton.setText("连接中");
+  Runnable ready=()->runOnUiThread(()->{if(mcp==m){shareButton.setText("共享中");showAccess(m);}});
+  Runnable error=()->runOnUiThread(()->{if(mcp==m){stopShare();msg("连接失败，请检查地址、密钥或端口");}});
+  if(url.isEmpty())m.start(ready,error);
+  else try{relay=new Relay(url,key,m);prefs.edit().putString("gateway",url).apply();relay.start(ready,error);}catch(Exception e){error.run();}
+  shareButton.postDelayed(()->{if(mcp==m){stopShare();msg("共享已自动到期");}},15*60*1000);
  }
  void editor(){
   String[] labels={"修改原文","添加文字","手写圈画","插入图片","撤销上一步","另存 PDF","管理本页图层"};
@@ -359,5 +457,5 @@ public class Home extends Activity {
   public int getOpacity(){return PixelFormat.OPAQUE;}
  }
  public void onBackPressed(){if(current!=null)leave();else super.onBackPressed();}
- protected void onDestroy(){version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
+ protected void onDestroy(){stopShare();version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
 }
