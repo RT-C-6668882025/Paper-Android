@@ -12,7 +12,7 @@ import java.util.zip.*;
 
 /** Portable, strictly scoped source-workspace archive. Never executes archived SQL. */
 final class PaperStoreArchive {
- static final int FORMAT=4;
+ static final int FORMAT=5;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
  static final int MAX_ENTRIES=10000;
  static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
@@ -26,6 +26,7 @@ final class PaperStoreArchive {
   add("workspaces","workspace_id=?","workspace_id created_at");
   add("sources","workspace_id=?","source_id workspace_id uri");
   add("versions","workspace_id=?","version_id source_id workspace_id uri name mime sha256 local_path page_count byte_count created_at");
+  add("renditions",V,"version_id sha256 local_path byte_count created_at");
   add("pages",V,"version_id page page_id crop rotation transform");
   add("fragments",V,"fragment_id version_id page engine engine_version original_text confidence reading_order rects");
   add("page_layout",V,"layout_id version_id page kind parent_id reading_order rects raw_text quality fallback polygon metadata");
@@ -67,7 +68,7 @@ final class PaperStoreArchive {
       default:throw new IOException("Unsupported database value: "+t+"."+k);
      }
     }
-    if(t.equals("versions"))o.put("local_path",JSONObject.NULL);
+    if(t.equals("versions")||t.equals("renditions"))o.put("local_path",JSONObject.NULL);
     out.put(o);
    }
   }return out;
@@ -107,10 +108,12 @@ final class PaperStoreArchive {
    need(tables.getJSONArray("workspaces").length()==1,"Workspace not found");
    JSONArray versions=tables.getJSONArray("versions");JSONObject originals=new JSONObject();manifest.put("originals",originals);
    LinkedHashMap<String,File> files=new LinkedHashMap<>();long total=0;
-   for(int i=0;i<versions.length();i++){
-    JSONObject v=versions.getJSONObject(i);String sha=v.getString("sha256");need(sha.matches("[a-f0-9]{64}"),"Bad source hash");
-    File original=store.openOriginal(v.getString("version_id"));long n=v.getLong("byte_count");need(n>0&&n<=MAX_ENTRY&&original.length()==n,"Original size mismatch");
-    if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
+   for(String table:new String[]{"versions","renditions"}){
+    JSONArray items=tables.getJSONArray(table);for(int i=0;i<items.length();i++){
+     JSONObject v=items.getJSONObject(i);String sha=v.getString("sha256");need(sha.matches("[a-f0-9]{64}"),"Bad source/rendition hash");
+     File original=table.equals("versions")?store.openOriginal(v.getString("version_id")):store.openRendition(v.getString("version_id"));long n=v.getLong("byte_count");need(original!=null&&n>0&&n<=MAX_ENTRY&&original.length()==n,"Original/rendition size mismatch");
+     if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
+    }
    }
    JSONObject composerManifest=new JSONObject();manifest.put("composer",composerManifest);LinkedHashMap<String,File> composerFiles=new LinkedHashMap<>();File composer=composer(store,ws);
    if(composer.exists()){
@@ -201,13 +204,15 @@ final class PaperStoreArchive {
     need(entries.add(name)&&entries.size()<=MAX_ENTRIES,"Duplicate/too many ZIP entries");
    }
    byte[] bytes=read(z,"manifest.json",MAX_MANIFEST);String check=new String(read(z,"manifest.sha256",64),StandardCharsets.US_ASCII);need(digest(bytes).equals(check),"Manifest checksum mismatch");
-   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));int format=m.optInt("schema_version");need("paper-source-workspace".equals(m.optString("format"))&&(format==FORMAT||format==3),"Unsupported archive format");
+   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));int format=m.optInt("schema_version");need("paper-source-workspace".equals(m.optString("format"))&&(format==FORMAT||format==4||format==3),"Unsupported archive format");
    String old=m.getString("workspace_id");workspaceId(old);JSONObject tables=m.getJSONObject("tables"),originals=m.getJSONObject("originals");
    if(format==3){need(!tables.has("page_layout")&&!tables.has("page_layout_words"),"Unexpected version-3 layout tables");tables.put("page_layout",new JSONArray()).put("page_layout_words",new JSONArray());}
+   if(format<5){need(!tables.has("renditions"),"Unexpected pre-v5 rendition table");tables.put("renditions",new JSONArray());}
    need(tables.length()==WHERE.size(),"Unexpected archive table count");for(String t:WHERE.keySet())need(tables.has(t),"Missing archive table "+t);
    JSONArray versions=tables.getJSONArray("versions");Set<String> expected=new HashSet<>();long total=0;
-   for(int i=0;i<versions.length();i++){
-    JSONObject v=versions.getJSONObject(i);String sha=v.getString("sha256");long n=v.getLong("byte_count");need(sha.matches("[a-f0-9]{64}")&&n>0&&n<=MAX_ENTRY&&originals.getLong(sha)==n,"Bad original metadata");
+   JSONArray fileRows=new JSONArray();for(String table:new String[]{"versions","renditions"}){JSONArray items=tables.getJSONArray(table);for(int i=0;i<items.length();i++)fileRows.put(items.getJSONObject(i));}
+   for(int i=0;i<fileRows.length();i++){
+    JSONObject v=fileRows.getJSONObject(i);String sha=v.getString("sha256");long n=v.getLong("byte_count");need(sha.matches("[a-f0-9]{64}")&&n>0&&n<=MAX_ENTRY&&originals.getLong(sha)==n,"Bad original/rendition metadata");
     if(expected.add(sha)){total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
      ZipEntry e=z.getEntry("originals/"+sha);need(e!=null&&e.getSize()==n,"Missing or invalid original");
      File staged=new File(staging,sha);MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -252,6 +257,7 @@ final class PaperStoreArchive {
        case "workspaces":checkWs(o,old,nw);break;
        case "sources":checkWs(o,old,nw);remap(o,"source_id",sources);break;
        case "versions":checkWs(o,old,nw);remap(o,"version_id",vers);remap(o,"source_id",sources);o.put("local_path",new File(vault,o.getString("sha256")).getAbsolutePath());break;
+       case "renditions":remap(o,"version_id",vers);o.put("local_path",new File(vault,o.getString("sha256")).getAbsolutePath());break;
        case "pages":remap(o,"version_id",vers);remap(o,"page_id",pages);break;
        case "fragments":remap(o,"fragment_id",fragments);remap(o,"version_id",vers);break;
        case "page_layout":remap(o,"layout_id",layouts);remap(o,"version_id",vers);remap(o,"parent_id",layouts);o.put("metadata",remapJson(o.getString("metadata"),ids));break;
@@ -289,6 +295,8 @@ final class PaperStoreArchive {
      File p=composerTarget.getParentFile();need(p.isDirectory()||p.mkdirs(),"Composer target unavailable");
      need(stagedComposer.renameTo(composerTarget),"Composer publish failed");publishedComposer=true;
     }
+    // Ensure every stored rendition still parses as a PDF with the expected page count.
+    JSONArray rs=tables.getJSONArray("renditions");for(int i=0;i<rs.length();i++){String version=mapped(vers,rs.getJSONObject(i).getString("version_id"));File rendition=store.openRendition(version);JSONObject v=store.getVersion(version);need(rendition!=null,"Restored rendition missing");android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(rendition,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;try{renderer=new android.graphics.pdf.PdfRenderer(fd);need(renderer.getPageCount()==v.getInt("page_count"),"Restored rendition page count mismatch");}finally{if(renderer!=null)renderer.close();else fd.close();}}
     db.setTransactionSuccessful();success=true;
     return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
    }finally{try{db.endTransaction();}catch(Exception e){success=false;throw e;}finally{if(publishedComposer&&!success)deleteDir(composerTarget);}}

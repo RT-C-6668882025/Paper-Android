@@ -106,6 +106,9 @@ public final class PaperStoreProbe {
    check(store.beginWorkspaceOperation(vid,"export-1","sha").getBoolean("replayed"),"duplicate claim does not execute");
    store.completeWorkspaceOperation(vid,"export-1","sha","done",new JSONObject().put("path","fixture"));
    check("done".equals(store.getWorkspaceOperation(vid,"export-1").getString("state")),"terminal receipt");
+   JSONObject tv=store.importSource(ws,"probe://text","fixture.txt","text/plain",2,new ByteArrayInputStream("reluctant\nreluctant".getBytes(java.nio.charset.StandardCharsets.UTF_8)));String textVersion=tv.getString("version_id");check(store.openRendition(textVersion)==null,"new rendition absent");
+   JSONObject rendition=store.saveRendition(textVersion,store.openOriginal(vid));check(rendition.getString("sha256").equals(ver.getString("sha256"))&&store.openRendition(textVersion).length()==ver.getLong("byte_count"),"immutable PDF surrogate");
+   boolean renditionConflict=false;try{store.saveRendition(textVersion,store.openOriginal(changed.getString("version_id")));}catch(IOException e){renditionConflict=true;}check(renditionConflict,"no surrogate overwrite");
    File backup=File.createTempFile("paper-archive-",".zip",c.getCacheDir());check(backup.delete(),"backup path");
    File malicious=File.createTempFile("paper-unsafe-",".zip",c.getCacheDir());
    String destination="restored_"+UUID.randomUUID();
@@ -115,9 +118,10 @@ public final class PaperStoreProbe {
    try(FileOutputStream out=new FileOutputStream(new File(doc,"head.json"))){out.write(state.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
    try(FileOutputStream out=new FileOutputStream(new File(assets,"test.png"))){out.write(new byte[]{1,2,3});}
    try{
-    JSONObject summary=store.exportWorkspace(ws,backup);check(summary.getInt("originals")==2&&backup.isFile(),"source workspace export");
+    JSONObject summary=store.exportWorkspace(ws,backup);check(summary.getInt("originals")==3&&backup.isFile(),"source workspace export");
     JSONObject restored=store.restoreWorkspace(backup,destination);String rvid=restored.getJSONObject("version_id_map").getString(vid),ranchor=restored.getJSONObject("anchor_id_map").getString(second),rbid=restored.getJSONObject("block_id_map").getString(bid);
     check(!vid.equals(rvid)&&!second.equals(ranchor),"restore remaps IDs");
+    String restoredTextVersion=restored.getJSONObject("version_id_map").getString(textVersion);check(store.openOriginal(restoredTextVersion).length()==tv.getLong("byte_count")&&store.openRendition(restoredTextVersion).length()==rendition.getLong("byte_count"),"original and rendition restored separately");
     check(store.getVersion(rvid).getString("sha256").equals(ver.getString("sha256"))&&store.openOriginal(rvid).length()==ver.getLong("byte_count"),"restored source digest/size");
     check(store.getBlock(rbid).getString("text").equals("reluctant")&&store.getHistory(rbid).length()==3&&store.getSources(rbid).getJSONObject(0).getString("anchor_id").equals(ranchor),"restored correction/history/source");
     check(store.getRegionAnchor(ranchor)!=null&&store.getRegionPolygon(ranchor).length()==3,"region survives backup");
@@ -126,7 +130,7 @@ public final class PaperStoreProbe {
     File restoredDoc=new File(targetComposer,"testdoc");JSONObject restoredState;try(InputStream in=new FileInputStream(new File(restoredDoc,"head.json"))){restoredState=new JSONObject(new String(PaperStoreArchive.limited(in,4096),java.nio.charset.StandardCharsets.UTF_8));}
     JSONObject restoredBlock=restoredState.getJSONArray("blocks").getJSONObject(0);check(restoredBlock.getJSONArray("sources").getString(0).equals(ranchor)&&restoredBlock.getString("derived_from_block").equals(rbid)&&restoredBlock.getString("text").equals("unchanged md")&&new File(new File(restoredDoc,"assets"),"test.png").length()==3,"composer metadata and bytes restored/remapped");
     boolean occupied=false;try{store.restoreWorkspace(backup,destination);}catch(IOException e){occupied=true;}
-    check(occupied&&store.listVersions(destination).length()==2,"conflict-safe restore");
+    check(occupied&&store.listVersions(destination).length()==3,"conflict-safe restore");
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(malicious))){z.putNextEntry(new java.util.zip.ZipEntry("../escape"));z.write(0);z.closeEntry();}
     boolean unsafe=false;try{store.restoreWorkspace(malicious,"unsafe");}catch(IOException e){unsafe=true;}
     check(unsafe&&store.listVersions("unsafe").length()==0,"reject Zip traversal");

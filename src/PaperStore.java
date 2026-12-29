@@ -16,7 +16,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  public PaperStore(Context c) { this(c,"paper-workspace.db"); }
  // Test-only named database is useful for isolated migration and process-reopen probes.
  PaperStore(Context c,String dbName) {
-  super(c.getApplicationContext(),dbName,null,5);
+  super(c.getApplicationContext(),dbName,null,6);
   context=c.getApplicationContext();
   vault=new File(context.getFilesDir(),"paper-originals");
  }
@@ -34,7 +34,7 @@ public final class PaperStore extends SQLiteOpenHelper {
   db.execSQL("CREATE TABLE operations(operation_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id),signature TEXT NOT NULL,result TEXT NOT NULL,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE TABLE block_derivations(block_id TEXT NOT NULL REFERENCES blocks(block_id),input_block_id TEXT NOT NULL REFERENCES blocks(block_id),input_revision INTEGER NOT NULL,PRIMARY KEY(block_id,input_block_id,input_revision))");
   db.execSQL("CREATE TABLE jobs(job_id TEXT PRIMARY KEY,version_id TEXT NOT NULL REFERENCES versions(version_id),kind TEXT NOT NULL,state TEXT NOT NULL,next_page INTEGER NOT NULL,detail TEXT,updated_at INTEGER NOT NULL)");
-  addRegionSchema(db);addWorkspaceOperations(db);addPolygonSchema(db);addLayoutSchema(db);
+  addRegionSchema(db);addWorkspaceOperations(db);addPolygonSchema(db);addLayoutSchema(db);addRenditionSchema(db);
   db.execSQL("CREATE INDEX versions_workspace ON versions(workspace_id,created_at)");
   db.execSQL("CREATE INDEX blocks_workspace ON blocks(workspace_id,status,position)");
   db.execSQL("CREATE INDEX anchors_page ON anchors(version_id,page)");
@@ -62,6 +62,47 @@ public final class PaperStore extends SQLiteOpenHelper {
    else require(state.equals(r.getString("state"))&&result.toString().equals(r.optString("result")),"Terminal receipt immutable");
    JSONObject out=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);db.setTransactionSuccessful();return out;
   }finally{db.endTransaction();}
+ }
+ private static void addRenditionSchema(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS renditions(version_id TEXT PRIMARY KEY REFERENCES versions(version_id),sha256 TEXT NOT NULL,local_path TEXT NOT NULL,byte_count INTEGER NOT NULL CHECK(byte_count>0),created_at INTEGER NOT NULL)");
+ }
+ /** Stable PDF rendering used for non-PDF originals. Never overwrites referenced bytes. */
+ public synchronized JSONObject saveRendition(String versionId,File pdf)throws Exception{
+  JSONObject v=getVersion(versionId);require(pdf!=null&&pdf.isFile(),"Rendition file unavailable");
+  if(!vault.isDirectory()&&!vault.mkdirs())throw new IOException("Cannot create source vault");
+  File temp=File.createTempFile("rendition-",".tmp",vault);long size=0;
+  try{
+   MessageDigest digest=MessageDigest.getInstance("SHA-256");
+   try(InputStream in=new FileInputStream(pdf);FileOutputStream out=new FileOutputStream(temp)){
+    byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){out.write(b,0,n);digest.update(b,0,n);size+=n;}out.getFD().sync();
+   }
+   require(size>0,"Empty rendition");
+   String hash=hex(digest.digest());File dest=new File(vault,hash);
+   JSONObject recorded=one(getReadableDatabase(),"SELECT * FROM renditions WHERE version_id=?",versionId);
+   if(recorded!=null){if(!hash.equals(recorded.getString("sha256")))throw new IOException("Rendition immutable; create a separate source version instead");openRendition(versionId);return recorded;}
+   android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;
+   try{renderer=new android.graphics.pdf.PdfRenderer(fd);require(renderer.getPageCount()==v.getInt("page_count"),"Rendition page count mismatch");}
+   finally{if(renderer!=null)renderer.close();else fd.close();}
+   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+   try{
+    JSONObject existing=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);
+    if(existing!=null){
+     if(!hash.equals(existing.getString("sha256")))throw new IOException("Rendition immutable; create a separate source version instead");
+     File stable=openRendition(versionId);require(stable!=null,"Rendition missing");
+     db.setTransactionSuccessful();return existing;
+    }
+    if(dest.exists()){if(!dest.isFile()||!hash.equals(sha(dest)))throw new IOException("Rendition integrity failure");}
+    else if(!temp.renameTo(dest))throw new IOException("Cannot commit rendition");
+    db.insertOrThrow("renditions",null,values("version_id",versionId,"sha256",hash,"local_path",dest.getAbsolutePath(),"byte_count",size,"created_at",now()));
+    JSONObject out=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);db.setTransactionSuccessful();return out;
+   }finally{db.endTransaction();}
+  }finally{if(temp.exists())temp.delete();}
+ }
+ public File openRendition(String versionId)throws Exception{
+  getVersion(versionId);JSONObject meta=one(getReadableDatabase(),"SELECT * FROM renditions WHERE version_id=?",versionId);if(meta==null)return null;
+  String hash=meta.getString("sha256");if(!hash.matches("[a-f0-9]{64}"))throw new IOException("Rendition invalid hash metadata");
+  File f=new File(vault,hash);if(!f.isFile()||f.length()!=meta.getLong("byte_count")||!hash.equals(sha(f)))throw new IOException("Managed rendition integrity failure");
+  return f;
  }
  private static void addLayoutSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS page_layout(layout_id TEXT PRIMARY KEY,version_id TEXT NOT NULL,page INTEGER NOT NULL,kind TEXT NOT NULL,parent_id TEXT REFERENCES page_layout(layout_id) DEFERRABLE INITIALLY DEFERRED,reading_order INTEGER NOT NULL,rects TEXT NOT NULL,raw_text TEXT NOT NULL,quality TEXT NOT NULL,fallback TEXT NOT NULL,polygon TEXT,metadata TEXT NOT NULL,FOREIGN KEY(version_id,page) REFERENCES pages(version_id,page))");
@@ -163,7 +204,8 @@ public final class PaperStore extends SQLiteOpenHelper {
   if(oldVersion<3&&newVersion>=3)addWorkspaceOperations(db);
   if(oldVersion<4&&newVersion>=4)addPolygonSchema(db);
   if(oldVersion<5&&newVersion>=5)addLayoutSchema(db);
-  if(oldVersion>=1&&newVersion==5)return;
+  if(oldVersion<6&&newVersion>=6)addRenditionSchema(db);
+  if(oldVersion>=1&&newVersion==6)return;
   throw new IllegalStateException("Unsupported workspace migration "+oldVersion+" → "+newVersion);
  }
  Context appContext(){return context;}
