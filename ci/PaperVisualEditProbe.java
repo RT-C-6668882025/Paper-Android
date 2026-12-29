@@ -51,6 +51,7 @@ final class PaperVisualEditProbe {
    byte[] immutable=Files.readAllBytes(source.toPath());
    require(Engine.text(source,0,-1,null,null).size()==count+2,"actual PDF "+count+" drawing runs + two neighbors");
    Board.Hit group=visual(source,ORIGINAL);require(group.runIds.size()==count,"visual group covers every drawing run "+count);require(group.value.split(" ").length==5,"exact five-word line "+count);
+   List<PaperRecognition.Word> words=PaperRecognition.read(source,0,null,false).select(group.r);ArrayList<String> selectedWords=new ArrayList<>();for(PaperRecognition.Word word:words)selectedWords.add(word.text);require(selectedWords.equals(Arrays.asList("I","want","to","learn","English")),"five individually selectable recognized words: "+selectedWords+" / runs "+count);
    if(firstBounds==null)firstBounds=new android.graphics.RectF(group.r);else require(Math.abs(firstBounds.left-group.r.left)<.001&&Math.abs(firstBounds.right-group.r.right)<.001&&Math.abs(firstBounds.top-group.r.top)<.001,"visual grouping same geometry "+count);
    require(extracted(source).contains(ORIGINAL),"source real extracted sentence "+count);
    File candidate=new File(root,count+"-edit.pdf");
