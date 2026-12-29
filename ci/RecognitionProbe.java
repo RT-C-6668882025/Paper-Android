@@ -53,7 +53,8 @@ final class RecognitionProbe {
    doc.save(f);
   }
   for(int p=0;p<3;p++){
-   PaperRecognition.Page result=PaperRecognition.read(f,p,null,false);
+   PaperRecognition.Page result=PaperRecognitionBatch.recognizePage(f,p,null);
+   require("none".equals(result.ocrPreprocess),"native text page should not use OCR");
    require(result.words.size()==5,"T01 exact five logical words page "+p+" got "+result.words.size());
    String[] a={"I","want","to","learn","English"};
    for(int i=0;i<5;i++)require(result.words.get(i).text.equals(a[i]),"T01 wrong word "+i);
@@ -152,7 +153,8 @@ final class RecognitionProbe {
   for(int i=0;i<3;i++){
    Bitmap b=render(f,i);
    try{
-    PaperRecognition.Page page=PaperRecognition.read(f,i,b,true);
+    PaperRecognition.Page page=PaperRecognitionBatch.recognizePage(f,i,b);
+    require(!"none".equals(page.ocrPreprocess),"mixed image/native page must use OCR");
     require(targets(page,"reluctant")==2,"T03 hidden-layer "+i+" duplicates/loss: "+targets(page,"reluctant"));
     boolean han=false,ocr=false;
     for(PaperRecognition.Word w:page.words){

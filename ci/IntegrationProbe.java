@@ -65,12 +65,13 @@ final class IntegrationProbe {
   File raw=File.createTempFile("paper-t02-ui-",".pdf",ctx.getCacheDir());fixture(raw);
   Home h=activity(p,ctx);
   p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
-  await(p,()->h.preview!=null&&h.intake.available(),"managed original");
+  await(p,()->!h.busy&&h.preview!=null&&h.intake.available(),"managed original");
   p.runOnMainSync(()->h.intake.toggle());
-  await(p,()->h.intake.recognizedPage==0&&h.intake.recognized!=null,"native recognition");
+  if(!h.intake.enabled)throw new AssertionError("intake did not enable");
+  await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("native recognition: "+h.intake.recognitionFailure);return h.intake.recognizedPage==0&&h.intake.recognized!=null;},"native recognition");
   RectF first=tapSecond(p,h);await(p,()->blockForPage(h,0)!=null,"native touch draft");
   p.runOnMainSync(()->h.turn(1));
-  await(p,()->h.intake.recognizedPage==1&&h.intake.recognized!=null,"rotated OCR");
+  await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("rotated OCR: "+h.intake.recognitionFailure);return h.intake.recognizedPage==1&&h.intake.recognized!=null;},"rotated OCR");
   RectF second=tapSecond(p,h);await(p,()->blockForPage(h,1)!=null,"OCR touch draft");
   JSONObject draft=blockForPage(h,1);String id=draft.getString("block_id");
   p.runOnMainSync(()->h.intake.reviewOne(draft));

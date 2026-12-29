@@ -13,7 +13,11 @@ copy_single() {
 }
 copy_single '*release-unsigned.apk' aligned.apk
 copy_single '*release-androidTest.apk' probe.apk
-"$BT/aapt" dump badging aligned.apk | grep -E "package: name='studio.paper.workspace'|sdkVersion:'29'|launchable-activity:"
+badging=$("$BT/aapt" dump badging aligned.apk)
+grep -F "package: name='studio.paper.workspace' versionCode='5' versionName='0.5.0'" <<< "$badging"
+grep -Fx "sdkVersion:'29'" <<< "$badging"
+grep -Fx "targetSdkVersion:'33'" <<< "$badging"
+grep -F "launchable-activity: name='studio.paper.workspace.Home'" <<< "$badging"
 "$BT/zipalign" -c 4 aligned.apk
 unzip -tq aligned.apk
 unzip -tq probe.apk

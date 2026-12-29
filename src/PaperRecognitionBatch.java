@@ -73,6 +73,47 @@ final class PaperRecognitionBatch {
   }
   return false;
  }
+ /** Automatic recognition routing. Native-text-only pages do not pay ML Kit startup cost.
+  * Rendered bitmap may be null only when caller intentionally requests native-only fallback;
+  * scanned/mixed pages require a real rendered bitmap.
+  */
+ static PaperRecognition.Page recognizePage(File source,int page,Bitmap bitmap)throws IOException{
+  try(PDDocument doc=PDDocument.load(source)){
+   return recognizePage(source,doc,page,bitmap);
+  }
+ }
+ private static PaperRecognition.Page recognizePage(File source,PDDocument doc,int page,Bitmap bitmap)throws IOException{
+  boolean hybrid;
+  try{hybrid=imagePage(doc.getPage(page));}
+  catch(IOException e){
+   // When parsing page operators fails, do not assume that all text is native.
+   hybrid=true;
+  }
+  if(hybrid){
+   if(bitmap==null)throw new IllegalArgumentException("mixed page needs rendered bitmap");
+   return PaperRecognition.read(source,page,bitmap,true);
+  }
+  PaperRecognition.Page read=PaperRecognition.read(source,page,bitmap,false);
+  if(read.words.isEmpty()&&bitmap!=null&&!uniformBlank(bitmap))
+   return PaperRecognition.read(source,page,bitmap,true);
+  return read;
+ }
+ /** Only skip OCR when sampled raster is entirely near-uniform. Do not classify a
+  * page with actual visible differences as blank, even if it's mostly background.
+  */
+ private static boolean uniformBlank(Bitmap bitmap){
+  int width=bitmap.getWidth(),height=bitmap.getHeight();
+  int stride=1; // inspect every pixel for this decision, with one reusable row buffer
+  int[] pixels=new int[width];int first=-1;
+  for(int y=0;y<height;y+=stride){
+   bitmap.getPixels(pixels,0,width,0,y,width,1);
+   for(int x=0;x<width;x+=stride){
+    int c=pixels[x],v=((c>>16&255)*30+(c>>8&255)*59+(c&255)*11)/100;
+    if(first<0)first=v;else if(Math.abs(first-v)>3)return false;
+   }
+  }
+  return true;
+ }
  private static PdfRenderer openRenderer(File source)throws IOException{
   ParcelFileDescriptor fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY);
   try{return new PdfRenderer(fd);}catch(IOException|RuntimeException error){fd.close();throw error;}
@@ -130,20 +171,19 @@ final class PaperRecognitionBatch {
    if(renderer.getPageCount()!=result.total||doc.getNumberOfPages()!=result.total)throw new IOException("page count mismatch");
    while(result.nextPage<result.total&&"running".equals(control.requested())){
     int current=result.nextPage;long start=SystemClock.elapsedRealtime();
-    boolean hybrid=imagePage(doc.getPage(current));
+
     // Pages without simple image XObjects can still be scanned via inline image
     // operators. If native extraction is absent, fall back to rendered OCR.
     try(PdfRenderer.Page renderPage=renderer.openPage(current)){
      long renderStart=SystemClock.elapsedRealtime();
      Bitmap bitmap=render(renderPage);long renderedTime=SystemClock.elapsedRealtime()-renderStart;result.sample();
      try{
-      PaperRecognition.Page found=PaperRecognition.read(source,current,bitmap,hybrid);
-      if(!hybrid&&found.words.isEmpty()){hybrid=true;found=PaperRecognition.read(source,current,bitmap,true);}
+      PaperRecognition.Page found=recognizePage(source,doc,current,bitmap);
       if(!"running".equals(control.requested())||Thread.currentThread().isInterrupted())break;
       result.sample();long pageMs=SystemClock.elapsedRealtime()-start;
       if(result.nextPage==0)result.firstPageMs=pageMs;
       result.slowestPageMs=Math.max(result.slowestPageMs,pageMs);result.renderMs+=renderedTime;
-      if(hybrid)result.scannedPages++;
+      if(!"none".equals(found.ocrPreprocess))result.scannedPages++;
       result.elapsedMs=prior+SystemClock.elapsedRealtime()-started;result.nextPage=current+1;
       if(result.nextPage==result.total)result.state="complete";
       try{persist(store,found,versionId,jobId,result);}catch(Exception e){result.nextPage=current;throw e;}

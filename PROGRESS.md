@@ -57,3 +57,8 @@
 - [#15 API29](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52433299653/job/162200148647) 与 [API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52433299653/job/162200148614) 均启动成功，仪器测试失败原因一致：`PaperEditor: Chinese PDF text layer`。该问题是正式发布阻断项，不降低断言；编辑器正改为可嵌入 Unicode 中文字体的 PDFBox 真文字渲染。其他模块未出现在该次探针失败汇总中，不等于全部 T01–T08 通过。
 - [#16](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52434026629) 第二轮 APK、网关通过；API29 AOSP、33/36 模拟器进行中。尚未验收第二轮新功能。
 - 第三轮代码已集成完整工作区备份/恢复（讲义资产、原件、知识记录、笔迹历史和 ID 映射）、多边形来源元数据、MCP 跨会话持久化回执。新增断网网络状态断言、先 seed 后 force-stop 再 verify 的实际 UI 来源回跳测试、批注 PDF 快照测试。待修复 CJK 后合并新云盘同步和布局持久化，再统一重新构建。
+
+### 第四轮（73ace16c / 下一轮修复）
+- [#16](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52434026629) API36 确认实际来源回跳界面；API29/36 的中文 PDF 文字层仍未通过，API29 另有原生识别超时；API33 磁盘不足。没有降低断言。
+- [#17](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52435498957) 网关通过，固定 SHA 的中文字体生成成功；编辑器一处 Java 转义拼接编译失败，修复后重建。新增真实批量 100 页、恢复与断网、同步及布局探针尚未验收。
+- 下一轮：修复 Java 拼接、原生/扫描自动路由和识别失败诊断；API33 改 AOSP 并清理临时 CI 磁盘。独立签名候选验证门禁只接受已通过测试的原始 APK 内容和上一版证书，不自动发版。真实设备和 Muse/WordTok 联调仍待验证。

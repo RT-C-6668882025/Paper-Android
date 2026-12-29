@@ -325,7 +325,8 @@ final class PaperEditor {
     File v=currentPdf().getParentFile();
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(stream)){
      for(String name:new String[]{"state.json","document.md","document.pdf"})zip(z,new File(v,name),name);
-     LinkedHashSet<String> referenced=new LinkedHashSet<>();for(String line:markdown().split("\\n",-1)){Matcher m=IMAGE.matcher(line);if(m.matches())referenced.add(m.group(2));}\n     for(String name:referenced){File f=new File(assets,name);if(!f.isFile())throw new IOException("附件缺失: "+name);zip(z,f,"assets/"+name);}
+     LinkedHashSet<String> referenced=new LinkedHashSet<>();for(String line:markdown().split("\\n",-1)){Matcher m=IMAGE.matcher(line);if(m.matches())referenced.add(m.group(2));}
+     for(String name:referenced){File f=new File(assets,name);if(!f.isFile())throw new IOException("附件缺失: "+name);zip(z,f,"assets/"+name);}
     }
    }
   }

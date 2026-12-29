@@ -47,7 +47,7 @@ final class PaperAgentHost implements PaperWorkspaceBackend.Host {
   JSONObject v=store.getVersion(version);File pdf=home.intake.displayFile(v,null);Bitmap bitmap=null;
   try{
    bitmap=PaperPdfEdit.render(pdf,page);
-   PaperRecognition.Page data=PaperRecognition.read(pdf,page,bitmap,true);
+   PaperRecognition.Page data=PaperRecognitionBatch.recognizePage(pdf,page,bitmap);
    store.setPageGeometry(version,page,new JSONArray().put(data.cropX).put(data.cropY).put(data.cropX+data.cropWidth).put(data.cropY+data.cropHeight),data.rotation,
      new JSONArray().put(1.0/data.cropWidth).put(0).put(0).put(-1.0/data.cropHeight).put(-data.cropX/data.cropWidth).put(1.0+data.cropY/data.cropHeight));
    JSONArray fragments=new JSONArray();

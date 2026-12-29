@@ -60,13 +60,19 @@ jobs:
           - api-level: 29
             target: default
           - api-level: 33
-            target: google_apis
+            target: default
           - api-level: 36
             target: google_apis
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Free disk for emulator userdata on disposable runner
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then sudo rm -rf "$ANDROID_HOME/ndk"; fi
+          df -h
       - uses: actions/download-artifact@v4
         with:
           name: unsigned-validation-build
@@ -91,7 +97,7 @@ jobs:
           target: ${{ matrix.target }}
           disk-size: 1536M
           emulator-boot-timeout: 180
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -partition-size 1536
           script: bash ci/smoke-upgrade.sh
       - if: always()
         uses: actions/upload-artifact@v4

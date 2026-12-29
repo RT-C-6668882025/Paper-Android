@@ -16,7 +16,7 @@ final class PaperIntake {
  final PaperStore store;
  String versionId,workspaceId;
  File original;
- int selectionMode=0; PaperRecognitionBatch.Control batchControl; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
+ int selectionMode=0; PaperRecognitionBatch.Control batchControl; boolean batchRunning; boolean enabled,loading,inkActive; String recognitionFailure=""; PaperInk ink;
  PaperRecognition.Page recognized;
  int rotation,recognizedPage=-1;
  final ArrayList<RectF> highlight=new ArrayList<>();
@@ -96,7 +96,7 @@ final class PaperIntake {
   else if(h.board!=null)h.board.invalidate();
  }
  void pageChanged(){
-  recognized=null;recognizedPage=-1;loading=false;ink=null;highlight.clear();
+  recognized=null;recognizedPage=-1;loading=false;recognitionFailure="";ink=null;highlight.clear();
  }
  void load(){
   if(!available()||h.preview==null||h.board==null)return;
@@ -105,13 +105,13 @@ final class PaperIntake {
   if(!original.equals(h.copy)){enabled=false;return;}
   final int rev=h.version, pg=h.page; final String vid=versionId,ws=workspaceId; final File f=original;
   final Bitmap bmp=h.preview;
-  loading=true;h.msg("正在识别本页…");
+  loading=true;recognitionFailure="";h.msg("正在识别本页…");
   h.work.execute(()->{
-   try{
+   String stage="page-geometry";try{
     int rot;
     try(PDDocument doc=PDDocument.load(f)){rot=doc.getPage(pg).getRotation();}
     h.runOnUiThread(()->{if(rev==h.version&&vid.equals(versionId))rotation=rot;});
-    PaperRecognition.Page data=PaperRecognition.read(f,pg,bmp,true);
+    stage="recognition";PaperRecognition.Page data=PaperRecognitionBatch.recognizePage(f,pg,bmp);stage="persist-layout";
     android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();try{
     store.setPageGeometry(vid,pg,new JSONArray().put(data.cropX).put(data.cropY).put(data.cropX+data.cropWidth).put(data.cropY+data.cropHeight),data.rotation,new JSONArray().put(1.0/data.cropWidth).put(0).put(0).put(-1.0/data.cropHeight).put(-data.cropX/data.cropWidth).put(1.0+data.cropY/data.cropHeight));
     JSONArray fr=new JSONArray();
@@ -122,13 +122,13 @@ final class PaperIntake {
      fr.put(item);
     }
     store.replaceFragments(vid,pg,"hybrid","1",fr);store.replacePageLayout(vid,pg,data.layoutJson(vid));db.setTransactionSuccessful();}finally{db.endTransaction();}
-    ArrayList<RectF> selected=readHighlights(vid,pg,ws);
+    stage="read-highlights";ArrayList<RectF> selected=readHighlights(vid,pg,ws);
     h.runOnUiThread(()->{
      if(rev!=h.version||!vid.equals(versionId))return;
      rotation=rot;recognized=data;recognizedPage=pg;loading=false;highlight.clear();highlight.addAll(selected);
-     h.board.invalidate();if(enabled&&data.words.isEmpty())h.msg("本页带文字或 OCR 结果未识别到词，可框选图像；结果需校对");
+     h.board.invalidate();if(enabled&&data.words.isEmpty())h.msg("本页未识别到词，可框选原图；结果需校对");else if(enabled&&!data.warnings.isEmpty())h.msg("识别存在 "+data.warnings.size()+" 项提示，请核对原件");
     });
-   }catch(Exception|OutOfMemoryError e){h.runOnUiThread(()->{if(rev==h.version){loading=false;h.msg("识别失败，可重试或框选");}});}
+   }catch(Exception|OutOfMemoryError e){String at=stage+":"+e.getClass().getSimpleName();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().startsWith("studio.paper.")){at+=" @"+frame.getClassName()+"."+frame.getMethodName()+":"+frame.getLineNumber();break;}final String detail=at;android.util.Log.e("PaperIntake","recognition failure "+detail);h.runOnUiThread(()->{if(rev==h.version){loading=false;recognitionFailure=detail;h.msg("识别失败，可重试或框选");}});}
   });
  }
  static JSONArray rect(RectF r)throws JSONException{return new JSONArray().put((double)r.left).put((double)r.top).put((double)r.right).put((double)r.bottom);}
@@ -157,7 +157,7 @@ final class PaperIntake {
   if(enabled&&recognized!=null){
    for(PaperRecognition.Word w:recognized.words){
     RectF t=display(w.rect);
-    p.setColor(0x220077ff);c.drawRect(t.left*b.W(),t.top*b.H(),t.right*b.W(),t.bottom*b.H(),p);
+    p.setColor(w.needsReview()?0x55ffcf00:0x220077ff);c.drawRect(t.left*b.W(),t.top*b.H(),t.right*b.W(),t.bottom*b.H(),p);
    }
   }
   for(RectF r:highlight){

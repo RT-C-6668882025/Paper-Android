@@ -1,0 +1,62 @@
+name: Verify offline-signed Paper 0.5.0 draft
+on:
+  workflow_dispatch:
+    inputs:
+      tested_sha:
+        description: Full integration commit SHA that passed Android matrix
+        required: true
+        type: string
+      tested_run:
+        description: Successful Android Actions run ID for that exact commit
+        required: true
+        type: string
+      unsigned_sha256:
+        description: SHA256 of aligned.apk from tested unsigned-validation-build
+        required: true
+        type: string
+      signed_sha256:
+        description: SHA256 of the independently offline-signed draft APK
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Check tested ref, historical signer and signed payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ inputs.tested_sha }}
+          TESTED_RUN: ${{ inputs.tested_run }}
+          UNSIGNED_SHA256: ${{ inputs.unsigned_sha256 }}
+          SIGNED_SHA256: ${{ inputs.signed_sha256 }}
+        run: bash ci/verify-signed-candidate.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-candidate-verification
+          path: |
+            tested-run.json
+            tested-jobs.json
+            release-verification/signed-cert.txt
+            release-verification/legacy-cert.txt
+            release-verification/signed-badging.txt
+            release-verification/payload.txt
+          if-no-files-found: warn
+# No publication action. The release remains a draft until all physical device,
+# actual Muse, rollback, upgrade, permissions and full DEVELOPMENT.md gates pass.
