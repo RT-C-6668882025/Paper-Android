@@ -151,6 +151,12 @@ final class PaperKnowledge {
   if(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>950000)throw new IllegalArgumentException("超过 WordTok 单请求容量，请分批导出");
   return result;
  }
+ /** WordTok Android paste/import parser accepts an array of entries, not the MCP envelope. */
+ JSONArray wordTokImportCards(String name,List<String> ids,String operationId)throws Exception{
+  JSONObject p=wordTokPayload(name,ids,operationId);JSONArray out=new JSONArray(),pages=p.getJSONArray("pages");
+  for(int i=0;i<pages.length();i++){JSONArray entries=pages.getJSONObject(i).getJSONArray("entries");for(int n=0;n<entries.length();n++)out.put(entries.getJSONObject(n));}
+  return out;
+ }
  private JSONObject wordTokBlock(String id,String label,String text,boolean visible)throws Exception{return new JSONObject().put("id",id).put("label",label).put("text",text).put("format","text").put("initially_visible",visible);}
  JSONArray reviewCards()throws Exception{return read("SELECT r.*, b.text AS answer FROM knowledge_reviews r JOIN blocks b ON b.block_id=r.block_id WHERE b.workspace_id=? AND b.status='confirmed' ORDER BY r.due",workspace);}
  String sourceLabel(String id)throws Exception{
