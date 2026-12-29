@@ -32,7 +32,8 @@ final class WorkspaceMcpProbe {
    check(ws.call("put_chunk",a).getInt("next_offset")==offset+chunk.length);
   }
   JSONObject f=Mcp.obj("upload_id","u1","operation_id","op1","expected_revision",1);
-  ws.call("finish_upload",f);ws.call("finish_upload",f);check(writes[0]==1);ws.close();
+  ws.call("finish_upload",f);ws.call("finish_upload",f);check(writes[0]==1);
+  rejected(()->ws.call("finish_upload",Mcp.obj("upload_id","u1","operation_id","op1","expected_revision",2)));ws.close();
   rejected(()->ws.call("search",Mcp.obj("query","x")));
   WorkspaceMcp ro=new WorkspaceMcp(bk,"workspace-1","doc-1",false);
   check(!ro.recognizes("propose_patch"));rejected(()->ro.call("finish_upload",f));

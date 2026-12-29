@@ -21,7 +21,7 @@ final class WorkspaceMcp implements AutoCloseable {
  private static final int CHUNK=256*1024, MAX=16*1024*1024;
  private final Map<String,Upload> uploads=new LinkedHashMap<>();
  private final Set<String> jobs=new HashSet<>();
- private final Set<String> operations=new HashSet<>();
+ private final Map<String,String> operations=new HashMap<>();
  // A session can stage at most two files and never write to arbitrary paths.
  static final class Upload {
   final int size; final String sha, mime;
@@ -102,17 +102,24 @@ final class WorkspaceMcp implements AutoCloseable {
   if(revoked)throw new SecurityException("grant revoked");
   JSONObject a=validate(name,in);
   if(name.equals("put_chunk"))return put(a);
-  if(name.equals("finish_upload"))return finish(a);
+  String op=a.optString("operation_id");
+  String signature=name.equals("change_status")?"":fingerprint(name,in);
+  if(!op.isEmpty()&&operations.containsKey(op)&&!name.equals("change_status")){
+   if(!signature.equals(operations.get(op)))throw new IllegalArgumentException("operation ID reused with different arguments");
+   // Persisted receipt, not a second write.
+   return call("change_status",Mcp.obj("operation_id",op));
+  }
+  if(name.equals("finish_upload"))return finish(a,signature);
   if(name.equals("get_job")||name.equals("cancel_job"))if(!jobs.contains(a.getString("job_id")))throw new SecurityException("job outside grant");
-  if(name.equals("change_status")&&!operations.contains(a.getString("operation_id")))throw new SecurityException("receipt outside grant");
+  if(name.equals("change_status")&&!operations.containsKey(a.getString("operation_id")))throw new SecurityException("receipt outside grant");
   if(name.equals("recognize")&&jobs.size()>=256)throw new IllegalStateException("job limit");
-  if(a.has("operation_id")&&!operations.contains(a.getString("operation_id"))&&operations.size()>=1024)throw new IllegalStateException("receipt limit");
+  if(a.has("operation_id")&&!operations.containsKey(a.getString("operation_id"))&&operations.size()>=1024)throw new IllegalStateException("receipt limit");
   if(name.equals("export_document")&&!Arrays.asList("pdf","md","bundle").contains(a.getString("format")))throw new IllegalArgumentException("format");
   JSONObject result=backend.call(name,a);
   if(revoked)throw new SecurityException("grant revoked");
   if(result==null)throw new IllegalStateException("backend returned no result");
   if(name.equals("recognize"))jobs.add(identifier(result.getString("job_id")));
-  if(a.has("operation_id")&&!name.equals("change_status"))operations.add(a.getString("operation_id"));
+  if(a.has("operation_id")&&!name.equals("change_status"))operations.put(a.getString("operation_id"),signature);
   return result;
  }
  private JSONObject put(JSONObject a)throws Exception{
@@ -131,10 +138,12 @@ final class WorkspaceMcp implements AutoCloseable {
   else throw new IllegalArgumentException("chunk offset gap");
   return Mcp.obj("upload_id",id,"next_offset",u.bytes.size(),"complete",u.bytes.size()==size);
  }
- private JSONObject finish(JSONObject a)throws Exception{
+ private static String fingerprint(String name,JSONObject in)throws Exception{
+  ArrayList<String> keys=new ArrayList<>();Iterator<String> it=in.keys();while(it.hasNext())keys.add(it.next());Collections.sort(keys);JSONObject sorted=new JSONObject();for(String k:keys)sorted.put(k,in.get(k));
+  byte[] bytes=MessageDigest.getInstance("SHA-256").digest((name+":"+sorted.toString()).getBytes(java.nio.charset.StandardCharsets.UTF_8));return Base64.encodeToString(bytes,Base64.NO_WRAP);
+ }
+ private JSONObject finish(JSONObject a,String signature)throws Exception{
   String id=a.getString("upload_id"),op=a.getString("operation_id");
-  // The backend owns durable exactly-once receipts. A retry does not require a second copy of the image.
-  if(operations.contains(op))return call("change_status",Mcp.obj("operation_id",op));
   if(operations.size()>=1024)throw new IllegalStateException("receipt limit");
   Upload u=uploads.get(id);if(u==null||u.bytes.size()!=u.size)throw new IllegalArgumentException("incomplete upload");
   byte[] b=u.bytes.toByteArray();StringBuilder hex=new StringBuilder();
@@ -147,7 +156,7 @@ final class WorkspaceMcp implements AutoCloseable {
   JSONObject result=backend.call("finish_upload",a);
   if(revoked)throw new SecurityException("grant revoked");
   if(result==null)throw new IllegalStateException("missing receipt");
-  operations.add(op);uploads.remove(id);return result;
+  operations.put(op,signature);uploads.remove(id);return result;
  }
  @Override public void close(){if(revoked)return;revoked=true;backend.revoke();}
 }
