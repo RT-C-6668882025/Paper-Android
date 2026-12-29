@@ -33,12 +33,12 @@ final class PaperEditor {
  static JSONObject read(File f)throws Exception{return new JSONObject(new String(bytes(f),StandardCharsets.UTF_8));}
  static final class Conflict extends IOException{Conflict(){super("文档已更新；请保留自己的草稿并比较当前版本");}}
  static final class Document {
-  final File directory,assets,versions,head,draft; 
+  final File directory,assets,versions,conflicts,head,draft; 
   final String id;
   Document(File root,String id,String title,String markdown)throws Exception{
    requireId(id);this.id=id;directory=new File(root,id);
-   assets=new File(directory,"assets");versions=new File(directory,"versions");
-   if(!assets.mkdirs()&&!assets.isDirectory()||!versions.mkdirs()&&!versions.isDirectory())throw new IOException("cannot create document directory");
+   assets=new File(directory,"assets");versions=new File(directory,"versions");conflicts=new File(directory,"conflicts");
+   if(!assets.mkdirs()&&!assets.isDirectory()||!versions.mkdirs()&&!versions.isDirectory()||!conflicts.mkdirs()&&!conflicts.isDirectory())throw new IOException("cannot create document directory");
    head=new File(directory,"head.json");draft=new File(directory,"draft.json");
    synchronized(PaperEditor.class){
     if(!head.exists()&&!new File(head.getPath()+".bak").exists()){
@@ -74,7 +74,7 @@ final class PaperEditor {
    for(int j=c;j<d;j++){
     if(a+j-c<b){
      JSONObject x=copy(before.getJSONObject(a+j-c));x.put("text",next[j]);
-     if(!x.optJSONArray("annotations").isNull(0))x.put("annotations_need_review",true);
+     if(x.optJSONArray("annotations")!=null&&x.getJSONArray("annotations").length()>0)x.put("annotations_need_review",true);
      out.put(x);
     }else out.put(block(next[j]));
    }
@@ -85,11 +85,13 @@ final class PaperEditor {
   JSONObject draft()throws Exception{synchronized(PaperEditor.class){try{return read(draft);}catch(FileNotFoundException e){return null;}}}
   JSONObject save(long expected,String md)throws Exception{
    synchronized(PaperEditor.class){
-    JSONObject latest=get();if(latest.getLong("revision")!=expected){saveDraft(expected,md);throw new Conflict();}
+    JSONObject latest=get();if(latest.getLong("revision")!=expected){saveConflict(expected,latest.getLong("revision"),md);throw new Conflict();}
     JSONObject candidate=copy(latest).put("revision",expected+1).put("blocks",reconcile(latest.getJSONArray("blocks"),md));
     publish(candidate);new AtomicFile(draft).delete();return candidate;
    }
   }
+  void saveConflict(long base,long current,String md)throws Exception{File file=new File(conflicts,UUID.randomUUID().toString()+".json");write(file,new JSONObject().put("base_revision",base).put("current_revision",current).put("markdown",md).toString().getBytes(StandardCharsets.UTF_8));}
+  JSONArray listConflicts()throws Exception{JSONArray result=new JSONArray();File[] files=conflicts.listFiles();if(files!=null)for(File f:files)if(f.getName().endsWith(".json"))result.put(read(f).put("conflict_id",f.getName()));return result;}
   JSONObject restore(long expected,long old)throws Exception{
    synchronized(PaperEditor.class){
     if(revision()!=expected)throw new Conflict();
@@ -221,6 +223,7 @@ final class PaperEditor {
    row2.addView(button(h,"版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
    }catch(Exception e){header.setText(e.getMessage());}}));
+   row2.addView(button(h,"对照冲突",()->{try{JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}JSONObject conflict=entries.getJSONObject(entries.length()-1);new AlertDialog.Builder(h).setTitle("当前版本 / 冲突副本").setMessage("当前 r"+d.revision()+"\n"+d.markdown()+"\n\n冲突基线 r"+conflict.getLong("base_revision")+"\n"+conflict.getString("markdown")).setPositiveButton("关闭",null).show();}catch(Exception e){header.setText(e.getMessage());}}));
    row2.addView(button(h,"导出",()->{try{JSONObject s=d.save(revision[0],edit.getText().toString());revision[0]=s.getLong("revision");export.export(d);}catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row2);
    dialog.setContentView(shell);dialog.setOnDismissListener(x->{try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
