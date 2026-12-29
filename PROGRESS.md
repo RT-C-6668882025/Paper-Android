@@ -93,3 +93,5 @@
 - T01 增加真实 1/5/19 个非空绘制片段的完整视觉行编辑，连续改写、原件保持、邻近像素检查，缺字/多字体/无法安全替换时转可重排副本。P0-05 增加可选 HTTPS 模型 API：设备安全密钥、精确范围预览与用户确认、错误/过期候选拒绝、共用草稿与批准。测试使用本机实际 HTTP 和合成数据，不连接外部真实模型。
 - 增加 [依赖和授权清单](DEPENDENCIES.md)、固定 PDFBox 原始许可证/NOTICE、ML Kit 闭源 SDK 条款说明，CI 真实记录解析依赖/文件、APK 分类包体与发布许可检查。T03 识别指标将独立保存，未测指标保持为未验证。
 - [#21](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52438801004) APK、网关、固定字体唯一 glyph ID 检验通过；无正式签名 APK 70,548,264 字节，SHA-256 `fba4097fe6466772644a2760c9ec037a2f8ccc266bc0d5d99031f0c36292ec30`。三版本完整独立阶段正在执行。
+
+- 11:21：[#22](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256) Gradle APK、网关、依赖审计均成功。无正式签名 APK 70,588,352 字节，SHA-256 `d5529929c4cd712beacdaf2dce2809a5fddee03cc0646661d8150dfb468de88f`。依赖审计 [artifact](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/artifacts/18111261585) 已生成；仍需核对实际许可证/NOTICE，不能把自动检查当成法律合规结论。#21 / #22 三版本 Android instrumentation 均在运行，未发版。
