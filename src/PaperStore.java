@@ -30,8 +30,9 @@ public final class PaperStore extends SQLiteOpenHelper {
   db.execSQL("CREATE TABLE anchors(anchor_id TEXT PRIMARY KEY,version_id TEXT NOT NULL,page INTEGER NOT NULL,rects TEXT NOT NULL,original_text TEXT NOT NULL,context TEXT NOT NULL,char_start INTEGER NOT NULL,char_end INTEGER NOT NULL,offset_encoding TEXT NOT NULL DEFAULT 'UTF-16',FOREIGN KEY(version_id,page) REFERENCES pages(version_id,page))");
   db.execSQL("CREATE TABLE blocks(block_id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),parent_id TEXT REFERENCES blocks(block_id),position INTEGER NOT NULL DEFAULT 0,type TEXT NOT NULL DEFAULT 'paragraph',original_text TEXT NOT NULL,text TEXT NOT NULL,author TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE TABLE block_anchors(block_id TEXT NOT NULL REFERENCES blocks(block_id),anchor_id TEXT NOT NULL REFERENCES anchors(anchor_id),PRIMARY KEY(block_id,anchor_id))");
-  db.execSQL("CREATE TABLE revisions(block_id TEXT NOT NULL REFERENCES blocks(block_id),revision INTEGER NOT NULL,text TEXT NOT NULL,author TEXT NOT NULL,status TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(block_id,revision))");
+  db.execSQL("CREATE TABLE revisions(block_id TEXT NOT NULL REFERENCES blocks(block_id),revision INTEGER NOT NULL,text TEXT NOT NULL,author TEXT NOT NULL,status TEXT NOT NULL,parent_id TEXT,position INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(block_id,revision))");
   db.execSQL("CREATE TABLE operations(operation_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id),signature TEXT NOT NULL,result TEXT NOT NULL,updated_at INTEGER NOT NULL)");
+  db.execSQL("CREATE TABLE block_derivations(block_id TEXT NOT NULL REFERENCES blocks(block_id),input_block_id TEXT NOT NULL REFERENCES blocks(block_id),input_revision INTEGER NOT NULL,PRIMARY KEY(block_id,input_block_id,input_revision))");
   db.execSQL("CREATE TABLE jobs(job_id TEXT PRIMARY KEY,version_id TEXT NOT NULL REFERENCES versions(version_id),kind TEXT NOT NULL,state TEXT NOT NULL,next_page INTEGER NOT NULL,detail TEXT,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE INDEX versions_workspace ON versions(workspace_id,created_at)");
   db.execSQL("CREATE INDEX blocks_workspace ON blocks(workspace_id,status,position)");
@@ -191,7 +192,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  }
  public JSONObject getAnchor(String anchorId)throws Exception{return get(getReadableDatabase(),"anchors","anchor_id",anchorId);}
  private static void snapshot(SQLiteDatabase db,JSONObject b)throws JSONException{
-  db.insertOrThrow("revisions",null,values("block_id",b.getString("block_id"),"revision",b.getLong("revision"),"text",b.getString("text"),"author",b.getString("author"),"status",b.getString("status"),"updated_at",b.getLong("updated_at")));
+  db.insertOrThrow("revisions",null,values("block_id",b.getString("block_id"),"revision",b.getLong("revision"),"text",b.getString("text"),"author",b.getString("author"),"status",b.getString("status"),"parent_id",b.isNull("parent_id")?null:b.getString("parent_id"),"position",b.getInt("position"),"updated_at",b.getLong("updated_at")));
  }
  public JSONObject createDraft(String workspaceId,String author,String original,JSONArray anchorIds)throws Exception{
   require(original!=null,"Original required");str(workspaceId,"workspace");str(author,"author");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
@@ -209,6 +210,106 @@ public final class PaperStore extends SQLiteOpenHelper {
  public JSONObject editBlock(String blockId,long expectedRevision,String text,String author,String operationId)throws Exception{require(text!=null,"Text required");str(author,"author");return change(blockId,expectedRevision,text,author,operationId,"edit");}
  public JSONObject confirmBlock(String blockId,long expectedRevision,String operationId)throws Exception{return change(blockId,expectedRevision,null,null,operationId,"confirm");}
  public JSONObject removeDraft(String blockId,long expectedRevision,String operationId)throws Exception{return change(blockId,expectedRevision,null,null,operationId,"discard");}
+ private JSONObject replay(SQLiteDatabase db,String op,String signature)throws JSONException {
+  JSONObject prev=one(db,"SELECT * FROM operations WHERE operation_id=?",op);
+  if(prev==null)return null;
+  require(signature.equals(prev.getString("signature")),"operation_id payload mismatch");
+  return new JSONObject(prev.getString("result")).put("replayed",true);
+ }
+ private static JSONObject conflict(JSONObject b,long expected)throws JSONException{return new JSONObject().put("result","conflict").put("current",b).put("expected_revision",expected);}
+ private static void receipt(SQLiteDatabase db,String op,String blockId,String signature,JSONObject result){
+  db.insertOrThrow("operations",null,values("operation_id",op,"block_id",blockId,"signature",signature,"result",result.toString(),"updated_at",now()));
+ }
+ private static JSONObject requireDraft(SQLiteDatabase db,String bid)throws JSONException{
+  JSONObject b=get(db,"blocks","block_id",bid);require("draft".equals(b.getString("status")),"Only drafts can be changed");return b;
+ }
+ private static JSONObject addDerived(SQLiteDatabase db,String workspace,String author,String text,String original,int position,JSONArray inputs)throws JSONException{
+  String bid=id();db.insertOrThrow("blocks",null,values("block_id",bid,"workspace_id",workspace,"position",position,"original_text",original,"text",text,"author",author,"status","draft","revision",1,"created_at",now(),"updated_at",now()));
+  for(int i=0;i<inputs.length();i++){
+   JSONObject in=inputs.getJSONObject(i);String old=in.getString("block_id");
+   db.execSQL("INSERT OR IGNORE INTO block_anchors(block_id,anchor_id) SELECT ?,anchor_id FROM block_anchors WHERE block_id=?",new Object[]{bid,old});
+   db.insertOrThrow("block_derivations",null,values("block_id",bid,"input_block_id",old,"input_revision",in.getLong("revision")));
+  }
+  JSONObject b=get(db,"blocks","block_id",bid);snapshot(db,b);return b;
+ }
+ private static void discardForTransform(SQLiteDatabase db,JSONObject b)throws JSONException{
+  String bid=b.getString("block_id");long rev=b.getLong("revision");
+  db.update("blocks",values("revision",rev+1,"status","discarded","updated_at",now()),"block_id=? AND revision=?",new String[]{bid,String.valueOf(rev)});
+  snapshot(db,get(db,"blocks","block_id",bid));
+ }
+ // Inputs must be distinct draft IDs from one workspace; their revisions are explicit.
+ public synchronized JSONObject mergeDrafts(JSONArray ids,JSONArray revisions,String author,String operationId)throws Exception{
+  require(ids!=null&&revisions!=null&&ids.length()>=2&&ids.length()==revisions.length(),"At least two drafts and their revisions required");
+  str(author,"author");str(operationId,"operation_id");String sig=new JSONArray().put("merge").put(ids).put(revisions).put(author).toString();
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   JSONArray inputs=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();String workspace=null;StringBuilder text=new StringBuilder(),original=new StringBuilder();int position=Integer.MAX_VALUE;
+   for(int i=0;i<ids.length();i++){
+    String bid=ids.getString(i);require(seen.add(bid),"Duplicate draft");JSONObject b=get(db,"blocks","block_id",bid);if(b.getLong("revision")!=revisions.getLong(i))return conflict(b,revisions.getLong(i));
+    require("draft".equals(b.getString("status")),"Only drafts can merge");
+    if(workspace==null)workspace=b.getString("workspace_id");else require(workspace.equals(b.getString("workspace_id")),"Different workspaces");
+    if(i>0){text.append("\n");original.append("\n");}text.append(b.getString("text"));original.append(b.getString("original_text"));position=Math.min(position,b.getInt("position"));inputs.put(b);
+   }
+   JSONObject merged=addDerived(db,workspace,author,text.toString(),original.toString(),position,inputs);
+   for(int i=0;i<inputs.length();i++)discardForTransform(db,inputs.getJSONObject(i));
+   JSONObject result=new JSONObject().put("result","applied").put("block",merged);receipt(db,operationId,merged.getString("block_id"),sig,result);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}
+ }
+ // Split at a UTF-16 offset in corrected text. Both descendants retain full source snapshots.
+ // The split is a derivation, not an assertion that OCR offsets exactly correspond.
+ public synchronized JSONObject splitDraft(String blockId,long expectedRevision,int offset,String author,String operationId)throws Exception{
+  str(author,"author");str(operationId,"operation_id");String sig=new JSONArray().put("split").put(blockId).put(expectedRevision).put(offset).put(author).toString();
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   JSONObject b=get(db,"blocks","block_id",blockId);if(b.getLong("revision")!=expectedRevision)return conflict(b,expectedRevision);
+   require("draft".equals(b.getString("status")),"Only drafts can split");String text=b.getString("text"),original=b.getString("original_text"),workspace=b.getString("workspace_id");
+   require(offset>0&&offset<text.length(),"Split offset outside body");
+   require(!(Character.isHighSurrogate(text.charAt(offset-1))&&Character.isLowSurrogate(text.charAt(offset))),"Split inside surrogate pair");
+   JSONArray inputs=new JSONArray().put(b);int pos=b.getInt("position");
+   JSONObject left=addDerived(db,workspace,author,text.substring(0,offset),original,pos,inputs);
+   JSONObject right=addDerived(db,workspace,author,text.substring(offset),original,pos+1,inputs);
+   discardForTransform(db,b);
+   JSONObject result=new JSONObject().put("result","applied").put("blocks",new JSONArray().put(left).put(right)).put("source_scope","inherited_full");receipt(db,operationId,blockId,sig,result);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}
+ }
+ public synchronized JSONObject moveBlock(String blockId,String parentId,int position,long expectedRevision,String operationId)throws Exception{
+  require(position>=0,"Invalid position");str(operationId,"operation_id");String sig=new JSONArray().put("move").put(blockId).put(parentId==null?JSONObject.NULL:parentId).put(position).put(expectedRevision).toString();
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   JSONObject b=get(db,"blocks","block_id",blockId);if(b.getLong("revision")!=expectedRevision)return conflict(b,expectedRevision);
+   require(!"discarded".equals(b.getString("status")),"Discarded block");String ancestor=parentId;java.util.HashSet<String> seen=new java.util.HashSet<>();
+   while(ancestor!=null){
+    require(!blockId.equals(ancestor)&&seen.add(ancestor),"Block tree cycle");JSONObject p=get(db,"blocks","block_id",ancestor);
+    require(b.getString("workspace_id").equals(p.getString("workspace_id"))&&!"discarded".equals(p.getString("status")),"Invalid parent");
+    ancestor=p.isNull("parent_id")?null:p.getString("parent_id");
+   }
+   db.update("blocks",values("parent_id",parentId,"position",position,"revision",expectedRevision+1,"updated_at",now()),"block_id=?",new String[]{blockId});
+   JSONObject result=get(db,"blocks","block_id",blockId);snapshot(db,result);result.put("result","applied");receipt(db,operationId,blockId,sig,result);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}
+ }
+ public JSONArray getDerivations(String blockId)throws Exception{return all(getReadableDatabase(),"SELECT * FROM block_derivations WHERE block_id=?",blockId);}
+ public synchronized JSONObject reorderDrafts(String workspaceId,JSONArray ids,JSONArray revisions,String operationId)throws Exception{
+  str(workspaceId,"workspace");str(operationId,"operation_id");require(ids!=null&&revisions!=null&&ids.length()>0&&ids.length()==revisions.length(),"IDs and revisions required");
+  String sig=new JSONArray().put("reorder").put(workspaceId).put(ids).put(revisions).toString();SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   JSONArray allDrafts=all(db,"SELECT * FROM blocks WHERE workspace_id=? AND status='draft'",workspaceId);require(allDrafts.length()==ids.length(),"Order must include every workspace draft");
+   java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray inputs=new JSONArray(),out=new JSONArray();
+   for(int i=0;i<ids.length();i++){
+    String bid=ids.getString(i);require(seen.add(bid),"Duplicate block");JSONObject b=get(db,"blocks","block_id",bid);
+    require(workspaceId.equals(b.getString("workspace_id"))&&"draft".equals(b.getString("status")),"Foreign or non-draft block");
+    if(b.getLong("revision")!=revisions.getLong(i))return conflict(b,revisions.getLong(i));inputs.put(b);
+   }
+   for(int i=0;i<inputs.length();i++){
+    JSONObject b=inputs.getJSONObject(i);String bid=b.getString("block_id");
+    if(b.getInt("position")!=i){db.update("blocks",values("position",i,"revision",b.getLong("revision")+1,"updated_at",now()),"block_id=?",new String[]{bid});b=get(db,"blocks","block_id",bid);snapshot(db,b);}out.put(b);
+   }
+   JSONObject result=new JSONObject().put("result","applied").put("blocks",out);receipt(db,operationId,ids.getString(0),sig,result);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}
+ }
  private synchronized JSONObject change(String blockId,long expectedRevision,String text,String author,String op,String action)throws Exception{
   boolean confirm="confirm".equals(action),discard="discard".equals(action);
   str(op,"operation_id");require(expectedRevision>0,"Invalid revision");

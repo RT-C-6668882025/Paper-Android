@@ -65,6 +65,22 @@ public final class PaperStoreProbe {
    check(store.openOriginal(vid).length()==ver.getLong("byte_count"),"old version survives");
    boolean rejected=false;try{store.createDraft("other","agent","leak",new JSONArray().put(second));}catch(IllegalArgumentException e){rejected=true;}
    check(rejected&&store.listBlocks("other",false).length()==0,"cross-workspace link rollback");
+   JSONObject a=store.createDraft(ws,"human","alpha",new JSONArray().put(second));
+   JSONObject b=store.createDraft(ws,"human","beta",new JSONArray().put(other));
+   JSONArray ids=new JSONArray().put(a.getString("block_id")).put(b.getString("block_id")),revs=new JSONArray().put(1).put(1);
+   JSONObject merged=store.mergeDrafts(ids,revs,"human","merge-1").getJSONObject("block");String mid=merged.getString("block_id");
+   check(merged.getString("text").equals("alpha\nbeta")&&store.getSources(mid).length()==2&&store.getDerivations(mid).length()==2,"merge preserves both original sources");
+   check(store.mergeDrafts(ids,revs,"human","merge-1").getBoolean("replayed"),"merge replay");
+   JSONObject split=store.splitDraft(mid,1,5,"human","split-1");JSONArray parts=split.getJSONArray("blocks");
+   String left=parts.getJSONObject(0).getString("block_id"),right=parts.getJSONObject(1).getString("block_id");
+   check(parts.getJSONObject(0).getString("text").equals("alpha")&&store.getSources(right).length()==2,"split retains original provenance");
+   JSONArray ordered=new JSONArray().put(right).put(left);
+   check("applied".equals(store.reorderDrafts(ws,ordered,revs,"reorder-1").getString("result")),"reorder complete draft set");
+   check(store.getBlock(right).getInt("position")==0&&store.getBlock(left).getInt("position")==1,"persisted order");
+   JSONObject parent=store.getBlock(left),child=store.getBlock(right);
+   check("applied".equals(store.moveBlock(right,left,0,child.getLong("revision"),"move-1").getString("result")),"move block");
+   boolean cycle=false;try{store.moveBlock(left,right,0,parent.getLong("revision"),"cycle");}catch(IllegalArgumentException e){cycle=true;}
+   check(cycle,"reject outline cycles");
    System.out.println("PaperStoreProbe: import/dedup/version, anchors/corrections/transactions/replay/reopen, geometry/job, workspace isolation PASS");
   }finally{store.close();c.deleteDatabase(dbName);original.delete();}
  }
