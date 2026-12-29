@@ -30,3 +30,10 @@
 - `bash ci/dependency-audit.sh aligned.apk` 写 `build/dependency-audit/report.json`、`summary.md`；归档到 unsigned-validation-build。检查固定直接依赖版本、PDFBox 原文、字体 OFL 与来源及 MLKit 披露文件；缺失或不符导致验证失败。报告必须保留明确的人工审计状态而不是伪造全绿。
 - APK 文件大小按 ZIP 压缩/解压大小与路径分类（ABI native libraries、DEX、字体、按名称识别的模型资产、其他 assets/resources、notice、ZIP overhead）。这不是每个依赖的边际大小，模型可能位于 .so/DEX 内，不做反向拆解。对比 A01 基线时使用同签名/打包模式，逐阶段差分实际 APK。冷启动和每页耗时、Java/native heap/PSS 使用设备日志 T07/T08，不由脚本推断。
 - 该审查仅作工程许可证与来源溯源；不是法律意见，也未改变私有仓库许可。尚未取得此报告真实 CI 产物时状态仍是待验证。
+
+## #22 实际包审计修正
+
+- 70 个模块、71 个归档；原报告 33 项 Google AAR 命名 notice 未定位。构建前从实际解析的 AAR/JAR 复制命名许可文本到 `assets/notices/runtime/<group>/<module>/<version>/<artifact>/<entry-hash>-<name>`，保持原字节；索引含来源、原路径、SHA256。构建后检查每一份精确匹配，缺失直接失败；不读取或提取模型文件。
+- Bouncy Castle 1.72 使用 [r1rv72 LICENSE.java 版权与许可文本](https://github.com/bcgit/bc-java/blob/r1rv72/core/src/main/java/org/bouncycastle/LICENSE.java) 的可读纯文本（去 Javadoc 标记）；覆盖该版本 BC provider/pkix/util。LICENSE.class 是编译类型，不是许可文本；不反编译。原二进制仍正常打包。
+- Guava listenablefuture:1.0 的 [引入提交、源文件、POM](https://github.com/google/guava/commit/b62d52926b904a8def90fd427acad53d79fa0e9f) 明确源文件 Apache-2.0、2007 Guava Authors 原署名。POM 继承 guava-parent:26.0-android，没有直接许可证字段；提供源文件原始版权头及标准完整 Apache 许可文本，明确来源而非虚构上游 NOTICE 文件。
+- Gradle ArtifactResolutionResult 不依赖不存在的 unresolvedComponents 属性，改按实际 resolvedComponents 及缺失坐标报告。仍须复核完整 SDK 条款、安全版本及发布义务；机械检查通过不等于法律认证。

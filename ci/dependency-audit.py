@@ -19,6 +19,9 @@ EXACT_ASSETS = [
     "notices/PDFBox-Android-2.0.27.0-LICENSE.txt",
     "notices/PDFBox-Android-2.0.27.0-NOTICE.txt",
     "notices/THIRD-PARTY-DEPENDENCIES.txt",
+    "notices/BouncyCastle-1.72-LICENSE.txt",
+    "notices/Guava-listenablefuture-1.0-LICENSE.txt",
+    "notices/Guava-listenablefuture-1.0-NOTICE.txt",
 ]
 PINNED_NOTICE_SHA256 = {
     "notices/PDFBox-Android-2.0.27.0-LICENSE.txt": "8ceed6051cbd7f6d5d56bad8ca5e73f0414fb13cbe0c4170f7c4c9beaa1a7679",
@@ -52,6 +55,8 @@ def normalize_notice(data):
 
 def legal_filename(path):
     name = path.rstrip("/").split("/")[-1].upper()
+    if name.endswith((".CLASS", ".DEX", ".SO", ".JAR")):
+        return False
     return (
         name in {"OFL.TXT", "FONT-SOURCE.TXT"} or name.startswith("OFL-")
         or name.endswith(("-LICENSE.TXT", "-NOTICE.TXT"))
@@ -65,9 +70,10 @@ def archive_notices(z, prefix="", allow_nested=True):
     for item in z.infolist():
         if item.is_dir():
             continue
-        if legal_filename(item.filename) and item.file_size <= NOTICE_LIMIT:
+        if (legal_filename(item.filename) or (item.filename.startswith("assets/notices/runtime/") and item.filename.rsplit("/", 1)[-1] != "INDEX.json")) and item.file_size <= NOTICE_LIMIT:
             data = z.read(item)
-            result.append((prefix + item.filename, data))
+            if normalize_notice(data) is not None and b"\x00" not in data:
+                result.append((prefix + item.filename, data))
         elif allow_nested and (item.filename == "classes.jar" or
                 (item.filename.startswith("libs/") and item.filename.endswith(".jar"))):
             # Inspect only the nested JAR's named legal entries.
@@ -78,6 +84,14 @@ def archive_notices(z, prefix="", allow_nested=True):
                 except zipfile.BadZipFile:
                     pass
     return result
+
+
+def notice_asset(source, entry):
+    # Fixed namespaces and safe components prevent path traversal or collisions.
+    parts = source["coordinate"].split(":") + [source["artifact"]]
+    safe = lambda value: re.sub(r"[^A-Za-z0-9_.-]", "_", value).strip(".") or "_"
+    key = digest(entry.encode("utf-8"))
+    return "assets/notices/runtime/" + "/".join(map(safe, parts)) + "/" + key + "-" + safe(entry.split("/")[-1])
 
 
 def artifact_notices(path):
@@ -142,6 +156,7 @@ def audit(args):
             row["compressed_bytes"] += info.compress_size
             row["uncompressed_bytes"] += info.file_size
         apk_notices = archive_notices(package, allow_nested=False)
+        apk_notice_bytes = dict(apk_notices)
         notice_docs = [normalize_notice(data) for _, data in apk_notices]
         merged_text = "\n".join(x for x in notice_docs if x)
         for filename in EXACT_ASSETS:
@@ -175,9 +190,12 @@ def audit(args):
         notices = []
         for name, data in artifact_notices(path):
             normalized = normalize_notice(data)
-            # Gradle merges META-INF notices; check the normalized text itself.
-            covered = bool(normalized and (normalized in merged_text))
-            notices.append({"entry": name, "sha256": digest(data), "bytes": len(data), "text_found_in_apk_notices": covered})
+            asset = notice_asset(source, name)
+            exact = apk_notice_bytes.get(asset) == data
+            covered = exact or bool(normalized and (normalized in merged_text))
+            if not exact:
+                issues.append("Missing byte-exact runtime notice: " + asset)
+            notices.append({"entry": name, "sha256": digest(data), "bytes": len(data), "text_found_in_apk_notices": covered, "exact_asset": asset, "exact_asset_verified": exact})
             if not covered:
                 review.append({"coordinate": source["coordinate"], "notice": name, "reason": "Notice text not located in APK; manual redistribution review required"})
         notices_by_coordinate[source["coordinate"]] += len(notices)
@@ -188,7 +206,10 @@ def audit(args):
         licenses = pom_licenses(runtime.get("poms", {}).get(coordinate))
         modules.append({"coordinate": coordinate, "pom_licenses": licenses,
                         "embedded_notice_count": notices_by_coordinate[coordinate]})
-        if not licenses and not notices_by_coordinate[coordinate]:
+        pinned_source = coordinate == "com.google.guava:listenablefuture:1.0" and all(required_checks.get("assets/notices/Guava-listenablefuture-1.0-" + name + ".txt") for name in ("LICENSE","NOTICE"))
+        if pinned_source:
+            modules[-1]["additional_license_evidence"] = "Apache-2.0 and original source copyright header, upstream b62d52926b904a8def90fd427acad53d79fa0e9f; not a direct POM claim"
+        if not licenses and not notices_by_coordinate[coordinate] and not pinned_source:
             review.append({"coordinate": coordinate, "reason": "No direct POM licence declaration or archive notice; inspect upstream/parent POM"})
     for error in runtime.get("pomErrors", []):
         review.append({"coordinate": error, "reason": "Maven metadata unresolved; do not assume a licence"})

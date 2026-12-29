@@ -95,3 +95,8 @@
 - [#21](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52438801004) APK、网关、固定字体唯一 glyph ID 检验通过；无正式签名 APK 70,548,264 字节，SHA-256 `fba4097fe6466772644a2760c9ec037a2f8ccc266bc0d5d99031f0c36292ec30`。三版本完整独立阶段正在执行。
 
 - 11:21：[#22](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256) Gradle APK、网关、依赖审计均成功。无正式签名 APK 70,588,352 字节，SHA-256 `d5529929c4cd712beacdaf2dce2809a5fddee03cc0646661d8150dfb468de88f`。依赖审计 [artifact](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/artifacts/18111261585) 已生成；仍需核对实际许可证/NOTICE，不能把自动检查当成法律合规结论。#21 / #22 三版本 Android instrumentation 均在运行，未发版。
+
+### 第九轮（#23）
+- #21 API36 实际独立回归获得 `PAPER_OFFLINE_NETWORK_OK`、`PAPER_TABLET_REVIEW_OK`、`PAPER_UI_APPEARANCE_OK`。中文 PDF 断言已越过，随后编辑器图像探针失败：旋转裁剪图分页到下一页，原检查误固定第 1 页。改为读取同稳定块布局实际页号来验证 XObject、中心原图颜色像素与来源引用。整套测试仍须通过，实体设备未验证。
+- #22 依赖审计实际解析 70 个运行时模块/71 个构件，六项必要通知检查通过；33 个 Google 上游通知未独立打包，BC/Guava 文本署名及 POM 查询需补救。已加入构建前按真实坐标命名空间原样打包通知、构建后字节校验，以及固定 BC/Guava 原始文本、POM 查询修复；法律/分发门禁仍需实际审核。
+- #21/#22 实际 Android 矩阵继续，不发布未验收 APK。

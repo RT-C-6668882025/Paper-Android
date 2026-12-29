@@ -40,9 +40,11 @@ gradle.projectsEvaluated {
                         else pomErrors.add(name)
                     }
                 }
-                result.unresolvedComponents.each { component -> pomErrors.add(component.id.displayName) }
+                coordinates.findAll { !poms.containsKey(it) }.each { name ->
+                    if (!pomErrors.contains(name)) pomErrors.add(name + ": no resolved Maven POM")
+                }
             } catch (Exception e) {
-                pomErrors.add("POM query failed: " + e.class.simpleName)
+                pomErrors.add("POM query failed: " + e.class.simpleName + ": " + e.message)
             }
             def payload = [
                 configuration: configuration.name, coordinates: coordinates.sort(),

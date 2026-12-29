@@ -23,7 +23,7 @@ android {
             java.srcDirs = ['src']
             java.exclude '**/test/**'
             res.srcDirs = ['src/res']
-            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile, layout.buildDirectory.dir('generated/paper-fonts').get().asFile]
+            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile, layout.buildDirectory.dir('generated/paper-fonts').get().asFile, layout.buildDirectory.dir('generated/paper-runtime-notices').get().asFile]
         }
         androidTest {
             java.srcDirs = ['ci']
@@ -60,7 +60,26 @@ tasks.register('preparePaperFonts', Exec) {
     inputs.file('ci/static-font.py')
     outputs.dir(layout.buildDirectory.dir('generated/paper-fonts/fonts'))
 }
-tasks.named('preBuild').configure { dependsOn('copyPaperNotices', 'preparePaperFonts') }
+tasks.register('prepareRuntimeNotices') {
+    def outputDir = layout.buildDirectory.dir('generated/paper-runtime-notices')
+    outputs.dir(outputDir)
+    // Always resolve the actual release configuration, including on cache hits.
+    outputs.upToDateWhen { false }
+    doLast {
+        def artifacts = configurations.getByName('releaseRuntimeClasspath').resolvedConfiguration.resolvedArtifacts.collect { artifact ->
+            [coordinate: (artifact.moduleVersion.id.group + ':' + artifact.moduleVersion.id.name + ':' + artifact.moduleVersion.id.version).toString(),
+             artifact: artifact.file.name, file: artifact.file.absolutePath]
+        }
+        def input = layout.buildDirectory.file('paper-dependency-input/notice-artifacts.json').get().asFile
+        input.parentFile.mkdirs()
+        input.setText(groovy.json.JsonOutput.toJson([artifacts: artifacts]), 'UTF-8')
+        project.exec {
+            commandLine 'python3', 'ci/package-runtime-notices.py', '--runtime', input.absolutePath, '--output', outputDir.get().asFile.absolutePath
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('copyPaperNotices', 'preparePaperFonts', 'prepareRuntimeNotices') }
+tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'mergeDebugAssets' }.configureEach { dependsOn('prepareRuntimeNotices') }
 
 dependencies {
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
