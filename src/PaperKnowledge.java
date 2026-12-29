@@ -19,6 +19,7 @@ final class PaperKnowledge {
    db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_tags (block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(block_id,tag))");
    db.execSQL("CREATE INDEX IF NOT EXISTS knowledge_tag_lookup ON knowledge_tags(tag)");
    db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_links (from_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, to_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, kind TEXT NOT NULL, PRIMARY KEY(from_id,to_id,kind),CHECK(from_id<>to_id))");
+   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_derivations (child_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,parent_id TEXT NOT NULL REFERENCES blocks(block_id),parent_revision INTEGER NOT NULL, PRIMARY KEY(child_id,parent_id,parent_revision))");
    db.execSQL("CREATE INDEX IF NOT EXISTS knowledge_link_reverse ON knowledge_links(to_id)");
    db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_reviews (block_id TEXT PRIMARY KEY REFERENCES blocks(block_id) ON DELETE CASCADE, prompt TEXT NOT NULL, due INTEGER NOT NULL, repetitions INTEGER NOT NULL, interval_days INTEGER NOT NULL, ease REAL NOT NULL)");
    db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_review_log (event_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,rating INTEGER NOT NULL,at INTEGER NOT NULL)");
@@ -59,13 +60,28 @@ final class PaperKnowledge {
   return make(md.toString(),anchors,ids);
  }
  private JSONObject make(String text,JSONArray anchors,List<String> parents)throws Exception{
-  JSONObject draft=store.createDraft(workspace,"human",text,anchors);
-  JSONObject confirmed=store.confirmBlock(id(draft),draft.getLong("revision"),UUID.randomUUID().toString());
-  JSONObject b=block(id(draft));
-  for(String parent:new LinkedHashSet<>(parents))link(id(b),parent,"derived");
-  return b;
+  db.beginTransaction();try {
+   JSONObject draft=store.createDraft(workspace,"human",text,anchors);
+   JSONObject confirmed=store.confirmBlock(id(draft),draft.getLong("revision"),UUID.randomUUID().toString());checkApplied(confirmed);
+   JSONObject b=block(id(draft));
+   for(String parent:new LinkedHashSet<>(parents)){
+    JSONObject p=block(parent);link(id(b),parent,"derived");
+    ContentValues v=val("child_id",id(b),"parent_id",parent);v.put("parent_revision",p.getLong("revision"));
+    db.insertWithOnConflict("knowledge_derivations",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+   }
+   db.setTransactionSuccessful();return b;
+  }finally{db.endTransaction();}
  }
- JSONObject edit(String id,long rev,String text)throws Exception{block(id);return store.editBlock(id,rev,clean(text,200000),"human",UUID.randomUUID().toString());}
+ private static void checkApplied(JSONObject result)throws Exception{if(!"applied".equals(result.optString("result")))throw new IllegalStateException("版本冲突，请重新打开内容");}
+ JSONObject edit(String id,long rev,String text)throws Exception{block(id);JSONObject r=store.editBlock(id,rev,clean(text,200000),"human",UUID.randomUUID().toString());checkApplied(r);return r;}
+ JSONObject move(String id,String parent,int position,long revision)throws Exception{block(id);if(parent!=null)block(parent);JSONObject r=store.moveBlock(id,parent,position,revision,UUID.randomUUID().toString());checkApplied(r);return r;}
+ JSONArray split(String id,int offset)throws Exception{
+  JSONObject b=block(id);String text=b.getString("text");
+  if(offset<=0||offset>=text.length()||Character.isHighSurrogate(text.charAt(offset-1)))throw new IllegalArgumentException("Invalid split boundary");
+  JSONArray src=sources(id),anchors=new JSONArray();for(int i=0;i<src.length();i++)anchors.put(src.getJSONObject(i).getString("anchor_id"));
+  // Keep the original as reference; both parts are independent derived siblings.
+  db.beginTransaction();try{JSONArray out=new JSONArray().put(make(clean(text.substring(0,offset),200000),anchors,Collections.singletonList(id))).put(make(clean(text.substring(offset),200000),anchors,Collections.singletonList(id)));db.setTransactionSuccessful();return out;}finally{db.endTransaction();}
+ }
  JSONArray search(String query,String tag,int limit)throws Exception{
   limit=Math.min(MAX_RESULTS,Math.max(1,limit));query=query==null?"":query.trim();tag=tag==null?"":tag.trim();
   // FTS match is an optimization: substring fallback covers Chinese characters and punctuation.
