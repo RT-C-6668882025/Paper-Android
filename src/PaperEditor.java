@@ -71,11 +71,11 @@ final class PaperEditor {
       JSONArray rects=new JSONArray(a.getString("rects"));if(rects.length()>0)region=rects.getJSONArray(rects.length()-1);
      }
      if(region!=null){
-      String link=d.addSourceCrop(store,a,region);
+      JSONArray polygon=store.getRegionPolygon(aid);String link=d.addSourceCrop(store,a,region,polygon);
       JSONObject image=block(link).put("sources",new JSONArray().put(aid))
        .put("derived_from_block",key).put("derived_from_revision",src.getLong("revision"))
        .put("source_scope","region").put("type","image").put("source_crop",new JSONObject().put("anchor_id",aid)
-       .put("version_id",a.getString("version_id")).put("page",a.getInt("page")).put("rect",region).put("sha256",a.getString("sha256")));
+       .put("version_id",a.getString("version_id")).put("page",a.getInt("page")).put("rect",region).put("polygon",polygon==null?JSONObject.NULL:polygon).put("sha256",a.getString("sha256")));
       images.put(image);
      }
     }
@@ -92,7 +92,7 @@ final class PaperEditor {
    }
   }
   /** Crop the immutable original using the same page renderer and rotation transform as selection. */
-  String addSourceCrop(PaperStore store,JSONObject anchor,JSONArray box)throws Exception{
+  String addSourceCrop(PaperStore store,JSONObject anchor,JSONArray box,JSONArray polygon)throws Exception{
    String vid=anchor.getString("version_id");int page=anchor.getInt("page");JSONObject ver=store.getVersion(vid);
    if(ver==null||page<0||page>=ver.getInt("page_count"))throw new IOException("来源版本或页面不可用");
    File raw=store.openOriginal(vid);File pdf=PaperSourceView.pdf(store.appContext(),raw,ver.getString("mime"));
@@ -105,11 +105,24 @@ final class PaperEditor {
     RectF canonical=new RectF((float)box.getDouble(0),(float)box.getDouble(1),(float)box.getDouble(2),(float)box.getDouble(3));
     if(canonical.isEmpty()||canonical.left<0||canonical.top<0||canonical.right>1||canonical.bottom>1)throw new IOException("来源区域非法");
     whole=renderForCrop(pdf,page);crop=PaperRecognition.crop(whole,canonical,rotation);
+    if(polygon!=null){Bitmap masked=maskPolygon(crop,whole.getWidth(),whole.getHeight(),canonical,rotation,polygon);if(crop!=whole)crop.recycle();crop=masked;}
     return writeImage(crop,"来源第 "+(page+1)+" 页");
    }finally{
     if(crop!=null&&crop!=whole)crop.recycle();if(whole!=null)whole.recycle();
     if(!pdf.equals(raw))pdf.delete();
    }
+  }
+  static Bitmap maskPolygon(Bitmap cropped,int pageWidth,int pageHeight,RectF canonical,int rotation,JSONArray points)throws Exception{
+   if(points.length()<3)throw new IOException("套索点不足");RectF display=PaperRecognition.toDisplay(canonical,rotation);
+   int x=Math.max(0,(int)Math.floor(display.left*pageWidth)),y=Math.max(0,(int)Math.floor(display.top*pageHeight));
+   Path path=new Path();for(int i=0;i<points.length();i++){
+    JSONArray pt=points.getJSONArray(i);float u=(float)pt.getDouble(0),v=(float)pt.getDouble(1);
+    if(u<canonical.left-.000002||v<canonical.top-.000002||u>canonical.right+.000002||v>canonical.bottom+.000002)throw new IOException("套索点超出来源区域");
+    RectF p=PaperRecognition.toDisplay(new RectF(u,v,u,v),rotation);float px=p.left*pageWidth-x,py=p.top*pageHeight-y;
+    if(i==0)path.moveTo(px,py);else path.lineTo(px,py);
+   }path.close();path.setFillType(Path.FillType.EVEN_ODD);
+   Bitmap masked=Bitmap.createBitmap(cropped.getWidth(),cropped.getHeight(),Bitmap.Config.ARGB_8888);
+   Canvas c=new Canvas(masked);c.drawColor(Color.WHITE);c.save();c.clipPath(path);c.drawBitmap(cropped,0,0,null);c.restore();return masked;
   }
   static Bitmap renderForCrop(File pdf,int page)throws IOException{
    ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer;
@@ -307,7 +320,7 @@ final class PaperEditor {
     File v=currentPdf().getParentFile();
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(stream)){
      for(String name:new String[]{"state.json","document.md","document.pdf"})zip(z,new File(v,name),name);
-     File[] files=assets.listFiles();if(files!=null)for(File f:files)if(f.isFile()&&f.getName().endsWith(".png"))zip(z,f,"assets/"+f.getName());
+     LinkedHashSet<String> referenced=new LinkedHashSet<>();for(String line:markdown().split("\\n",-1)){Matcher m=IMAGE.matcher(line);if(m.matches())referenced.add(m.group(2));}\n     for(String name:referenced){File f=new File(assets,name);if(!f.isFile())throw new IOException("附件缺失: "+name);zip(z,f,"assets/"+name);}
     }
    }
   }
