@@ -120,8 +120,17 @@ final class PaperEditorProbe {
   require(cropDoc.getSources(store,imageBlock.getString("block_id")).getJSONObject(0).getString("anchor_id").equals(regionId),"crop anchor resolves");
   require(new String(java.nio.file.Files.readAllBytes(cropDoc.currentMd().toPath()),StandardCharsets.UTF_8).contains(imageLine),"MD export contains crop reference");
   try(PDDocument resultDoc=PDDocument.load(cropDoc.currentPdf())){
-   boolean embeddedImage=false;for(com.tom_roush.pdfbox.cos.COSName name:resultDoc.getPage(0).getResources().getXObjectNames())if(resultDoc.getPage(0).getResources().isImageXObject(name))embeddedImage=true;
-   require(embeddedImage,"PDF embeds real crop");String cited=new PDFTextStripper().getText(resultDoc);require(cited.contains("来源")&&cited.contains("regions.pdf"),"human PDF has source citation");
+   // The tall rotated crop may legitimately paginate after the preceding text.
+   JSONObject cropLocation=null;JSONArray cropLayout=cropDoc.get().getJSONArray("layout");
+   for(int i=0;i<cropLayout.length();i++){JSONObject loc=cropLayout.getJSONObject(i);if(loc.getString("block_id").equals(imageBlock.getString("block_id"))){require(cropLocation==null,"one crop layout region");cropLocation=loc;}}
+   require(cropLocation!=null,"real crop layout location");int imagePage=cropLocation.getInt("page");require(imagePage>=0&&imagePage<resultDoc.getNumberOfPages(),"crop page exists");
+   boolean embeddedImage=false;for(com.tom_roush.pdfbox.cos.COSName name:resultDoc.getPage(imagePage).getResources().getXObjectNames())if(resultDoc.getPage(imagePage).getResources().isImageXObject(name))embeddedImage=true;
+   require(embeddedImage,"PDF embeds real crop on its linked layout page "+imagePage);
+   Bitmap actualPdfCrop=PaperEditor.Document.renderForCrop(cropDoc.currentPdf(),imagePage);try{
+    JSONArray coords=cropLocation.getJSONArray("rect");int x=(int)((coords.getDouble(0)+coords.getDouble(2))*.5*actualPdfCrop.getWidth()),y=(int)((coords.getDouble(1)+coords.getDouble(3))*.5*actualPdfCrop.getHeight());int pixel=actualPdfCrop.getPixel(x,y);
+    require(android.graphics.Color.red(pixel)>200&&android.graphics.Color.green(pixel)<50&&android.graphics.Color.blue(pixel)<50,"PDF actually renders linked red source pixels on page "+imagePage);
+   }finally{actualPdfCrop.recycle();}
+   String cited=new PDFTextStripper().getText(resultDoc);require(cited.contains("来源")&&cited.contains("regions.pdf"),"human PDF has source citation");
   }
   ByteArrayOutputStream cropZip=new ByteArrayOutputStream();cropDoc.exportBundle(cropZip);boolean imageInZip=false;
   try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(cropZip.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)if(entry.getName().equals("assets/"+attached.getName())){ByteArrayOutputStream data=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=zip.read(buffer))!=-1)data.write(buffer,0,n);require(java.util.Arrays.equals(data.toByteArray(),java.nio.file.Files.readAllBytes(attached.toPath())),"exported crop bytes");imageInZip=true;}}
