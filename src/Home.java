@@ -58,7 +58,7 @@ public class Home extends Chrome {
    buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
-  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.5.3",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
+  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.5.4",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);TextView open=action("打开",()->pick(2));cell(bar,open);
   TextView add=action("＋ 新建",()->popup("新建",new String[]{"空白 PDF","Markdown 讲义","打开已有讲义"},i->{if(i==0)create();else if(i==1)openComposer("新讲义","");else composerLibrary();}));primary(add);cell(bar,add);
@@ -289,8 +289,35 @@ public class Home extends Chrome {
     if(k==3)mark(null,null);
     if(k==4)layers();
    });cell(footer,t);
+   if(k==0||k==4)cell(footer,toolHelp(k==0));
   }
   styleSelect();
+ }
+ View toolHelp(boolean picking){
+  String name=picking?"选择":"图层";
+  TextView help=new TextView(this){
+   final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+   protected void onDraw(Canvas canvas){
+    super.onDraw(canvas);
+    float x=getWidth()/2f,y=getHeight()/2f;
+    pen.setColor(blue());pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(dp(3)/2f);
+    canvas.drawCircle(x,y,dp(9),pen);
+    pen.setStyle(Paint.Style.FILL);pen.setTextSize(dp(13));pen.setTypeface(Typeface.DEFAULT_BOLD);
+    pen.setTextAlign(Paint.Align.CENTER);canvas.drawText("?",x,y-(pen.ascent()+pen.descent())/2,pen);
+   }
+  };
+  help.setMinHeight(dp(52));help.setContentDescription(name+"使用教程");help.setTooltipText(name+"使用教程");
+  touch(help,0,24);
+  help.setOnClickListener(v->{
+   LinearLayout body=box(1);body.setPadding(dp(20),dp(12),dp(20),dp(4));
+   TextView flow=label(picking?"选择  →  点原文  →  预览":"图层  →  点一项  →  修改",15);
+   flow.setGravity(Gravity.CENTER);flow.setBackground(round(tint(),16));flow.setTextColor(blue());flow.setMinHeight(dp(54));body.addView(flow,-1,-2);
+   body.addView(label(picking?"点「选择」，再点页面上可选的文字。修改后先看预览，确认无误再替换。\n\n扫描件或照片里的文字，请用「识别」取词。再次点「选择」可退出。":"点「图层」查看本页用纸页添加的内容。点文字或图片可重新编辑，点手写笔迹可删除整组。\n\n原始 PDF 的内容不会列在这里。",16),-1,-2);
+   ScrollView sc=new ScrollView(this);sc.addView(body);
+   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(name+"怎么用").setView(sc).setPositiveButton("知道了",null).create();
+   dialog.setCanceledOnTouchOutside(true);dialog.show();
+  });
+  return help;
  }
  void styleSelect(){
   TextView first=(TextView)footer.getChildAt(0);first.setSelected(select);color(first,select?blue():ink());touch(first,select?tint():0,25);
