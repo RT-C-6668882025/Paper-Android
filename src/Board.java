@@ -51,7 +51,7 @@ final class Board extends View {
   });pinch.setQuickScaleEnabled(false);
   gestures=new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
-   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
+   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);h.intake.resetSpan();intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
    public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
    public boolean onSingleTapUp(MotionEvent e){if(h.intake.enabled&&!multi&&!h.editing&&h.board==Board.this)tap(e.getX(),e.getY());return true;}
    public boolean onSingleTapConfirmed(MotionEvent e){
@@ -162,17 +162,18 @@ final class Board extends View {
   int k=e.getActionMasked();float px=e.getX(),py=e.getY();
   float u=(px-page.left)/s,v=(py-page.top)/s;
   if(k==0){intakeLong=false;intakeDrag=null;intakePoints.clear();multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
-  if(k==5){
+  if(k==5){h.intake.hideBubble();
    intakeLong=false;intakeDrag=null;invalidate();
    if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
    multi=true;strokeActive=false;
   }
   lensX=px;lensY=py;
   if(k==0)gesture.setOnDoubleTapListener(h.intake.enabled?null:gestures);
+  if(h.intake.enabled&&k==2&&h.intake.hasSelection())h.intake.hideBubble();
   if(h.intake.adjust(e,this))return true;
   pinch.onTouchEvent(e);
   if(!h.editing)gesture.onTouchEvent(e);
-  if(multi||pinch.isInProgress())return true;
+  if(multi||pinch.isInProgress()){if(k==1&&h.intake.hasSelection())post(()->h.intake.floatMenu());return true;}
   if(h.intake.enabled&&intakeLong){
    if(k==2||k==1){
     float ax=Math.max(0,Math.min(1,(downX-page.left)/page.width())),ay=Math.max(0,Math.min(1,(downY-page.top)/page.height()));

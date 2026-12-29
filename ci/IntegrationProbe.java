@@ -41,11 +41,19 @@ final class IntegrationProbe {
   if(words.size()!=2)throw new AssertionError("expected 2 reluctant, saw "+words.size()+" at page "+h.page);
   return words.get(1);
  }
- static RectF tapSecond(Probe p,Home h)throws Exception{
+ static RectF tapSecond(Probe p,Home h)throws Exception{return tapSecond(p,h,false);}
+ static RectF tapSecond(Probe p,Home h,boolean direct)throws Exception{
   PaperRecognition.Word w=target(h);RectF expected=new RectF(w.rect);
   p.runOnMainSync(()->{
    RectF display=h.intake.display(w.rect);Board b=h.board;b.layoutPage();float x=b.page.left+display.centerX()*b.page.width(),y=b.page.top+display.centerY()*b.page.height();
    p.event(b,MotionEvent.ACTION_DOWN,x,y);p.event(b,MotionEvent.ACTION_UP,x,y);
+  });
+  await(p,()->!h.intake.span.isEmpty(),"transient selection");
+  if(blockForPage(h,h.page)!=null)throw new AssertionError("tap persisted before excerpt");
+  p.runOnMainSync(()->{
+   if(h.intake.bubble==null||!h.intake.bubble.isShowing())throw new AssertionError("missing inline actions");
+   h.intake.copySelection();
+   ((android.view.ViewGroup)h.recognitionRow).getChildAt(direct?2:1).performClick();
   });
   return expected;
  }
@@ -93,7 +101,7 @@ final class IntegrationProbe {
    ((android.view.ViewGroup)h.recognitionRow).getChildAt(0).performClick();
    if(!h.intake.span.isEmpty())throw new AssertionError("selection did not cancel");
   });
-  RectF first=tapSecond(p,h);await(p,()->blockForPage(h,0)!=null,"native touch draft");
+  RectF first=tapSecond(p,h,true);await(p,()->blockForPage(h,0)!=null&&"confirmed".equals(blockForPage(h,0).optString("status")),"explicit excerpt");
   p.runOnMainSync(()->h.turn(1));
   await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("rotated OCR: "+h.intake.recognitionFailure);return h.intake.recognizedPage==1&&h.intake.recognized!=null;},"rotated OCR");
   RectF second=tapSecond(p,h);await(p,()->blockForPage(h,1)!=null,"OCR touch draft");
