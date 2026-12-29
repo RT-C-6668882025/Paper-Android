@@ -51,6 +51,7 @@ final class IntegrationProbe {
   await(p,()->!h.intake.span.isEmpty(),"transient selection");
   if(blockForPage(h,h.page)!=null)throw new AssertionError("tap persisted before excerpt");
   p.runOnMainSync(()->{
+   if(h.pageText.field.getText().getSpanStart(h.pageText.tint)<0)throw new AssertionError("word to line");
    if(h.intake.bubble==null||!h.intake.bubble.isShowing())throw new AssertionError("missing inline actions");
    h.intake.copySelection();
    ((android.view.ViewGroup)h.recognitionRow).getChildAt(direct?2:1).performClick();
@@ -77,6 +78,9 @@ final class IntegrationProbe {
   p.runOnMainSync(()->h.intake.toggle());
   if(!h.intake.enabled)throw new AssertionError("intake did not enable");
   await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("native recognition: "+h.intake.recognitionFailure);return h.intake.recognizedPage==0&&h.intake.recognized!=null;},"native recognition");
+  await(p,()->h.pageText!=null&&h.pageText.isShown()&&h.pageText.field.getHeight()>0&&h.pageText.text().contains("reluctant"),"inline full text");
+  if(!"24. give up 放弃".equals(PageText.clean("24.give up放弃")))throw new AssertionError("numbered bilingual formatting");
+  p.snap(h,"FULLTEXT");
   PaperRecognition.Word pressed=target(h);
   float[] xy=new float[2];
   p.runOnMainSync(()->{
@@ -143,6 +147,25 @@ final class IntegrationProbe {
    JSONObject block=reopened.intake.store.getBlock(m.getString("block_id"));
    if(!"reluctant corrected".equals(block.getString("text"))||!"reluctant".equalsIgnoreCase(block.getString("original_text")))throw new AssertionError("correction not retained");
    if(PaperInk.load(reopened.intake.store,vid,0).strokes().size()!=1)throw new AssertionError("ink not retained");
+   p.runOnMainSync(()->{if(!reopened.intake.enabled)reopened.intake.toggle();});
+   await(p,()->reopened.pageText!=null&&reopened.pageText.data!=null&&reopened.pageText.isShown(),"scan text panel");
+   String check="校对 "+java.util.UUID.randomUUID();
+   p.runOnMainSync(()->{reopened.pageText.field.append(check);reopened.pageText.save();});
+   await(p,()->!reopened.pageText.writing,"note written");
+   JSONArray entries=reopened.intake.store.listBlocks(reopened.intake.workspaceId,false);
+   boolean found=false;
+   for(int n=0;n<entries.length();n++){
+    JSONObject note=entries.getJSONObject(n);
+    if(note.optString("text").endsWith(check)&&"confirmed".equals(note.optString("status"))){
+     JSONArray links=reopened.intake.store.getSources(note.getString("block_id"));
+     found=links.length()>0&&vid.equals(links.getJSONObject(0).optString("version_id"))&&links.getJSONObject(0).getInt("page")==1;
+    }
+   }
+   if(!found)throw new AssertionError("full text provenance");
+   p.runOnMainSync(()->{reopened.turn(-1);});
+   await(p,()->reopened.page==0&&reopened.pageText.data!=null,"back to first");
+   p.runOnMainSync(()->reopened.turn(1));
+   await(p,()->reopened.page==1&&reopened.pageText.text().endsWith(check),"retained correction");
   }finally{p.runOnMainSync(reopened::finish);}
  }
  static void run(Probe p,Context ctx)throws Exception{verify(p,ctx,seed(p,ctx));}

@@ -238,6 +238,7 @@ final class PaperIntake {
  }
  void bar(){
   if(h.recognitionRow==null||h.board==null||h.editing)return;
+  if(h.pageText!=null)h.pageText.sync();
   hideBubble();showText();LinearLayout row=(LinearLayout)h.recognitionRow;row.removeAllViews();
   row.setBackground(h.round(h.sheet(),26));row.setPadding(h.dp(4),h.dp(3),h.dp(4),h.dp(3));
   h.footer.setVisibility(enabled?View.GONE:View.VISIBLE);
@@ -264,7 +265,7 @@ final class PaperIntake {
   if(h.dirty||!original.equals(h.copy)){h.msg("请先另存编辑版，或从知识库回到原件再识别");return;}
   inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();bar();h.board.invalidate();
-  if(enabled){h.msg("轻点取词，长按拖选句子");load();}
+  if(enabled){h.msg("轻点原图定位文字，拖动全文标题调节高度");load();}
   else if(h.board!=null)h.board.invalidate();
  }
  void pageChanged(){resetSpan();
@@ -328,6 +329,7 @@ final class PaperIntake {
   if(b.paper==null||!available())return;
   if(!enabled&&highlight.isEmpty())return;
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  if(enabled&&h.pageText!=null)h.pageText.paint(c,b,p);
   if(enabled&&!span.isEmpty()){
    float unit=h.dp(1)/b.s;
    for(PaperRecognition.Word w:span){

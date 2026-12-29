@@ -27,7 +27,7 @@ public class Home extends Chrome {
 
  LinearLayout screen(){return screen(false);}
  LinearLayout screen(boolean sameDocumentNavigation){if(!sameDocumentNavigation||!documentGrant||mcp==null)stopShare();
-  readerRow=null;tabletReviewPane=null;version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
+  pageText=null;readerRow=null;tabletReviewPane=null;version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
@@ -45,6 +45,7 @@ public class Home extends Chrome {
   TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
  }
  TextView buildLabel;
+ PageText pageText;
  void home(){
   tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
@@ -240,8 +241,8 @@ public class Home extends Chrome {
  LinearLayout header,footer;
  View pageBar,recognitionRow;
  boolean tabletReviewAvailable(){android.content.res.Configuration c=getResources().getConfiguration();return tabletReviewPane!=null&&c.smallestScreenWidthDp>=600&&c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=720;}
- void setTabletReviewVisible(){if(tabletReviewPane!=null)tabletReviewPane.setVisibility(tabletReviewOpen&&!hidden&&tabletReviewAvailable()?View.VISIBLE:View.GONE);}
- @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
+ void setTabletReviewVisible(){if(pageText!=null)pageText.sync();if(tabletReviewPane!=null)tabletReviewPane.setVisibility(tabletReviewOpen&&!hidden&&tabletReviewAvailable()?View.VISIBLE:View.GONE);}
+ @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);if(pageText!=null)pageText.resize();setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
  void closeTabletReview(){tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;setTabletReviewVisible();}
 
  int zoomPage=-1;
@@ -327,6 +328,7 @@ public class Home extends Chrome {
    if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();if(i==12)PaperModelAi.show(this);
   })));
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
+  pageText=new PageText(this);readerRow.addView(pageText);
   tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
   LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);l.addView(nav,-1,-2);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
