@@ -16,14 +16,15 @@ final class Mcp implements Closeable {
  }
  interface WorkspaceTarget extends Target { WorkspaceMcp workspace(); }
  private final Target target;
- private WorkspaceMcp workspace(){return target instanceof WorkspaceTarget?((WorkspaceTarget)target).workspace():null;}
+ private final WorkspaceMcp grant;
+ private WorkspaceMcp workspace(){return grant;}
  private volatile ServerSocket server;
  private volatile boolean closed;
  final String token=UUID.randomUUID().toString()+UUID.randomUUID();
  final String rev=UUID.randomUUID().toString();
  static final int PORT=18647;
  static final String URL="http://127.0.0.1:18647/mcp";
- Mcp(Target t){target=t;}
+ Mcp(Target t){target=t;grant=t instanceof WorkspaceTarget?((WorkspaceTarget)t).workspace():null;}
  static JSONObject obj(Object... kv)throws JSONException{
   JSONObject j=new JSONObject();for(int i=0;i<kv.length;i+=2)j.put((String)kv[i],kv[i+1]);return j;
  }
