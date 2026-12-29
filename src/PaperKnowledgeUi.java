@@ -13,7 +13,7 @@ final class PaperKnowledgeUi {
  interface OpenEditor {void open(String title,JSONArray confirmedIds)throws Exception;}
  final Activity a;final PaperKnowledge k;final OpenSource opener;final OpenEditor editor;
  final Calendar month=Calendar.getInstance();String sort="updated";
- Dialog dialog; LinearLayout body,rows; EditText query,tag; String mode="table";
+ Dialog dialog; AlertDialog entryDialog,viewPicker,detailDialog,reviewDialog,dateDialog; EditText entryField; LinearLayout body,rows; EditText query,tag; String mode="table";
  final LinkedHashSet<String> selection=new LinkedHashSet<>();
  PaperKnowledgeUi(Activity a,PaperKnowledge k,OpenSource opener,OpenEditor editor){this.a=a;this.k=k;this.opener=opener;this.editor=editor;}
  static void show(Activity a,PaperKnowledge k,OpenSource opener){new PaperKnowledgeUi(a,k,opener,null).show();}
@@ -26,7 +26,12 @@ final class PaperKnowledgeUi {
  EditText field(String hint,String value){EditText e=new EditText(a);e.setHint(hint);e.setText(value);return e;}
  void btn(LinearLayout parent,String title,Job j){Button b=new Button(a);b.setText(title);b.setMinHeight(dp(48));b.setOnClickListener(v->run(j));parent.addView(b,new LinearLayout.LayoutParams(-1,-2));}
  void prompt(String title,String old,Value callback){
-  EditText e=field(title,old);new AlertDialog.Builder(a).setTitle(title).setView(e).setPositiveButton("保存",(d,w)->run(()->callback.take(e.getText().toString()))).setNegativeButton("取消",null).show();
+  EditText e=field(title,old);entryField=e;AlertDialog d=new AlertDialog.Builder(a).setTitle(title).setView(e).setPositiveButton("保存",null).setNegativeButton("取消",null).create();
+  entryDialog=d;d.show();
+  d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+   try{callback.take(e.getText().toString());d.dismiss();}
+   catch(Exception error){e.setError(String.valueOf(error.getMessage()));}
+  });
  }
  interface Value{void take(String s)throws Exception;}
  void show(){run(()->{
@@ -34,7 +39,7 @@ final class PaperKnowledgeUi {
   body=col();ScrollView sc=new ScrollView(a);sc.addView(body);dialog.setContentView(sc);
   query=field("搜索正文","");tag=field("标签筛选","");body.addView(query);body.addView(tag);
   btn(body,"查找",()->{mode="table";refresh();});
-  btn(body,"视图：表格 / 大纲 / 看板 / 日历 / 关系图",()->new AlertDialog.Builder(a).setItems(new String[]{"表格","大纲","看板","日历","关系图"},(d,n)->run(()->{mode=new String[]{"table","outline","board","calendar","graph"}[n];refresh();})).show());
+  btn(body,"视图：表格 / 大纲 / 看板 / 日历 / 关系图",()->viewPicker=new AlertDialog.Builder(a).setItems(new String[]{"表格","大纲","看板","日历","关系图"},(d,n)->run(()->{mode=new String[]{"table","outline","board","calendar","graph"}[n];refresh();})).show());
   btn(body,"快速笔记",()->prompt("正文","",s->{k.note(s);refresh();}));
   btn(body,"学习笔记模板",()->prompt("正文","# 知识点\n\n- 规则：\n- 例题：\n- 题眼：",s->{k.note(s);refresh();}));
   btn(body,"每日笔记",()->{String date=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date());prompt("每日笔记","# "+date,s->{JSONObject b=k.note(s);k.property(PaperKnowledge.id(b),"date",date);refresh();});});
@@ -114,28 +119,29 @@ final class PaperKnowledgeUi {
  void showDate(String date,List<JSONObject> day)throws Exception{
   LinearLayout c=col();for(JSONObject b:day)btn(c,b.optString("text"),()->detail(PaperKnowledge.id(b)));
   btn(c,"新建当天笔记",()->prompt(date,"# "+date,s->{JSONObject b=k.note(s);k.property(PaperKnowledge.id(b),"date",date);refresh();}));
-  btn(c,"将所选块安排在当天",()->{for(String id:selection)k.property(id,"date",date);refresh();});new AlertDialog.Builder(a).setTitle(date).setView(c).setPositiveButton("关闭",null).show();
+  btn(c,"将所选块安排在当天",()->{for(String id:selection)k.property(id,"date",date);refresh();});dateDialog=new AlertDialog.Builder(a).setTitle(date).setView(c).setPositiveButton("关闭",null).show();
  }
  void detail(String id)throws Exception{
+  if(detailDialog!=null)detailDialog.dismiss();
   JSONObject b=k.block(id);LinearLayout c=col();c.addView(label(b.optString("text")));JSONArray t=k.tags(id),p=k.properties(id);c.addView(label("标签 "+t));c.addView(label("属性 "+p));
-  btn(c,"编辑正文",()->prompt("正文",b.optString("text"),s->{k.edit(id,b.getLong("revision"),s);refresh();}));
-  btn(c,"加标签",()->prompt("标签","",s->{k.tag(id,s);refresh();}));
-  btn(c,"删除标签",()->prompt("标签","",s->{k.untag(id,s);refresh();}));
-  btn(c,"设置属性（看板用 status、日历用 date）",()->prompt("属性名","status",name->prompt("属性值","",value->{k.property(id,name,value);refresh();})));
-  btn(c,"移至所选父块（未选回顶层）",()->{String parent=selection.isEmpty()?null:selection.iterator().next();if(selection.size()>1||id.equals(parent))throw new IllegalArgumentException("请选择唯一其他父块");prompt("排序位置","0",pos->{k.move(id,parent,Integer.parseInt(pos),b.getLong("revision"));refresh();});});
-  btn(c,"拆分为两个派生块（保留原块）",()->prompt("拆分字符位置","",offset->{k.split(id,Integer.parseInt(offset));refresh();}));
-  btn(c,"嵌入所选内容",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"embed");refresh();});
-  btn(c,"链接所选",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"reference");refresh();});
+  btn(c,"编辑正文",()->prompt("正文",b.optString("text"),s->{k.edit(id,b.getLong("revision"),s);refresh();detail(id);}));
+  btn(c,"加标签",()->prompt("标签","",s->{k.tag(id,s);refresh();detail(id);}));
+  btn(c,"删除标签",()->prompt("标签","",s->{k.untag(id,s);refresh();detail(id);}));
+  btn(c,"设置属性（看板用 status、日历用 date）",()->prompt("属性名","status",name->prompt("属性值","",value->{k.property(id,name,value);refresh();detail(id);})));
+  btn(c,"移至所选父块（未选回顶层）",()->{String parent=selection.isEmpty()?null:selection.iterator().next();if(selection.size()>1||id.equals(parent))throw new IllegalArgumentException("请选择唯一其他父块");prompt("排序位置","0",pos->{k.move(id,parent,Integer.parseInt(pos),b.getLong("revision"));refresh();detail(id);});});
+  btn(c,"拆分为两个派生块（保留原块）",()->prompt("拆分字符位置","",offset->{k.split(id,Integer.parseInt(offset));refresh();detail(id);}));
+  btn(c,"嵌入所选内容",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"embed");refresh();detail(id);});
+  btn(c,"链接所选",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"reference");refresh();detail(id);});
   JSONArray links=k.relations(id);c.addView(label("双向链接 / 嵌入"));
-  for(int i=0;i<links.length();i++){JSONObject l=links.getJSONObject(i);String from=l.getString("from_id"),to=l.getString("to_id"),kind=l.getString("kind");String other=id.equals(from)?to:from;if("embed".equals(kind)&&id.equals(from))c.addView(label(l.optString("target_text")));btn(c,l.getString("direction")+" · "+l.optString("target_text"),()->detail(other));btn(c,"解除该关联",()->{k.unlink(from,to,kind);refresh();});}
+  for(int i=0;i<links.length();i++){JSONObject l=links.getJSONObject(i);String from=l.getString("from_id"),to=l.getString("to_id"),kind=l.getString("kind");String other=id.equals(from)?to:from;if("embed".equals(kind)&&id.equals(from))c.addView(label(l.optString("target_text")));btn(c,l.getString("direction")+" · "+l.optString("target_text"),()->detail(other));btn(c,"解除该关联",()->{k.unlink(from,to,kind);refresh();detail(id);});}
   JSONArray src=k.sources(id);c.addView(label("原文出处："+src.length()));
-  for(int i=0;i<src.length();i++){JSONObject anchor=src.getJSONObject(i);btn(c,"来源 "+(i+1)+" · "+anchor.optString("original"),()->{if(opener==null)throw new IllegalStateException("原文打开接口尚未连接");dialog.dismiss();opener.open(anchor);});}
+  for(int i=0;i<src.length();i++){JSONObject anchor=src.getJSONObject(i);btn(c,"来源 "+(i+1)+" · "+anchor.optString("original_text"),()->{if(opener==null)throw new IllegalStateException("原文打开接口尚未连接");if(detailDialog!=null)detailDialog.dismiss();dialog.dismiss();opener.open(anchor);});}
   btn(c,"创建复习卡",()->prompt("提示面（当前正文为答案）","",s->k.reviewCard(id,s,System.currentTimeMillis())));
-  ScrollView sc=new ScrollView(a);sc.addView(c);new AlertDialog.Builder(a).setTitle("内容块").setView(sc).setPositiveButton("关闭",null).show();
+  ScrollView sc=new ScrollView(a);sc.addView(c);detailDialog=new AlertDialog.Builder(a).setTitle("内容块").setView(sc).setPositiveButton("关闭",null).show();
  }
  void review()throws Exception{
   JSONArray due=k.due(System.currentTimeMillis());if(due.length()==0){Toast.makeText(a,"没有到期复习卡",Toast.LENGTH_SHORT).show();return;}
-  JSONObject card=due.getJSONObject(0);new AlertDialog.Builder(a).setTitle(card.getString("prompt")).setMessage("回想答案后点击查看").setPositiveButton("查看答案",(d,w)->run(()->new AlertDialog.Builder(a).setTitle("答案："+card.getString("answer")).setItems(new String[]{"忘记 · 0","困难 · 2","一般 · 3","简单 · 5"},(di,n)->run(()->{k.grade(card.getString("block_id"),new int[]{0,2,3,5}[n],System.currentTimeMillis(),UUID.randomUUID().toString());review();})).setNegativeButton("结束",null).show())).setNegativeButton("结束",null).show();
+  JSONObject card=due.getJSONObject(0);reviewDialog=new AlertDialog.Builder(a).setTitle(card.getString("prompt")).setMessage("回想答案后点击查看").setPositiveButton("查看答案",(d,w)->run(()->reviewDialog=new AlertDialog.Builder(a).setTitle("答案："+card.getString("answer")).setItems(new String[]{"忘记 · 0","困难 · 2","一般 · 3","简单 · 5"},(di,n)->run(()->{k.grade(card.getString("block_id"),new int[]{0,2,3,5}[n],System.currentTimeMillis(),UUID.randomUUID().toString());review();})).setNegativeButton("结束",null).show())).setNegativeButton("结束",null).show();
  }
  final class GraphView extends View{
   final JSONArray links; final ArrayList<String> ids=new ArrayList<>();final Paint paint=new Paint(3);final Map<String,String> names=new HashMap<>();
