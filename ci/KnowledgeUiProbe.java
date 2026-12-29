@@ -61,7 +61,7 @@ final class KnowledgeUiProbe {
    main(ins,()->{click(dialog(u.detailDialog),"加标签");value(u,"UI 错题");});
    check(k.tags(id).getJSONObject(0).getString("tag").equals("UI 错题"),"tag persisted");
    main(ins,()->{check(text(dialog(u.detailDialog),"标签 "+k.tags(id))!=null,"tag displayed after edit");closeDetail(u);u.tag.setText("UI 错题");click(u.body,"查找");});
-   check(k.search("","UI 错题",10).length()==1,"tag filter result");
+   check(k.search("","UI 错题",10).length()==1,"tag filter result");check(k.search("synthetic.txt","",10).length()==1,"source filename search");check(k.search("synthetic context","",10).length()==1,"source context search");
    main(ins,()->{View row=find(u.rows,note);ViewGroup parent=(ViewGroup)row.getParent();check(parent instanceof TableRow,"table native row");
     ((TextView)parent.getChildAt(1)).performClick();value(u,"待处理");});
    check(k.view("board").toString().contains("待处理"),"editable table state");
@@ -77,7 +77,7 @@ final class KnowledgeUiProbe {
    check(u.reviewDialog!=null&&u.reviewDialog.isShowing(),"review shown");
    main(ins,()->{u.reviewDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();item(u.reviewDialog,3);});
    check(k.history(id).length()==1,"review score stored");
-   main(ins,()->{u.selection.clear();u.tag.setText("");click(u.body,"查找");click(u.rows,refText);click(dialog(u.detailDialog),"来源 1 · "+refText);});
+   main(ins,()->{u.tag.setText("");click(u.body,"重建搜索索引");u.selection.clear();ViewGroup row=(ViewGroup)find(u.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();click(u.rows,note);click(dialog(u.detailDialog),"链接所选");closeDetail(u);switchView(u,4);click(u.rows,refText);click(dialog(u.detailDialog),"来源 1 · "+refText);});
    check(opened.get()!=null&&aid.equals(opened.get().getString("anchor_id")),"source callback exact anchor");
    PaperKnowledgeUi next=new PaperKnowledgeUi(h,k,opened::set,(title,ids)->{check(ids.length()==1&&ids.getString(0).equals(refId),"handoff selected source");handed.set(PaperEditor.Document.fromStore(root,store,workspace,title,ids));});
    main(ins,()->{next.show();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();click(next.body,"所选内容 → 复习讲义");value(next,"UI handoff");});
