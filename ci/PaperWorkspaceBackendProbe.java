@@ -33,10 +33,19 @@ final class PaperWorkspaceBackendProbe {
   try(java.net.Socket socket=new java.net.Socket("127.0.0.1",Mcp.PORT)){
    socket.setSoTimeout(8000);
    byte[] header=("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:"+Mcp.PORT+"\r\nAuthorization: Bearer "+key+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
-   java.io.OutputStream out=socket.getOutputStream();out.write(header);out.write(body);out.flush();
-   java.io.ByteArrayOutputStream response=new java.io.ByteArrayOutputStream();byte[] buf=new byte[8192];for(int n;(n=socket.getInputStream().read(buf))!=-1;)response.write(buf,0,n);
-   String reply=response.toString("UTF-8");int end=reply.indexOf("\r\n\r\n");check(end>=0);
-   int status=Integer.parseInt(reply.substring(0,reply.indexOf("\r\n")).split(" ")[1]);String data=reply.substring(end+4);
+   java.io.OutputStream out=socket.getOutputStream();out.write(header);out.flush();
+   // Force a separate request body packet for the unauthorized regression.
+   if("invalid".equals(key))Thread.sleep(50);
+   out.write(body);out.flush();
+   java.io.InputStream in=socket.getInputStream();
+   java.io.ByteArrayOutputStream response=new java.io.ByteArrayOutputStream();int last=0;
+   while(last!=0x0d0a0d0a){int b=in.read();check(b>=0&&response.size()<16384);response.write(b);last=(last<<8)|b;}
+   String reply=response.toString("US-ASCII");String[] lines=reply.split("\r\n");
+   int status=Integer.parseInt(lines[0].split(" ")[1]);int length=-1;
+   for(String line:lines)if(line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:"))length=Integer.parseInt(line.substring(15).trim());
+   check(length>=0&&length<=4000000);
+   byte[] dataBytes=new byte[length];new java.io.DataInputStream(in).readFully(dataBytes);
+   String data=new String(dataBytes,StandardCharsets.UTF_8);
    return new HttpResult(status,data.isEmpty()?new JSONObject():new JSONObject(data));
   }
  }
