@@ -1,19 +1,63 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p smoke-evidence
-trap 'adb logcat -d -b crash > smoke-evidence/crashes.txt || true; adb shell dumpsys package studio.paper.workspace > smoke-evidence/package.txt || true' EXIT
+failed=0
+# Preserve all independent acceptance phases even when one fails. Every failed
+# phase still rejects the job, and setup/install failures can never be ignored.
+capture() {
+  adb logcat -d -b crash > smoke-evidence/crashes.txt || true
+  adb shell dumpsys package studio.paper.workspace > smoke-evidence/package.txt || true
+  adb logcat -d -s PaperProbe:I -v raw | tee smoke-evidence/final-module-log.txt || true
+  adb logcat -d -s PaperBench:I -v raw | tee smoke-evidence/batch-metrics.txt || true
+}
+trap capture EXIT
+stage_result() {
+  if "$@"; then return 0; else
+    failed=1; printf 'PAPER_PHASE_FAILED %s\n' "$*" >&2; return 1
+  fi
+}
+preserve_results() {
+  if test -f results.txt; then cp results.txt "$1"; fi
+}
 adb install -r legacy.apk
 adb shell am start -W -n studio.paper.workspace/.Home
-# Do not interact with personal data; test the installation/replacement contract on
-# disposable fixtures only. Commercial-key continuity remains a separate gate.
 adb shell am force-stop studio.paper.workspace
 adb install -r test.apk
-bash ci/smoke.sh
-adb exec-out screencap -p > smoke-evidence/post-smoke.png
+if stage_result bash ci/smoke.sh; then echo PAPER_UPGRADE_PHASE_OK; fi
+preserve_results smoke-evidence/upgrade-results.txt
+adb logcat -d -s PaperProbe:I -v raw | tee smoke-evidence/upgrade-module-log.txt || true
+adb exec-out screencap -p > smoke-evidence/post-smoke.png || true
 adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
-# Fresh install with radios disabled: verify launch/legacy probes still work offline.
-adb uninstall studio.paper.probe
+# A clean install must actually be clean; optional probe may have failed before installation.
+if adb shell pm path studio.paper.probe | grep -q '^package:'; then adb uninstall studio.paper.probe; fi
 adb uninstall studio.paper.workspace
 adb shell svc wifi disable
 adb shell svc data disable
-bash ci/smoke.sh
+adb shell cmd connectivity airplane-mode enable || true
+rm -f results.txt
+if REQUIRE_OFFLINE=true stage_result bash ci/smoke.sh; then echo PAPER_OFFLINE_PHASE_OK; fi
+preserve_results smoke-evidence/offline-results.txt
+adb logcat -d -s PaperProbe:I -v raw | tee smoke-evidence/offline-module-log.txt || true
+instrument() {
+  local result_file=$1 marker=$2; shift 2
+  adb shell am instrument -w -e require_offline true "$@" studio.paper.probe/studio.paper.workspace.Probe | tee "$result_file" || return 1
+  grep -F "$marker" "$result_file"
+}
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 29 ]; then
+  if stage_result instrument smoke-evidence/restart-seed.txt PAPER_RESTART_SEED_OK -e restart_phase seed; then
+    adb shell am force-stop studio.paper.workspace
+    adb shell am force-stop studio.paper.probe
+    if stage_result instrument smoke-evidence/restart-verify.txt PAPER_RESTART_VERIFY_OK -e restart_phase verify; then echo PAPER_RESTART_PHASE_OK; fi
+  fi
+  if stage_result instrument smoke-evidence/batch-100.txt PAPER_BATCH_100_OK -e benchmark true; then echo PAPER_BATCH_PHASE_OK; fi
+fi
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ]; then
+  adb shell am force-stop studio.paper.workspace
+  adb shell wm size 1600x2560
+  adb shell wm density 240
+  if stage_result instrument smoke-evidence/tablet-review.txt PAPER_TABLET_REVIEW_OK -e tablet_review true; then echo PAPER_TABLET_PHASE_OK; fi
+  adb shell wm size reset
+  adb shell wm density reset
+  adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
+fi
+exit "$failed"
