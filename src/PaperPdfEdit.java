@@ -23,7 +23,7 @@ final class PaperPdfEdit {
  }
  /** bounds in displayed rendered-page coordinates, 0...1. Caller owns only the candidate. Never writes source. */
  static Preview preview(File original,int page,int run,String expected,String replacement,RectF bounds,File candidate)throws Exception{
-  if(original.getCanonicalFile().equals(candidate.getCanonicalFile()))throw new IOException("不可改写原件");
+  if(original.getCanonicalFile().equals(candidate.getCanonicalFile())||candidate.exists())throw new IOException("候选文件必须为未存在的独立文件");
   if(bounds==null||bounds.isEmpty()||bounds.left<0||bounds.top<0||bounds.right>1||bounds.bottom>1)throw new IOException("缺少精确的原文区域");
   String prior;
   try{prior=Engine.text(original,page,-1,null,null).get(run);}catch(Exception e){throw new IOException("原文字体或内容流无法编辑；请创建可重排副本",e);}
