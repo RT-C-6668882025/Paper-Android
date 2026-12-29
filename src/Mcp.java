@@ -108,6 +108,20 @@ final class Mcp implements Closeable {
   String header="HTTP/1.1 "+code+" "+(code==200?"OK":code==202?"Accepted":"Error")+"\r\nContent-Type: application/json\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: "+bytes.length+"\r\n\r\n";
   OutputStream out=c.getOutputStream();out.write(header.getBytes(StandardCharsets.US_ASCII));out.write(bytes);out.flush();
  }
+ // Closing a TCP socket with an unread request body can reset the connection and
+ // erase the rejection response. Consume only a safely framed, bounded body;
+ // never parse or dispatch an unauthorized request.
+ void reject(Socket c,BufferedInputStream in,Map<String,String> headers,int code)throws IOException{
+  if(!headers.containsKey("transfer-encoding")&&!headers.containsKey("expect")){
+   int n=-1;try{n=Integer.parseInt(headers.getOrDefault("content-length","-1"));}catch(NumberFormatException ignored){}
+   if(n>=0&&n<=1500000){
+    byte[] discard=new byte[4096];
+    long deadline=android.os.SystemClock.elapsedRealtime()+3500;
+    try{while(n>0){long remaining=deadline-android.os.SystemClock.elapsedRealtime();if(remaining<=0)break;c.setSoTimeout((int)remaining);int count=in.read(discard,0,Math.min(n,discard.length));if(count<0)break;n-=count;}}catch(SocketTimeoutException ignored){}
+   }
+  }
+  send(c,code,"");
+ }
  void handle(Socket c)throws Exception{
   BufferedInputStream in=new BufferedInputStream(c.getInputStream());
   StringBuilder sb=new StringBuilder();int last=0;
@@ -117,10 +131,10 @@ final class Mcp implements Closeable {
    String key=h[i].substring(0,k).toLowerCase(Locale.ROOT);
    if(headers.put(key,h[i].substring(k+1).trim())!=null)return;
   }
-  if(headers.containsKey("origin")||!("127.0.0.1:"+PORT).equals(headers.get("host"))){send(c,403,"");return;}
-  if(!("Bearer "+token).equals(headers.get("authorization"))){send(c,401,"");return;}
-  if(!h[0].startsWith("POST /mcp HTTP/1.")){send(c,405,"");return;}
-  if(headers.containsKey("transfer-encoding")||!headers.getOrDefault("content-type","").startsWith("application/json")){send(c,415,"");return;}
+  if(headers.containsKey("origin")||!("127.0.0.1:"+PORT).equals(headers.get("host"))){reject(c,in,headers,403);return;}
+  if(!("Bearer "+token).equals(headers.get("authorization"))){reject(c,in,headers,401);return;}
+  if(!h[0].startsWith("POST /mcp HTTP/1.")){reject(c,in,headers,405);return;}
+  if(headers.containsKey("transfer-encoding")||!headers.getOrDefault("content-type","").startsWith("application/json")){reject(c,in,headers,415);return;}
   try{
    int n=Integer.parseInt(headers.getOrDefault("content-length","-1"));
    if(n<1||n>1500000){send(c,413,"");return;}
