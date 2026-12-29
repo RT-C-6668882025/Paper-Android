@@ -2,6 +2,8 @@ package studio.paper.workspace;
 
 import android.app.*;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.*;
 import android.graphics.pdf.*;
 import android.os.ParcelFileDescriptor;
@@ -47,6 +49,81 @@ final class PaperEditor {
     }
    }
   }
+  /** Construct a derived document from confirmed store blocks with immutable source references.
+   * The store remains authoritative for the source/excerpt text; editing this document changes derivatives only.
+   */
+  static Document fromStore(File root,PaperStore store,String workspaceId,String title,JSONArray excerptIds)throws Exception{
+   if(excerptIds==null||excerptIds.length()==0)throw new IOException("没有已确认摘录");
+   JSONArray blocks=new JSONArray();HashSet<String> seen=new HashSet<>();
+   for(int i=0;i<excerptIds.length();i++){
+    String key=excerptIds.getString(i);if(!seen.add(key))continue;
+    JSONObject src=store.getBlock(key);
+    if(src==null||!workspaceId.equals(src.getString("workspace_id"))||!"confirmed".equals(src.getString("status")))throw new IOException("摘录不存在、未确认或不在当前工作区");
+    JSONArray anchors=store.getSources(key),ids=new JSONArray();
+    for(int j=0;j<anchors.length();j++)ids.put(anchors.getJSONObject(j).getString("anchor_id"));
+    for(String line:src.getString("text").split("\\n",-1)){
+      JSONObject b=block(line).put("sources",ids).put("derived_from_block",key).put("derived_from_revision",src.getLong("revision")).put("source_scope","excerpt");blocks.put(b);
+    }
+   }
+   if(blocks.length()==0)throw new IOException("没有可用摘录");
+   Document d=new Document(root,UUID.randomUUID().toString(),title,"");
+   synchronized(PaperEditor.class){
+    JSONObject state=d.get().put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks);
+    d.publish(state);return d;
+   }
+  }
+  static JSONArray list(File root)throws Exception{
+   JSONArray results=new JSONArray();File[] entries=root.listFiles();if(entries==null)return results;
+   Arrays.sort(entries,(a,b)->Long.compare(new File(b,"head.json").lastModified(),new File(a,"head.json").lastModified()));
+   for(File f:entries)if(f.isDirectory()&&ID.matcher(f.getName()).matches()){
+    File state=new File(f,"head.json");if(!state.exists()&&!new File(state.getPath()+".bak").exists())continue;
+    results.put(read(state));
+   }return results;
+  }
+  JSONObject updateAnchoredBlock(long expected,String blockId,String text)throws Exception{
+   if(text.indexOf('\n')>=0)throw new IOException("当前按行更新；整段请使用 Markdown 编辑");
+   synchronized(PaperEditor.class){
+    JSONObject state=get();if(state.getLong("revision")!=expected)throw new Conflict();
+    JSONArray arr=state.getJSONArray("blocks");for(int i=0;i<arr.length();i++){
+     JSONObject b=arr.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
+     b.put("text",text);if(b.getJSONArray("annotations").length()>0)b.put("annotations_need_review",true);
+     if(b.getJSONArray("sources").length()>0)b.put("source_scope","derived");
+     state.put("revision",expected+1);publish(state);return state;
+    }
+    throw new IOException("内容块不存在");
+   }
+  }
+  JSONObject importExternal(long base,String incoming)throws Exception{
+   synchronized(PaperEditor.class){
+    JSONObject current=get();long rev=current.getLong("revision");
+    String now=toMarkdown(current.getJSONArray("blocks"));
+    if(now.equals(incoming))return current;
+    File past=new File(new File(versions,Long.toString(base)),"state.json");
+    if(base<0||base>rev||!past.isFile()){saveConflict(base,rev,incoming);throw new Conflict();}
+    String origin=toMarkdown(read(past).getJSONArray("blocks"));
+    String merged=merge(origin,now,incoming);
+    if(merged==null){saveConflict(base,rev,incoming);throw new Conflict();}
+    return save(rev,merged);
+   }
+  }
+  // Conservative three-way merge: one contiguous change per side, disjoint ranges only.
+  static String merge(String base,String ours,String theirs){
+   if(ours.equals(theirs))return ours;if(base.equals(ours))return theirs;if(base.equals(theirs))return ours;
+   String[] b=base.split("\\n",-1),o=ours.split("\\n",-1),t=theirs.split("\\n",-1);Change a=Change.of(b,o),z=Change.of(b,t);
+   if(a.start==z.start||!(a.end<=z.start||z.end<=a.start))return null;
+   ArrayList<String> lines=new ArrayList<>(Arrays.asList(b));Change first=a.start>z.start?a:z,second=first==a?z:a;
+   first.apply(lines);second.apply(lines);return android.text.TextUtils.join("\n",lines);
+  }
+  static final class Change{
+   final int start,end;final List<String> replacement;
+   Change(int start,int end,List<String> replacement){this.start=start;this.end=end;this.replacement=replacement;}
+   static Change of(String[] base,String[] changed){
+    int p=0,s=0;while(p<base.length&&p<changed.length&&base[p].equals(changed[p]))p++;
+    while(s<base.length-p&&s<changed.length-p&&base[base.length-1-s].equals(changed[changed.length-1-s]))s++;
+    return new Change(p,base.length-s,Arrays.asList(Arrays.copyOfRange(changed,p,changed.length-s)));
+   }
+   void apply(List<String> list){list.subList(start,end).clear();list.addAll(start,replacement);}
+  }
   JSONObject get()throws Exception{synchronized(PaperEditor.class){return read(head);}}
   long revision()throws Exception{return get().getLong("revision");}
   String markdown()throws Exception{return toMarkdown(get().getJSONArray("blocks"));}
@@ -75,6 +152,7 @@ final class PaperEditor {
     if(a+j-c<b){
      JSONObject x=copy(before.getJSONObject(a+j-c));x.put("text",next[j]);
      if(x.optJSONArray("annotations")!=null&&x.getJSONArray("annotations").length()>0)x.put("annotations_need_review",true);
+     if(x.optJSONArray("sources")!=null&&x.getJSONArray("sources").length()>0)x.put("source_scope","derived");
      out.put(x);
     }else out.put(block(next[j]));
    }
@@ -109,12 +187,21 @@ final class PaperEditor {
    }
   }
   String addImage(InputStream source)throws IOException{
-   Bitmap b=BitmapFactory.decodeStream(source);if(b==null)throw new IOException("图片无法打开");
-   File f=new File(assets,UUID.randomUUID().toString()+".png");
-   try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
-    if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("图片保存失败");write(f,out.toByteArray());
-   }finally{b.recycle();}
-   return "![](assets/"+f.getName()+")";
+   File input=File.createTempFile("attachment-",".tmp",assets);
+   Bitmap b=null;
+   try{
+    try(OutputStream out=new FileOutputStream(input)){byte[] buf=new byte[8192];int n;long size=0;while((n=source.read(buf))!=-1){size+=n;if(size>64L*1024*1024)throw new IOException("图片文件超过 64 MiB");out.write(buf,0,n);}}
+    BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(input.getPath(),bounds);
+    if(bounds.outWidth<=0||bounds.outHeight<=0)throw new IOException("图片无法打开");
+    BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=1;
+    while(Math.max(bounds.outWidth,bounds.outHeight)/opts.inSampleSize>4096)opts.inSampleSize*=2;
+    b=BitmapFactory.decodeFile(input.getPath(),opts);if(b==null)throw new IOException("图片无法打开");
+    File f=new File(assets,UUID.randomUUID().toString()+".png");
+    AtomicFile atom=new AtomicFile(f);FileOutputStream out=null;
+    try{out=atom.startWrite();if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("图片保存失败");atom.finishWrite(out);}
+    catch(IOException e){if(out!=null)atom.failWrite(out);throw e;}
+    return "![](assets/"+f.getName()+")";
+   }finally{if(b!=null)b.recycle();input.delete();}
   }
   void publish(JSONObject state)throws Exception{
    File ver=new File(versions,Long.toString(state.getLong("revision")));if(!ver.mkdirs()&&!ver.isDirectory())throw new IOException("版本目录无法创建");
@@ -194,12 +281,55 @@ final class PaperEditor {
   }
  }
  interface OnExport {void export(Document document);}
+ interface ExportHandler {void export(Document document,String kind);}
+ static final int PICK_IMAGE=9181,PICK_MARKDOWN=9182;
+ interface ImportHandler {void receive(Uri uri)throws Exception;}
+ static final WeakHashMap<Home,ImportHandler> pendingImage=new WeakHashMap<>(),pendingMarkdown=new WeakHashMap<>();
+ static boolean handleActivityResult(Home h,int request,int result,Intent data){
+  WeakHashMap<Home,ImportHandler> actions=request==PICK_IMAGE?pendingImage:request==PICK_MARKDOWN?pendingMarkdown:null;
+  if(actions==null)return false;ImportHandler action=actions.remove(h);
+  if(result==Activity.RESULT_OK&&data!=null&&data.getData()!=null&&action!=null)try{action.receive(data.getData());}
+  catch(Exception e){Toast.makeText(h,"导入未完成："+e.getMessage(),Toast.LENGTH_LONG).show();}return true;
+ }
+ static void pick(Home h,int request,ImportHandler handler){
+  WeakHashMap<Home,ImportHandler> map=request==PICK_IMAGE?pendingImage:pendingMarkdown;map.put(h,handler);
+  Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
+  intent.setType(request==PICK_IMAGE?"image/*":"*/*");
+  if(request==PICK_MARKDOWN)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/plain","text/markdown","application/octet-stream"});
+  try{h.startActivityForResult(intent,request);}catch(Exception e){map.remove(h);Toast.makeText(h,"文件选择器不可用",Toast.LENGTH_LONG).show();}
+ }
+ static String readMarkdown(InputStream in)throws IOException{
+  ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;
+  while((n=in.read(b))!=-1){if(out.size()+n>1024*1024)throw new IOException("Markdown 超过 1 MiB");out.write(b,0,n);}
+  return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString().replace("\r\n","\n").replace('\r','\n');
+ }
+ static void openLibrary(Home h,File root,Runnable done,ExportHandler export){
+  try{
+   JSONArray docs=Document.list(root);String[] labels=new String[docs.length()+1];labels[0]="＋ 新建讲义";
+   for(int i=0;i<docs.length();i++){JSONObject x=docs.getJSONObject(i);labels[i+1]=x.optString("title","未命名")+" · r"+x.optLong("revision");}
+   new AlertDialog.Builder(h).setTitle("我的讲义").setItems(labels,(a,k)->{
+    try{
+     if(k==0){EditText title=new EditText(h);title.setSingleLine();title.setHint("讲义标题");new AlertDialog.Builder(h).setTitle("新建讲义").setView(title).setNegativeButton("取消",null).setPositiveButton("新建",(x,y)->{String name=title.getText().toString().trim();if(name.isEmpty())name="未命名讲义";openWithExports(h,root,UUID.randomUUID().toString(),name,"# "+name+"\n",done,export);}).show();}
+     else{JSONObject x=docs.getJSONObject(k-1);openWithExports(h,root,x.getString("document_id"),x.optString("title","未命名"),"",done,export);}
+    }catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
+   }).setNegativeButton("关闭",null).show();
+  }catch(Exception e){Toast.makeText(h,"讲义列表无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ static void openFromStore(Home h,File root,PaperStore store,String workspaceId,String title,JSONArray excerpts,Runnable done,ExportHandler export){
+  try{openDocument(h,Document.fromStore(root,store,workspaceId,title,excerpts),done,export);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ static void openWithExports(Home h,File dir,String id,String title,String markdown,Runnable done,ExportHandler export){
+  try{openDocument(h,new Document(dir,id,title,markdown),done,export);}catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
  static Button button(Context c,String title,Runnable run){Button b=new Button(c);b.setText(title);b.setAllCaps(false);b.setOnClickListener(v->run.run());return b;}
  static void open(Home h,File dir,String id,String title,String markdown,Runnable done){
   open(h,dir,id,title,markdown,done,d->Toast.makeText(h,"PDF 与 Markdown 已保存到当前文档版本",Toast.LENGTH_LONG).show());
  }
  static void open(Home h,File dir,String id,String title,String markdown,Runnable done,OnExport export){
-  try{Document d=new Document(dir,id,title,markdown);
+  openWithExports(h,dir,id,title,markdown,done,(d,kind)->export.export(d));
+ }
+ static void openDocument(Home h,Document d,Runnable done,ExportHandler export){
+  try{String title=d.get().optString("title","未命名讲义");
    Dialog dialog=new Dialog(h,android.R.style.Theme_DeviceDefault_DialogWhenLarge);LinearLayout shell=new LinearLayout(h);shell.setOrientation(1);shell.setPadding(12,12,12,12);
    TextView header=new TextView(h);header.setText(title);header.setTextSize(20);shell.addView(header);
    EditText edit=new EditText(h);edit.setTextSize(16);edit.setGravity(Gravity.TOP);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);edit.setSingleLine(false);
@@ -224,8 +354,30 @@ final class PaperEditor {
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
    }catch(Exception e){header.setText(e.getMessage());}}));
    row2.addView(button(h,"对照冲突",()->{try{JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}JSONObject conflict=entries.getJSONObject(entries.length()-1);new AlertDialog.Builder(h).setTitle("当前版本 / 冲突副本").setMessage("当前 r"+d.revision()+"\n"+d.markdown()+"\n\n冲突基线 r"+conflict.getLong("base_revision")+"\n"+conflict.getString("markdown")).setPositiveButton("关闭",null).show();}catch(Exception e){header.setText(e.getMessage());}}));
-   row2.addView(button(h,"导出",()->{try{JSONObject s=d.save(revision[0],edit.getText().toString());revision[0]=s.getLong("revision");export.export(d);}catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row2);
-   dialog.setContentView(shell);dialog.setOnDismissListener(x->{try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   shell.addView(row2);
+   LinearLayout row3=new LinearLayout(h);row3.addView(button(h,"插图",()->pick(h,PICK_IMAGE,uri->{
+    try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取图片");String img=d.addImage(in);int pos=Math.max(0,edit.getSelectionStart());edit.getText().insert(pos,"\n"+img+"\n");}
+   })));
+   row3.addView(button(h,"导入 MD",()->{
+    try{
+     if(!edit.getText().toString().equals(d.markdown())){header.setText("请先保存当前草稿，再导入外部 Markdown");return;}
+     List<Long> history=d.history();String[] labels=new String[history.size()+1];labels[0]="未知基线（只保存为冲突供比较）";for(int i=0;i<history.size();i++)labels[i+1]="来源版本 r"+history.get(i);
+     new AlertDialog.Builder(h).setTitle("选择外部 Markdown 修改时的基线版本").setItems(labels,(x,k)->{
+      long base=k==0?-1:history.get(k-1);pick(h,PICK_MARKDOWN,uri->{try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取文件");String md=readMarkdown(in);
+       // No overwrite of a draft typed while the picker was open.
+       if(!edit.getText().toString().equals(d.markdown())){d.saveConflict(base,d.revision(),md);throw new Conflict();}
+       JSONObject state=d.importExternal(base,md);revision[0]=state.getLong("revision");set.accept(d.markdown());header.setText(title+" · 已合并外部版本 r"+revision[0]);
+      }catch(Exception e){header.setText("未覆盖当前内容："+e.getMessage());}});
+     }).show();
+    }catch(Exception e){header.setText(e.getMessage());}
+   }));
+   row3.addView(button(h,"导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP"};String[] choices={"pdf","md","bundle"};
+    new AlertDialog.Builder(h).setTitle("选择导出格式").setItems(labels,(x,k)->{try{
+      if(!edit.getText().toString().equals(d.markdown())){JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");}
+      export.export(d,choices[k]);
+    }catch(Exception e){header.setText("导出失败："+e.getMessage());}}).show();
+   }));shell.addView(row3);
+   dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
  static void preview(Context context,File pdf,int page)throws IOException{
