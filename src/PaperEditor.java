@@ -315,6 +315,7 @@ final class PaperEditor {
  }
  interface OnExport {void export(Document document);}
  interface ExportHandler {void export(Document document,String kind);}
+ interface SourceHandler {void show(Document d,String blockId);}
  static final int PICK_IMAGE=9181,PICK_MARKDOWN=9182;
  interface ImportHandler {void receive(Uri uri)throws Exception;}
  static final WeakHashMap<Home,ImportHandler> pendingImage=new WeakHashMap<>(),pendingMarkdown=new WeakHashMap<>();
@@ -336,23 +337,26 @@ final class PaperEditor {
   while((n=in.read(b))!=-1){if(out.size()+n>1024*1024)throw new IOException("Markdown 超过 1 MiB");out.write(b,0,n);}
   return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(out.toByteArray())).toString().replace("\r\n","\n").replace('\r','\n');
  }
- static void openLibrary(Home h,File root,Runnable done,ExportHandler export){
+ static void openLibrary(Home h,File root,Runnable done,ExportHandler export){openLibrary(h,root,done,export,null);}
+ static void openLibrary(Home h,File root,Runnable done,ExportHandler export,SourceHandler source){
   try{
    JSONArray docs=Document.list(root);String[] labels=new String[docs.length()+1];labels[0]="＋ 新建讲义";
    for(int i=0;i<docs.length();i++){JSONObject x=docs.getJSONObject(i);labels[i+1]=x.optString("title","未命名")+" · r"+x.optLong("revision");}
    new AlertDialog.Builder(h).setTitle("我的讲义").setItems(labels,(a,k)->{
     try{
-     if(k==0){EditText title=new EditText(h);title.setSingleLine();title.setHint("讲义标题");new AlertDialog.Builder(h).setTitle("新建讲义").setView(title).setNegativeButton("取消",null).setPositiveButton("新建",(x,y)->{String name=title.getText().toString().trim();if(name.isEmpty())name="未命名讲义";openWithExports(h,root,UUID.randomUUID().toString(),name,"# "+name+"\n",done,export);}).show();}
-     else{JSONObject x=docs.getJSONObject(k-1);openWithExports(h,root,x.getString("document_id"),x.optString("title","未命名"),"",done,export);}
+     if(k==0){EditText title=new EditText(h);title.setSingleLine();title.setHint("讲义标题");new AlertDialog.Builder(h).setTitle("新建讲义").setView(title).setNegativeButton("取消",null).setPositiveButton("新建",(x,y)->{String name=title.getText().toString().trim();if(name.isEmpty())name="未命名讲义";openWithExports(h,root,UUID.randomUUID().toString(),name,"# "+name+"\n",done,export,source);}).show();}
+     else{JSONObject x=docs.getJSONObject(k-1);openWithExports(h,root,x.getString("document_id"),x.optString("title","未命名"),"",done,export,source);}
     }catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
    }).setNegativeButton("关闭",null).show();
   }catch(Exception e){Toast.makeText(h,"讲义列表无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
- static void openFromStore(Home h,File root,PaperStore store,String workspaceId,String title,JSONArray excerpts,Runnable done,ExportHandler export){
-  try{openDocument(h,Document.fromStore(root,store,workspaceId,title,excerpts),done,export);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
+ static void openFromStore(Home h,File root,PaperStore store,String workspaceId,String title,JSONArray excerpts,Runnable done,ExportHandler export){openFromStore(h,root,store,workspaceId,title,excerpts,done,export,null);}
+ static void openFromStore(Home h,File root,PaperStore store,String workspaceId,String title,JSONArray excerpts,Runnable done,ExportHandler export,SourceHandler source){
+  try{openDocument(h,Document.fromStore(root,store,workspaceId,title,excerpts),done,export,source);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
  }
- static void openWithExports(Home h,File dir,String id,String title,String markdown,Runnable done,ExportHandler export){
-  try{openDocument(h,new Document(dir,id,title,markdown),done,export);}catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
+ static void openWithExports(Home h,File dir,String id,String title,String markdown,Runnable done,ExportHandler export){openWithExports(h,dir,id,title,markdown,done,export,null);}
+ static void openWithExports(Home h,File dir,String id,String title,String markdown,Runnable done,ExportHandler export,SourceHandler source){
+  try{openDocument(h,new Document(dir,id,title,markdown),done,export,source);}catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
  static Button button(Context c,String title,Runnable run){Button b=new Button(c);b.setText(title);b.setAllCaps(false);b.setOnClickListener(v->run.run());return b;}
  static void open(Home h,File dir,String id,String title,String markdown,Runnable done){
@@ -361,7 +365,8 @@ final class PaperEditor {
  static void open(Home h,File dir,String id,String title,String markdown,Runnable done,OnExport export){
   openWithExports(h,dir,id,title,markdown,done,(d,kind)->export.export(d));
  }
- static void openDocument(Home h,Document d,Runnable done,ExportHandler export){
+ static void openDocument(Home h,Document d,Runnable done,ExportHandler export){openDocument(h,d,done,export,null);}
+ static void openDocument(Home h,Document d,Runnable done,ExportHandler export,SourceHandler source){
   try{String title=d.get().optString("title","未命名讲义");
    Dialog dialog=new Dialog(h,android.R.style.Theme_DeviceDefault_DialogWhenLarge);LinearLayout shell=new LinearLayout(h);shell.setOrientation(1);shell.setPadding(12,12,12,12);
    TextView header=new TextView(h);header.setText(title);header.setTextSize(20);shell.addView(header);
@@ -379,7 +384,15 @@ final class PaperEditor {
     JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");header.setText(title+" · 已保存 r"+revision[0]);
    }catch(Exception e){header.setText("未发布："+e.getMessage());}};
    LinearLayout row=new LinearLayout(h);row.addView(button(h,"撤销",()->{if(!undo.isEmpty()){redo.push(edit.getText().toString());set.accept(undo.pop());}}));row.addView(button(h,"重做",()->{if(!redo.isEmpty()){undo.push(edit.getText().toString());set.accept(redo.pop());}}));
-   row.addView(button(h,"保存",save));shell.addView(row);
+   row.addView(button(h,"保存",save));
+   if(source!=null)row.addView(button(h,"本行来源",()->{try{
+    if(!edit.getText().toString().equals(d.markdown())){header.setText("请先保存段落，再查看来源");return;}
+    int line=0;String md=edit.getText().toString();int cursor=Math.max(0,edit.getSelectionStart());
+    for(int p=0;p<cursor;p++)if(md.charAt(p)=='\n')line++;
+    JSONObject b=d.get().getJSONArray("blocks").getJSONObject(line);
+    if(b.getJSONArray("sources").length()==0){header.setText("本行是新内容，没有直接来源");return;}
+    source.show(d,b.getString("block_id"));
+   }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row);
    LinearLayout row2=new LinearLayout(h);row2.addView(button(h,"预览 PDF",()->{try{
     File temp=new File(d.directory,"preview.pdf");render(edit.getText().toString(),d.assets,temp);preview(h,temp,0);
    }catch(Exception e){header.setText("预览失败："+e.getMessage());}}));
