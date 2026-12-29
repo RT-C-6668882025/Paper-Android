@@ -23,6 +23,7 @@ capture() {
   adb logcat -d -b crash > smoke-evidence/crashes.txt || true
   adb shell dumpsys package studio.paper.workspace > smoke-evidence/package.txt || true
   adb logcat -d -s PaperProbe:I -v raw | tee smoke-evidence/final-module-log.txt || true
+  adb logcat -d -s PaperRecognition:I -v raw | tee smoke-evidence/recognition-metrics.txt || true
   adb logcat -d -s PaperBench:I -v raw | tee smoke-evidence/batch-metrics.txt || true
 }
 trap capture EXIT

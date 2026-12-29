@@ -187,9 +187,26 @@ final class Board extends View {
  boolean strokeActive;
  static class Hit{
   RectF r;int id;boolean layer;String value;JSONObject meta;
-  Hit(RectF r,int id,String value,JSONObject meta){this.r=r;this.id=id;this.value=value;this.meta=meta;layer=meta!=null;}
+  final ArrayList<Integer> runIds=new ArrayList<>();final ArrayList<String> runTexts=new ArrayList<>();float baseline,spaceWidth;boolean horizontal;
+  Hit(RectF r,int id,String value,JSONObject meta){this.r=r;this.id=id;this.value=value;this.meta=meta;layer=meta!=null;if(!layer){runIds.add(id);runTexts.add(value);}}
+  int[] ids(){int[] out=new int[runIds.size()];for(int i=0;i<out.length;i++)out[i]=runIds.get(i);return out;}
+  boolean joins(Hit b){
+   if(layer||b.layer||!horizontal||!b.horizontal||runIds.get(runIds.size()-1)+1!=b.id)return false;
+   float maxH=Math.max(r.height(),b.r.height()),minH=Math.min(r.height(),b.r.height()),gap=b.r.left-r.right;
+   return minH>0&&minH/maxH>.83f&&Math.abs(baseline-b.baseline)<maxH*.16f&&gap>=-Math.max(spaceWidth,b.spaceWidth)*.3f&&gap<=Math.max(spaceWidth,b.spaceWidth)*1.6f&&b.r.right>r.right;
+  }
+  void append(Hit b){
+   float gap=b.r.left-r.right;boolean spaced=!value.isEmpty()&&!b.value.isEmpty()&&!Character.isWhitespace(value.charAt(value.length()-1))&&!Character.isWhitespace(b.value.charAt(0));
+   if(spaced&&gap>Math.max(spaceWidth,b.spaceWidth)*.45f)value+=" ";value+=b.value;r.union(b.r);runIds.addAll(b.runIds);runTexts.addAll(b.runTexts);
+  }
  }
  static List<Hit> index(File f,int pg,int w,int height){
+  List<Hit> groups=new ArrayList<>();for(Hit hit:indexRuns(f,pg,w,height)){
+   Hit prev=groups.isEmpty()?null:groups.get(groups.size()-1);if(prev!=null&&prev.joins(hit))prev.append(hit);else groups.add(hit);
+  }
+  groups.removeIf(h->!h.layer&&h.value.trim().isEmpty());return groups;
+ }
+ static List<Hit> indexRuns(File f,int pg,int w,int height){
   List<Hit> out=new ArrayList<>();
   try{
    JSONArray layers=Engine.layers(f,pg);
@@ -204,21 +221,26 @@ final class Board extends View {
    if(runs.isEmpty())return out;
    try(PDDocument doc=PDDocument.load(f)){
     if(doc.getPage(pg).getRotation()!=0)return out;
-    StringBuilder glyphs=new StringBuilder();List<RectF> bounds=new ArrayList<>();
+    StringBuilder glyphs=new StringBuilder();List<RectF> bounds=new ArrayList<>();List<Float> baselines=new ArrayList<>(),spaces=new ArrayList<>();List<Boolean> directions=new ArrayList<>();
     PDFTextStripper tracker=new PDFTextStripper(){
      protected void processTextPosition(TextPosition t){
       String str=t.getUnicode();if(str==null||str.length()==0||glyphs.length()>60000)return;
       float x=t.getX(),y=t.getY(),a=Math.max(t.getHeight(),t.getFontSizeInPt()*.75f);
       RectF b=new RectF(x/t.getPageWidth(),(y-a)/t.getPageHeight(),(x+t.getWidth())/t.getPageWidth(),(y+a*.22f)/t.getPageHeight());
-      glyphs.append(str);for(int k=0;k<str.length();k++)bounds.add(b);
+      glyphs.append(str);for(int k=0;k<str.length();k++){bounds.add(b);baselines.add(y/t.getPageHeight());spaces.add(Math.max(.0001f,t.getWidthOfSpace()/t.getPageWidth()));directions.add(t.getDir()==0); }
      }
     };
     tracker.setStartPage(pg+1);tracker.setEndPage(pg+1);tracker.getText(doc);
+    StringBuilder raw=new StringBuilder();for(String run:runs)raw.append(run);
+    // Form XObjects, missing glyphs, reordered/duplicate hidden text or truncation may defeat exact alignment. Never guess.
+    if(!raw.toString().equals(glyphs.toString()))return out;
     int cursor=0;
     for(int i=0;i<runs.size()&&i<3000;i++){
-     String value=runs.get(i);int start=glyphs.indexOf(value,cursor);if(start<0)continue;
-     cursor=start+value.length();RectF b=new RectF(bounds.get(start));for(int j=start+1;j<cursor;j++)b.union(bounds.get(j));
-     out.add(new Hit(b,i,value,null));
+     String value=runs.get(i);int start=cursor;
+     cursor=start+value.length();RectF b=new RectF(bounds.get(start));boolean horizontal=directions.get(start);float baseline=baselines.get(start),space=spaces.get(start);
+     for(int j=start+1;j<cursor;j++){b.union(bounds.get(j));if(!directions.get(j)||Math.abs(baselines.get(j)-baseline)>b.height()*.16f)horizontal=false;space=Math.max(space,spaces.get(j));}
+     if(!horizontal||b.left<0||b.top<0||b.right>1||b.bottom>1||b.isEmpty())continue;
+     Hit hit=new Hit(b,i,value,null);hit.horizontal=true;hit.baseline=baseline;hit.spaceWidth=space;out.add(hit);
     }
    }
   }catch(Exception|OutOfMemoryError ignored){}

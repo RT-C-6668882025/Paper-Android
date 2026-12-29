@@ -30,10 +30,17 @@ final class Engine {
     if(ch==null||before==in.available())return;
     b.append(ch);
    }
-   if(b.toString().trim().length()>0)out.add(new Run(b.toString(),font,s));
+   if(b.length()>0)out.add(new Run(b.toString(),font,s));
   }catch(Exception ignore){}
  }
  static List<String> text(File source,int index,int which,String replacement,File dest)throws IOException{
+  return textInternal(source,index,which,replacement,dest,null,null);
+ }
+ static List<String> replaceVisual(File source,int index,int[] ids,List<String> expected,String replacement,File dest)throws IOException{
+  if(ids==null||ids.length==0||expected==null||ids.length!=expected.size()||dest==null)throw new IOException("文字组缺少精确定位");
+  return textInternal(source,index,ids[0],replacement,dest,ids,expected);
+ }
+ private static List<String> textInternal(File source,int index,int which,String replacement,File dest,int[] ids,List<String> expected)throws IOException{
   try(PDDocument doc=PDDocument.load(source)){
    if(!doc.getCurrentAccessPermission().canModify())throw new IOException();
    PDPage page=doc.getPage(index);
@@ -56,12 +63,19 @@ final class Engine {
    }
    List<String> labels=new ArrayList<>();for(Run r:runs)labels.add(r.value);
    if(which>=0){
-    Run r=runs.get(which);byte[] bytes=r.font.encode(replacement);
+    Run r=runs.get(which);if(ids!=null){
+     for(int k=0;k<ids.length;k++){
+      int id=ids[k];if(id!=which+k||id>=runs.size()||!runs.get(id).value.equals(expected.get(k)))throw new IOException("原文字段已改变，请重新选择");
+      if(runs.get(id).font.getCOSObject()!=r.font.getCOSObject())throw new IOException("多个字体混排，请使用可重排副本");
+     }
+    }
+    byte[] bytes=r.font.encode(replacement);
     if(!replacement.isEmpty()){
      ArrayList<Run> check=new ArrayList<>();add(check,r.font,new COSString(bytes));
      if(check.size()!=1||!replacement.equals(check.get(0).value))throw new IOException();
     }
     r.str.setValue(bytes);
+    if(ids!=null)for(int k=1;k<ids.length;k++)runs.get(ids[k]).str.setValue(new byte[0]);
     PDStream stream=new PDStream(doc);
     try(OutputStream out=stream.createOutputStream(COSName.FLATE_DECODE)){new ContentStreamWriter(out).writeTokens(tokens);}
     extra.add(0,stream);page.setContents(extra);doc.save(dest);

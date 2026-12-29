@@ -101,8 +101,8 @@ final class PaperStoreArchive {
   workspaceId(ws);need(dest!=null&&!dest.exists(),"Backup target already exists");
   File parent=dest.getAbsoluteFile().getParentFile();need(parent!=null&&parent.isDirectory(),"Backup folder unavailable");
   File tmp=File.createTempFile("paper-backup-",".tmp",parent);
-  SQLiteDatabase db=store.getReadableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=store.getReadableDatabase();
+  try(PaperStore.Tx tx=new PaperStore.Tx(db)){
    JSONObject tables=new JSONObject();JSONObject manifest=new JSONObject().put("format","paper-source-workspace").put("schema_version",FORMAT).put("workspace_id",ws).put("created_at",System.currentTimeMillis()).put("tables",tables).put("includes_composer",true);
    for(String t:WHERE.keySet())tables.put(t,rows(db,t,ws));
    need(tables.getJSONArray("workspaces").length()==1,"Workspace not found");
@@ -139,7 +139,7 @@ final class PaperStoreArchive {
    store.importPoint("archive_before_publish");need(tmp.renameTo(dest),"Unable to publish complete backup");
    db.setTransactionSuccessful();
    return new JSONObject().put("workspace_id",ws).put("archive_bytes",dest.length()).put("originals",files.size()).put("blocks",tables.getJSONArray("blocks").length()).put("includes_composer",true).put("composer_files",composerFiles.size());
-  }finally{db.endTransaction();if(tmp.exists())tmp.delete();}
+  }finally{if(tmp.exists())tmp.delete();}
  }
  static byte[] limited(InputStream in,long max)throws Exception{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;need(total<=max,"Archive entry exceeds size limit");out.write(buf,0,n);}return out.toByteArray();}
  static byte[] read(ZipFile z,String name,long max)throws Exception{ZipEntry e=z.getEntry(name);need(e!=null&&!e.isDirectory()&&e.getSize()>=0&&e.getSize()<=max,"Missing or oversized entry "+name);try(InputStream in=z.getInputStream(e)){return limited(in,max);}}
@@ -244,9 +244,9 @@ final class PaperStoreArchive {
     try(FileOutputStream out=new FileOutputStream(f)){out.write(updated);out.getFD().sync();}
    }
    File composerTarget=composer(store,nw);need(!composerTarget.exists(),"Restore composer target exists");
-   SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
+   SQLiteDatabase db=store.getWritableDatabase();
    boolean publishedComposer=false,success=false;
-   try{
+   try(PaperStore.Tx tx=new PaperStore.Tx(db)){
     try(Cursor c=db.rawQuery("SELECT 1 FROM workspaces WHERE workspace_id=?",new String[]{nw})){need(!c.moveToFirst(),"Restore target workspace already exists");}
     need(tables.getJSONArray("workspaces").length()==1,"Exactly one workspace required");
     File vault=store.originalVault();need(vault.isDirectory()||vault.mkdirs(),"Original vault unavailable");
@@ -305,7 +305,16 @@ final class PaperStoreArchive {
     JSONArray rs=tables.getJSONArray("renditions");for(int i=0;i<rs.length();i++){String version=mapped(vers,rs.getJSONObject(i).getString("version_id"));File rendition=store.openRendition(version);JSONObject v=store.getVersion(version);need(rendition!=null,"Restored rendition missing");android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(rendition,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;try{renderer=new android.graphics.pdf.PdfRenderer(fd);need(renderer.getPageCount()==v.getInt("page_count"),"Restored rendition page count mismatch");}finally{if(renderer!=null)renderer.close();else fd.close();}}
     store.importPoint("restore_before_commit");db.setTransactionSuccessful();success=true;
     return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
-   }finally{try{db.endTransaction();}catch(Exception e){success=false;throw e;}finally{if(publishedComposer&&!success)deleteDir(composerTarget);}}
+   }catch(Exception|Error e){
+    // A failure before requesting commit is rolled back; a failure from endTransaction
+    // after commit request leaves commit status uncertain. Never remove the composer
+    // if the restored workspace did commit (or cannot be safely checked).
+    if(success){
+     try(Cursor c=db.rawQuery("SELECT 1 FROM workspaces WHERE workspace_id=?",new String[]{nw})){success=c.moveToFirst();}
+     catch(Exception verification){e.addSuppressed(verification);}
+    }
+    throw e;
+   }finally{if(publishedComposer&&!success)deleteDir(composerTarget);}
   }finally{deleteDir(staging);}
  }
 }

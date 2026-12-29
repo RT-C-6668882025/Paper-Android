@@ -71,8 +71,8 @@ final class KnowledgeUiProbe {
    main(ins,()->{click(dialog(u.detailDialog),"加标签");value(u,"UI 错题");});
    check(k.tags(id).getJSONObject(0).getString("tag").equals("UI 错题"),"tag persisted");
    main(ins,()->{click(dialog(u.detailDialog),"移动人工笔记至目录");value(u,"英语/错题");});
-   check(k.documentTree().getJSONArray("notes").toString().contains("英语/错题"),"folder UI persisted");
-   main(ins,()->{check(text(dialog(u.detailDialog),"标签 "+k.tags(id))!=null,"tag displayed after edit");closeDetail(u);u.tag.setText("UI 错题");click(u.body,"查找");});
+   check("英语/错题".equals(KnowledgeProbe.folderFor(k,id)),"folder UI persisted");
+   main(ins,()->{check(text(dialog(u.detailDialog),"标签 "+k.tags(id))!=null,"tag displayed after edit");closeDetail(u);click(u.body,"来源文档树 / 笔记目录");check(find(u.rows,"▾ 英语").isShown()&&find(u.rows,"▾ 错题").isShown()&&find(u.rows,note).isShown(),"nested folder rendered");click(u.rows,"▾ 错题");check(!find(u.rows,note).isShown(),"collapsed folder hides exact note");click(u.rows,"▸ 错题");check(find(u.rows,note).isShown(),"expanded folder restores note");u.tag.setText("UI 错题");click(u.body,"查找");});
    check(k.search("","UI 错题",10).length()==1,"tag filter result");check(k.search("synthetic.txt","",10).length()==1,"source filename search");check(k.search("synthetic context","",10).length()==1,"source context search");
    main(ins,()->{View row=find(u.rows,note);ViewGroup parent=(ViewGroup)row.getParent();check(parent instanceof TableRow,"table native row");
     ((TextView)parent.getChildAt(1)).performClick();value(u,"待处理");});

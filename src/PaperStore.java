@@ -13,6 +13,14 @@ import java.util.UUID;
 public final class PaperStore extends SQLiteOpenHelper {
  private final Context context;
  private final File vault;
+ /** Android may auto-roll back SQLite_FULL/IOERR before endTransaction. Try-with-resources
+  * preserves the original database error and records a cleanup failure as suppressed;
+  * a standalone commit/end failure still propagates normally. */
+ static final class Tx implements AutoCloseable {
+  private final SQLiteDatabase db;
+  Tx(SQLiteDatabase db){this.db=db;db.beginTransaction();}
+  @Override public void close(){db.endTransaction();}
+ }
  interface ImportFault {void hit(String stage)throws IOException;}
  private ImportFault importFault;
  // Package-private deterministic failpoint injection. Production never sets a hook.
@@ -63,23 +71,23 @@ public final class PaperStore extends SQLiteOpenHelper {
  }
  public JSONObject getWorkspaceOperation(String versionId,String operationId)throws Exception{return one(getReadableDatabase(),"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);}
  public synchronized JSONObject beginWorkspaceOperation(String versionId,String operationId,String signature)throws Exception{
-  str(operationId,"operation_id");str(signature,"signature");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  str(operationId,"operation_id");str(signature,"signature");SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    get(db,"versions","version_id",versionId);JSONObject r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);
    if(r==null){db.insertOrThrow("workspace_operations",null,values("version_id",versionId,"operation_id",operationId,"signature",signature,"state","applying","updated_at",now()));r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);}
    else {require(signature.equals(r.getString("signature")),"operation_id payload mismatch");r.put("replayed",true);}
    db.setTransactionSuccessful();return r;
-  }finally{db.endTransaction();}
+  }
  }
  public synchronized JSONObject completeWorkspaceOperation(String versionId,String operationId,String signature,String state,JSONObject result)throws Exception{
   require("done".equals(state)||"failed".equals(state)||"cancelled".equals(state),"Invalid final operation state");require(result!=null,"Result required");
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);require(r!=null&&signature.equals(r.getString("signature")),"Unknown or conflicting operation");
    if("applying".equals(r.getString("state")))db.update("workspace_operations",values("state",state,"result",result.toString(),"updated_at",now()),"version_id=? AND operation_id=?",new String[]{versionId,operationId});
    else require(state.equals(r.getString("state"))&&result.toString().equals(r.optString("result")),"Terminal receipt immutable");
    JSONObject out=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);db.setTransactionSuccessful();return out;
-  }finally{db.endTransaction();}
+  }
  }
  private static void addRenditionSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS renditions(version_id TEXT PRIMARY KEY REFERENCES versions(version_id),sha256 TEXT NOT NULL,local_path TEXT NOT NULL,byte_count INTEGER NOT NULL CHECK(byte_count>0),created_at INTEGER NOT NULL)");
@@ -101,8 +109,8 @@ public final class PaperStore extends SQLiteOpenHelper {
    android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;
    try{renderer=new android.graphics.pdf.PdfRenderer(fd);require(renderer.getPageCount()==v.getInt("page_count"),"Rendition page count mismatch");}
    finally{if(renderer!=null)renderer.close();else fd.close();}
-   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-   try{
+   SQLiteDatabase db=getWritableDatabase();
+   try(Tx tx=new Tx(db)){
     JSONObject existing=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);
     if(existing!=null){
      if(!hash.equals(existing.getString("sha256")))throw new IOException("Rendition immutable; create a separate source version instead");
@@ -113,7 +121,7 @@ public final class PaperStore extends SQLiteOpenHelper {
     else if(!temp.renameTo(dest))throw new IOException("Cannot commit rendition");
     db.insertOrThrow("renditions",null,values("version_id",versionId,"sha256",hash,"local_path",dest.getAbsolutePath(),"byte_count",size,"created_at",now()));
     JSONObject out=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);db.setTransactionSuccessful();return out;
-   }finally{db.endTransaction();}
+   }
   }finally{if(temp.exists())temp.delete();}
  }
  public File openRendition(String versionId)throws Exception{
@@ -134,8 +142,8 @@ public final class PaperStore extends SQLiteOpenHelper {
  /** Stores an ordered recognition layout separately from word fragments and user-selected anchors. */
  public synchronized void replacePageLayout(String versionId,int page,JSONArray groups)throws Exception {
   getPage(versionId,page);require(groups!=null&&groups.length()<=25000,"Invalid layout count");
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    java.util.LinkedHashMap<String,String> parentIds=new java.util.LinkedHashMap<>();
    java.util.ArrayList<ContentValues> rows=new java.util.ArrayList<>();
    java.util.ArrayList<JSONArray> children=new java.util.ArrayList<>();
@@ -176,11 +184,11 @@ public final class PaperStore extends SQLiteOpenHelper {
    db.delete("page_layout","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)});
    for(int i=0;i<rows.size();i++){ContentValues row=rows.get(i);db.insertOrThrow("page_layout",null,row);JSONArray kids=children.get(i);for(int j=0;j<kids.length();j++)db.insertOrThrow("page_layout_words",null,values("layout_id",row.getAsString("layout_id"),"fragment_id",kids.getString(j),"word_order",j));}
    db.setTransactionSuccessful();
-  }finally{db.endTransaction();}
+  }
  }
  public JSONArray getPageLayout(String versionId,int page)throws Exception{
-  getPage(versionId,page);SQLiteDatabase db=getReadableDatabase();db.beginTransaction();
-  try{
+  getPage(versionId,page);SQLiteDatabase db=getReadableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONArray rows=all(db,"SELECT * FROM page_layout WHERE version_id=? AND page=? ORDER BY reading_order",versionId,String.valueOf(page));
    for(int i=0;i<rows.length();i++){
     JSONObject g=rows.getJSONObject(i);JSONArray childIds=new JSONArray();
@@ -189,7 +197,7 @@ public final class PaperStore extends SQLiteOpenHelper {
     if(!g.isNull("polygon"))g.put("polygon",new JSONArray(g.getString("polygon")));
    }
    db.setTransactionSuccessful();return rows;
-  }finally{db.endTransaction();}
+  }
  }
  private static void addPolygonSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS anchor_polygons(anchor_id TEXT PRIMARY KEY REFERENCES anchor_regions(anchor_id),points TEXT NOT NULL)");
@@ -209,12 +217,12 @@ public final class PaperStore extends SQLiteOpenHelper {
  }
  public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
   JSONArray canonical=canonicalPolygon(getRegionAnchor(anchorId),points);
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject old=one(db,"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);
    if(old!=null)require(canonical.toString().equals(old.getString("points")),"Region polygon immutable");else db.insertOrThrow("anchor_polygons",null,values("anchor_id",anchorId,"points",canonical.toString()));
    db.setTransactionSuccessful();
-  }finally{db.endTransaction();}
+  }
  }
  public JSONArray getRegionPolygon(String anchorId)throws Exception{
   JSONObject row=one(getReadableDatabase(),"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);return row==null?null:new JSONArray(row.getString("points"));
@@ -236,8 +244,8 @@ public final class PaperStore extends SQLiteOpenHelper {
  public synchronized JSONObject exportWorkspace(String workspaceId,File archive)throws Exception{return PaperStoreArchive.exportWorkspace(this,workspaceId,archive);}
  public synchronized JSONObject restoreWorkspace(File archive,String newWorkspaceId)throws Exception{return PaperStoreArchive.restoreWorkspace(this,archive,newWorkspaceId);}
  public synchronized void markRegionAnchor(String anchorId,JSONArray rect)throws Exception{
-  validateRects(new JSONArray().put(rect));SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try {
+  validateRects(new JSONArray().put(rect));SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject a=get(db,"anchors","anchor_id",anchorId);JSONArray existing=new JSONArray(a.getString("rects"));
    String canonical=validateRects(new JSONArray().put(rect)).getJSONArray(0).toString();
    boolean found=false;for(int i=0;i<existing.length();i++)if(existing.getJSONArray(i).toString().equals(canonical))found=true;
@@ -245,7 +253,7 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject old=one(db,"SELECT * FROM anchor_regions WHERE anchor_id=?",anchorId);
    if(old!=null)require(old.getString("rect").equals(canonical),"Region anchor immutable");else db.insertOrThrow("anchor_regions",null,values("anchor_id",anchorId,"rect",canonical));
    db.setTransactionSuccessful();
-  }finally{db.endTransaction();}
+  }
  }
  public JSONArray getRegionAnchor(String anchorId)throws Exception{
   JSONObject row=one(getReadableDatabase(),"SELECT * FROM anchor_regions WHERE anchor_id=?",anchorId);
@@ -258,8 +266,8 @@ public final class PaperStore extends SQLiteOpenHelper {
   * Caller enforces workspace/document/fragment ACL before calling this entry point. */
  public synchronized JSONObject createDraftsForFragments(String versionId,JSONArray fragmentIds,String author,String operationId)throws Exception{
   str(author,"author");str(operationId,"operation_id");require(fragmentIds!=null&&fragmentIds.length()>0&&fragmentIds.length()<=500,"Selection size");
-  String sig=new JSONArray().put("selection").put(versionId).put(fragmentIds).put(author).toString();SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  String sig=new JSONArray().put("selection").put(versionId).put(fragmentIds).put(author).toString();SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
    JSONObject v=get(db,"versions","version_id",versionId);String ws=v.getString("workspace_id");JSONArray out=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();
    for(int i=0;i<fragmentIds.length();i++){
@@ -270,7 +278,7 @@ public final class PaperStore extends SQLiteOpenHelper {
     JSONObject b=createDraft(ws,author,text,new JSONArray().put(a.getString("anchor_id")));out.put(b);
    }
    JSONObject result=new JSONObject().put("result","applied").put("blocks",out);receipt(db,operationId,out.getJSONObject(0).getString("block_id"),sig,result);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  private static String id(){return UUID.randomUUID().toString();}
  private static long now(){return System.currentTimeMillis();}
@@ -350,8 +358,8 @@ public final class PaperStore extends SQLiteOpenHelper {
    if(size==0)throw new SourceFailure("EMPTY","资料为空，无法导入");
    validateImport(temp,mime,pageCount);
    hash=hex(d.digest());File dest=new File(vault,hash);
-   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-   try{
+   SQLiteDatabase db=getWritableDatabase();
+   try(Tx tx=new Tx(db)){
     JSONObject found=one(db,"SELECT * FROM versions WHERE workspace_id=? AND sha256=?",workspaceId,hash);
     importPoint("publish");
     if(!dest.isFile()){
@@ -368,29 +376,29 @@ public final class PaperStore extends SQLiteOpenHelper {
     db.insertOrThrow("versions",null,values("version_id",vid,"source_id",sid,"workspace_id",workspaceId,"uri",uri,"name",name,"mime",mime,"sha256",hash,"local_path",dest.getAbsolutePath(),"page_count",pageCount,"byte_count",size,"created_at",now()));
     for(int p=0;p<pageCount;p++)db.insertOrThrow("pages",null,values("version_id",vid,"page",p,"page_id",id()));
     JSONObject result=get(db,"versions","version_id",vid);result.put("reused",false);importPoint("before_commit");db.setTransactionSuccessful();return result;
-   }finally{db.endTransaction();}
+   }
   }catch(SecurityException e){throw new SourceFailure("SOURCE_REVOKED","原文件访问权限已撤回，请重新授权；已有受管原件不受影响",e);}finally{if(temp.exists())temp.delete();}
  }
  public synchronized JSONObject startJob(String versionId,String kind)throws Exception{
-  getVersion(versionId);str(kind,"kind");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  getVersion(versionId);str(kind,"kind");SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject active=one(db,"SELECT * FROM jobs WHERE version_id=? AND kind=? AND state IN ('running','paused') ORDER BY updated_at DESC LIMIT 1",versionId,kind);
    if(active!=null){db.setTransactionSuccessful();return active;}
    String jid=id();db.insertOrThrow("jobs",null,values("job_id",jid,"version_id",versionId,"kind",kind,"state","running","next_page",0,"updated_at",now()));
    JSONObject out=get(db,"jobs","job_id",jid);db.setTransactionSuccessful();return out;
-  }finally{db.endTransaction();}
+  }
  }
  public JSONObject getJob(String jobId)throws Exception{return get(getReadableDatabase(),"jobs","job_id",jobId);}
  public synchronized JSONObject updateJob(String jobId,int expectedPage,int nextPage,String state,String detail)throws Exception{
   require("running".equals(state)||"paused".equals(state)||"cancelled".equals(state)||"complete".equals(state)||"failed".equals(state),"Unknown job state");
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject j=get(db,"jobs","job_id",jobId);JSONObject v=get(db,"versions","version_id",j.getString("version_id"));require(nextPage>=expectedPage&&nextPage<=v.getInt("page_count"),"Invalid checkpoint");require(!"complete".equals(state)||nextPage==v.getInt("page_count"),"Incomplete recognition job");
    require(j.getInt("next_page")==expectedPage,"Stale job checkpoint");
    String before=j.getString("state");require("running".equals(before)||"paused".equals(before)||"failed".equals(before),"Job is terminal");
    db.update("jobs",values("next_page",nextPage,"state",state,"detail",detail,"updated_at",now()),"job_id=?",new String[]{jobId});
    JSONObject result=get(db,"jobs","job_id",jobId);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  public JSONObject getVersion(String versionId)throws Exception{return get(getReadableDatabase(),"versions","version_id",versionId);}
  public JSONArray listVersions(String workspaceId)throws Exception{return all(getReadableDatabase(),"SELECT * FROM versions WHERE workspace_id=? ORDER BY created_at DESC,version_id",workspaceId);}
@@ -420,8 +428,8 @@ public final class PaperStore extends SQLiteOpenHelper {
  }
  // Replace one recognition batch atomically. Original confirmed anchors never depend on changing fragment IDs.
  public void replaceFragments(String versionId,int page,String engine,String engineVersion,JSONArray fragments)throws Exception{
-  getPage(versionId,page);str(engine,"engine");str(engineVersion,"engine_version");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  getPage(versionId,page);str(engine,"engine");str(engineVersion,"engine_version");SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    db.delete("page_layout","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)}); // new recognition invalidates prior group/word relationship
    db.delete("fragments","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)});
    for(int i=0;i<fragments.length();i++){
@@ -431,18 +439,18 @@ public final class PaperStore extends SQLiteOpenHelper {
     db.insertOrThrow("fragments",null,values("fragment_id",fid,"version_id",versionId,"page",page,"engine",engine,"engine_version",engineVersion,"original_text",f.getString("original_text"),"confidence",confidence,"reading_order",i,"rects",rects.toString()));
    }
    db.setTransactionSuccessful();
-  }finally{db.endTransaction();}
+  }
  }
  public JSONArray listFragments(String versionId,int page)throws Exception{return all(getReadableDatabase(),"SELECT * FROM fragments WHERE version_id=? AND page=? ORDER BY reading_order",versionId,String.valueOf(page));}
  public synchronized JSONObject saveAnchor(String versionId,int page,JSONArray rects,String original,String context,int charStart,int charEnd)throws Exception{
   getPage(versionId,page);String r=validateRects(rects).toString();require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject found=one(db,"SELECT a.* FROM anchors a WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND NOT EXISTS(SELECT 1 FROM anchor_regions r WHERE r.anchor_id=a.anchor_id)",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd));
    if(found!=null){db.setTransactionSuccessful();return found;}
    String aid=id();db.insertOrThrow("anchors",null,values("anchor_id",aid,"version_id",versionId,"page",page,"rects",r,"original_text",original,"context",context,"char_start",charStart,"char_end",charEnd));
    JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
-  }finally{db.endTransaction();}
+  }
  }
  /** Save a region and optional lasso geometry together, before exposing its stable source ID.
   * Two shapes sharing their text and bounding rectangle must never collapse to one anchor. */
@@ -453,8 +461,8 @@ public final class PaperStore extends SQLiteOpenHelper {
   require(foundRect,"Region must be part of source anchor, cannot invent coordinates");
   String r=normalized.toString(),polygon=polygonOrNull==null?null:canonicalPolygon(bounds,polygonOrNull).toString();
   require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    String sql="SELECT a.* FROM anchors a JOIN anchor_regions r ON r.anchor_id=a.anchor_id LEFT JOIN anchor_polygons p ON p.anchor_id=a.anchor_id WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND r.rect=? AND ";
    JSONObject found=polygon==null?one(db,sql+"p.points IS NULL",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound):one(db,sql+"p.points=?",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound,polygon);
    if(found!=null){db.setTransactionSuccessful();return found;}
@@ -462,20 +470,20 @@ public final class PaperStore extends SQLiteOpenHelper {
    db.insertOrThrow("anchor_regions",null,values("anchor_id",aid,"rect",bound));
    if(polygon!=null)db.insertOrThrow("anchor_polygons",null,values("anchor_id",aid,"points",polygon));
    JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
-  }finally{db.endTransaction();}
+  }
  }
  public JSONObject getAnchor(String anchorId)throws Exception{return get(getReadableDatabase(),"anchors","anchor_id",anchorId);}
  private static void snapshot(SQLiteDatabase db,JSONObject b)throws JSONException{
   db.insertOrThrow("revisions",null,values("block_id",b.getString("block_id"),"revision",b.getLong("revision"),"text",b.getString("text"),"author",b.getString("author"),"status",b.getString("status"),"parent_id",b.isNull("parent_id")?null:b.getString("parent_id"),"position",b.getInt("position"),"updated_at",b.getLong("updated_at")));
  }
  public JSONObject createDraft(String workspaceId,String author,String original,JSONArray anchorIds)throws Exception{
-  require(original!=null,"Original required");str(workspaceId,"workspace");str(author,"author");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  require(original!=null,"Original required");str(workspaceId,"workspace");str(author,"author");SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    db.insertWithOnConflict("workspaces",null,values("workspace_id",workspaceId,"created_at",now()),SQLiteDatabase.CONFLICT_IGNORE);
    String bid=id();db.insertOrThrow("blocks",null,values("block_id",bid,"workspace_id",workspaceId,"original_text",original,"text",original,"author",author,"status","draft","revision",1,"created_at",now(),"updated_at",now()));
    if(anchorIds!=null)for(int i=0;i<anchorIds.length();i++){String a=anchorIds.getString(i);JSONObject x=one(db,"SELECT v.workspace_id FROM anchors a JOIN versions v ON v.version_id=a.version_id WHERE a.anchor_id=?",a);require(x!=null&&workspaceId.equals(x.getString("workspace_id")),"Unknown or foreign workspace anchor");db.insertWithOnConflict("block_anchors",null,values("block_id",bid,"anchor_id",a),SQLiteDatabase.CONFLICT_IGNORE);}
    JSONObject b=get(db,"blocks","block_id",bid);snapshot(db,b);db.setTransactionSuccessful();return b;
-  }finally{db.endTransaction();}
+  }
  }
  public JSONObject getBlock(String blockId)throws Exception{return get(getReadableDatabase(),"blocks","block_id",blockId);}
  public JSONArray listBlocks(String workspaceId,boolean confirmedOnly)throws Exception{return all(getReadableDatabase(),"SELECT * FROM blocks WHERE workspace_id=?"+(confirmedOnly?" AND status='confirmed'":" AND status!='discarded'")+" ORDER BY position,created_at,block_id",workspaceId);}
@@ -515,8 +523,8 @@ public final class PaperStore extends SQLiteOpenHelper {
  public synchronized JSONObject mergeDrafts(JSONArray ids,JSONArray revisions,String author,String operationId)throws Exception{
   require(ids!=null&&revisions!=null&&ids.length()>=2&&ids.length()==revisions.length(),"At least two drafts and their revisions required");
   str(author,"author");str(operationId,"operation_id");String sig=new JSONArray().put("merge").put(ids).put(revisions).put(author).toString();
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
    JSONArray inputs=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();String workspace=null;StringBuilder text=new StringBuilder(),original=new StringBuilder();int position=Integer.MAX_VALUE;
    for(int i=0;i<ids.length();i++){
@@ -528,14 +536,14 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject merged=addDerived(db,workspace,author,text.toString(),original.toString(),position,inputs);
    for(int i=0;i<inputs.length();i++)discardForTransform(db,inputs.getJSONObject(i));
    JSONObject result=new JSONObject().put("result","applied").put("block",merged);receipt(db,operationId,merged.getString("block_id"),sig,result);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  // Split at a UTF-16 offset in corrected text. Both descendants retain full source snapshots.
  // The split is a derivation, not an assertion that OCR offsets exactly correspond.
  public synchronized JSONObject splitDraft(String blockId,long expectedRevision,int offset,String author,String operationId)throws Exception{
   str(author,"author");str(operationId,"operation_id");String sig=new JSONArray().put("split").put(blockId).put(expectedRevision).put(offset).put(author).toString();
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
    JSONObject b=get(db,"blocks","block_id",blockId);if(b.getLong("revision")!=expectedRevision)return conflict(b,expectedRevision);
    require("draft".equals(b.getString("status")),"Only drafts can split");String text=b.getString("text"),original=b.getString("original_text"),workspace=b.getString("workspace_id");
@@ -546,12 +554,12 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject right=addDerived(db,workspace,author,text.substring(offset),original,pos+1,inputs);
    discardForTransform(db,b);
    JSONObject result=new JSONObject().put("result","applied").put("blocks",new JSONArray().put(left).put(right)).put("source_scope","inherited_full");receipt(db,operationId,blockId,sig,result);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  public synchronized JSONObject moveBlock(String blockId,String parentId,int position,long expectedRevision,String operationId)throws Exception{
   require(position>=0,"Invalid position");str(operationId,"operation_id");String sig=new JSONArray().put("move").put(blockId).put(parentId==null?JSONObject.NULL:parentId).put(position).put(expectedRevision).toString();
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
    JSONObject b=get(db,"blocks","block_id",blockId);if(b.getLong("revision")!=expectedRevision)return conflict(b,expectedRevision);
    require(!"discarded".equals(b.getString("status")),"Discarded block");String ancestor=parentId;java.util.HashSet<String> seen=new java.util.HashSet<>();
@@ -562,13 +570,13 @@ public final class PaperStore extends SQLiteOpenHelper {
    }
    db.update("blocks",values("parent_id",parentId,"position",position,"revision",expectedRevision+1,"updated_at",now()),"block_id=?",new String[]{blockId});
    JSONObject result=get(db,"blocks","block_id",blockId);snapshot(db,result);result.put("result","applied");receipt(db,operationId,blockId,sig,result);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  public JSONArray getDerivations(String blockId)throws Exception{return all(getReadableDatabase(),"SELECT * FROM block_derivations WHERE block_id=?",blockId);}
  public synchronized JSONObject reorderDrafts(String workspaceId,JSONArray ids,JSONArray revisions,String operationId)throws Exception{
   str(workspaceId,"workspace");str(operationId,"operation_id");require(ids!=null&&revisions!=null&&ids.length()>0&&ids.length()==revisions.length(),"IDs and revisions required");
-  String sig=new JSONArray().put("reorder").put(workspaceId).put(ids).put(revisions).toString();SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  String sig=new JSONArray().put("reorder").put(workspaceId).put(ids).put(revisions).toString();SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
    JSONArray allDrafts=all(db,"SELECT * FROM blocks WHERE workspace_id=? AND status='draft'",workspaceId);require(allDrafts.length()==ids.length(),"Order must include every workspace draft");
    java.util.HashSet<String> seen=new java.util.HashSet<>();JSONArray inputs=new JSONArray(),out=new JSONArray();
@@ -582,14 +590,14 @@ public final class PaperStore extends SQLiteOpenHelper {
     if(b.getInt("position")!=i){db.update("blocks",values("position",i,"revision",b.getLong("revision")+1,"updated_at",now()),"block_id=?",new String[]{bid});b=get(db,"blocks","block_id",bid);snapshot(db,b);}out.put(b);
    }
    JSONObject result=new JSONObject().put("result","applied").put("blocks",out);receipt(db,operationId,ids.getString(0),sig,result);db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
  private synchronized JSONObject change(String blockId,long expectedRevision,String text,String author,String op,String action)throws Exception{
   boolean confirm="confirm".equals(action),discard="discard".equals(action);
   str(op,"operation_id");require(expectedRevision>0,"Invalid revision");
   String signature=new JSONArray().put(blockId).put(expectedRevision).put(action).put(text==null?JSONObject.NULL:text).put(author==null?JSONObject.NULL:author).toString();
-  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
-  try{
+  SQLiteDatabase db=getWritableDatabase();
+  try(Tx tx=new Tx(db)){
    JSONObject prev=one(db,"SELECT * FROM operations WHERE operation_id=?",op);
    if(prev!=null){require(signature.equals(prev.getString("signature")),"operation_id payload mismatch");JSONObject replay=new JSONObject(prev.getString("result"));replay.put("replayed",true);db.setTransactionSuccessful();return replay;}
    JSONObject b=get(db,"blocks","block_id",blockId);
@@ -600,6 +608,6 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject result=get(db,"blocks","block_id",blockId);snapshot(db,result);result.put("result","applied");
    db.insertOrThrow("operations",null,values("operation_id",op,"block_id",blockId,"signature",signature,"result",result.toString(),"updated_at",now()));
    db.setTransactionSuccessful();return result;
-  }finally{db.endTransaction();}
+  }
  }
 }

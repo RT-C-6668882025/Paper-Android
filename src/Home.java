@@ -296,7 +296,7 @@ public class Home extends Chrome {
   work.execute(()->{
    File candidate=new File(getCacheDir(),"candidate-"+UUID.randomUUID()+".pdf");
    try{
-    PaperPdfEdit.preview(source,pg,hit.id,hit.value,replacement,hit.r,candidate);
+    PaperPdfEdit.preview(source,pg,hit,replacement,candidate);
     runOnUiThread(()->{
      if(version!=token){candidate.delete();return;}
      busy=false;new AlertDialog.Builder(this).setTitle("预览通过：确认替换").setMessage(hit.value+" → "+replacement)
@@ -315,9 +315,9 @@ public class Home extends Chrome {
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
   historyButtons(header);TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());header.addView(save);
-  header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF","识别并筛选","待校对选区","知识库","编辑 Markdown / 另建可重排副本","授权 AI 当前文档","打开已有讲义","批量识别（暂停/继续）","设置选区方式"},i->{
+  header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF","识别并筛选","待校对选区","知识库","编辑 Markdown / 另建可重排副本","授权 AI 当前文档","打开已有讲义","批量识别（暂停/继续）","设置选区方式","模型 API 筛选"},i->{
    if(busy)return;
-   if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();
+   if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();if(i==12)PaperModelAi.show(this);
   })));
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
   tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
@@ -473,7 +473,7 @@ public class Home extends Chrome {
     String desc;Bitmap pic=null;File replacementCandidate=null;boolean remove=n.equals("delete_layer"),edit=n.equals("edit_layer"),replace=n.equals("replace_text");
     if(replace){
      String before=Engine.text(source,pg,-1,null,null).get(id);Board.Hit hit=null;
-     for(Board.Hit item:Board.index(source,pg,image.getWidth(),image.getHeight()))if(!item.layer&&item.id==id){hit=item;break;}
+     for(Board.Hit item:Board.indexRuns(source,pg,image.getWidth(),image.getHeight()))if(!item.layer&&item.id==id){hit=item;break;}
      if(hit==null)throw new IOException("未能精确定位原文字段");
      replacementCandidate=new File(getCacheDir(),"mcp-preview-"+UUID.randomUUID()+".pdf");
      PaperPdfEdit.preview(source,pg,id,before,txt,hit.r,replacementCandidate);
@@ -560,11 +560,13 @@ public class Home extends Chrome {
   int v=version,p=page;File f=copy;
   work.execute(()->{
    try{
-    String[] a=Engine.text(f,p,-1,null,null).toArray(new String[0]);
+    java.util.List<Board.Hit> visual=new java.util.ArrayList<>();
+    for(Board.Hit hit:Board.index(f,p,1,1))if(!hit.layer)visual.add(hit);
+    String[] a=new String[visual.size()];for(int i=0;i<a.length;i++)a[i]=visual.get(i).value;
     runOnUiThread(()->{
      if(version!=v)return;
-     if(a.length==0){msg("未找到可直接修改的文本，请使用添加文字");return;}
-     new AlertDialog.Builder(this).setTitle("选择本页文字片段").setItems(a,(d,i)->{Board.Hit matched=null;for(Board.Hit hit:board.hits)if(!hit.layer&&hit.id==i){matched=hit;break;}if(matched==null){msg("缺少精确定位，请另建可重排副本");return;}final Board.Hit selection=matched;input(a[i],s->safeReplacement(selection,s));}).show();
+     if(a.length==0){new AlertDialog.Builder(this).setTitle("无安全的原版文字定位").setMessage("可新建可重排副本进行连续编辑，原件不会改动。").setNegativeButton("取消",null).setPositiveButton("可重排副本",(d,i)->reflowCopy()).show();return;}
+     new AlertDialog.Builder(this).setTitle("选择本页视觉文字行").setItems(a,(d,i)->{if(v==version){Board.Hit selection=visual.get(i);input(selection.value,s->safeReplacement(selection,s));}}).show();
     });
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->msg("本页不支持直接改字"));}
   });

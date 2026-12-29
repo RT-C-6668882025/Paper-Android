@@ -14,6 +14,12 @@ final class KnowledgeProbe {
   return store.confirmBlock(PaperKnowledge.id(d),d.getLong("revision"),UUID.randomUUID().toString());
  }
  static Set<String> ids(JSONArray a)throws Exception{Set<String> out=new HashSet<>();for(int i=0;i<a.length();i++)out.add(a.getJSONObject(i).getString("anchor_id"));return out;}
+ // Compare decoded values, not JSONObject.toString(): Android escapes '/' as '\\/'.
+ static String folderFor(PaperKnowledge k,String id)throws Exception{
+  JSONArray notes=k.documentTree().getJSONArray("notes");String folder=null;
+  for(int i=0;i<notes.length();i++){JSONObject row=notes.getJSONObject(i);if(id.equals(row.getString("block_id"))){check(folder==null,"duplicate note in tree");folder=row.getString("folder");}}
+  check(folder!=null,"exact note appears in document tree");return folder;
+ }
  static void run(PaperStore store,String workspace)throws Exception{
   PaperKnowledge k=new PaperKnowledge(store,workspace);
   String token=UUID.randomUUID().toString();
@@ -82,8 +88,8 @@ final class KnowledgeProbe {
   check(ids(p.getJSONArray("anchors")).equals(expected),"export provenance has both source IDs");
   check(bundle.getString("markdown").contains("a-source.txt")&&bundle.getString("markdown").contains("b-source.txt"),"export readable source citations");
   check(bundle.getString("markdown").split("\n",-1).length==bundle.getJSONArray("line_sources").length(),"export line-source alignment");
-  k.setFolder(A,"英语/错题");check(k.documentTree().getJSONArray("notes").toString().contains("英语/错题"),"nested note folder stored");
-  boolean badFolder=false;try{k.setFolder(A,"../escape");}catch(IllegalArgumentException e){badFolder=true;}check(badFolder,"unsafe path rejected");
+  k.setFolder(A,"英语/错题");check("英语/错题".equals(folderFor(k,A)),"nested note folder stored");
+  boolean badFolder=false;try{k.setFolder(A,"../escape");}catch(IllegalArgumentException e){badFolder=true;}check(badFolder&&"英语/错题".equals(folderFor(k,A)),"unsafe path rejected without changing folder");
   JSONArray docs=k.documentTree().getJSONArray("documents");check(docs.length()>=2&&docs.toString().contains(va)&&docs.toString().contains(vb),"source document version tree");
   JSONObject neighboring=k.context("no matching text 13e8", "",new JSONArray().put(C),100000);
   JSONArray adjacent=neighboring.getJSONArray("blocks");check(adjacent.length()>1&&C.equals(adjacent.getJSONObject(0).getString("block_id")),"selected first then source neighbor");
@@ -91,5 +97,6 @@ final class KnowledgeProbe {
   PaperKnowledge reopened=new PaperKnowledge(store,workspace);
   check(reopened.tags(A).length()==1&&reopened.history(A).length()==1,"persistent records");
   check(reopened.search(revised,"",20).length()>=1,"index survives re-open");
+   check("英语/错题".equals(folderFor(reopened,A)),"nested folder survives re-open");
  }
 }
