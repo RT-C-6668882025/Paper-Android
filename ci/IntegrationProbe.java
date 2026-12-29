@@ -86,9 +86,18 @@ final class IntegrationProbe {
   int prev=-1;
   for(int num=21;num<=26;num++){int offset=out.indexOf(num+".");if(offset<0||offset<=prev)throw new AssertionError("two-column reading order expected 21 to 26: "+out);prev=offset;}
   List<PaperRecognition.Word> words=new ArrayList<>();
-  for(PaperRecognition.Word w:h.intake.recognized.words)if("reluctant".equalsIgnoreCase(w.text))words.add(w);
-  words.sort(Comparator.comparingDouble(w->w.rect.centerX()));
-  if(words.size()!=2)throw new AssertionError("expected repeated word across columns: "+out);
+  List<PaperLayout.Group> repeats=new ArrayList<>();
+  for(PaperLayout.Group line:h.intake.recognized.lines)if(line.text.toLowerCase(java.util.Locale.ROOT).contains("reluctant"))repeats.add(line);
+  if(repeats.size()!=2)throw new AssertionError("expected repeated line across columns: "+out);
+  repeats.sort(Comparator.comparingDouble(line->line.rect.centerX()));
+  for(PaperLayout.Group line:repeats){
+   PaperRecognition.Word chosen=null;
+   for(PaperRecognition.Word w:h.intake.recognized.words)if(line.wordIds.contains(w.id)){
+    if(chosen==null)chosen=w;
+    if(w.text.toLowerCase(java.util.Locale.ROOT).contains("reluctant")){chosen=w;break;}
+   }
+   if(chosen==null)throw new AssertionError("repeated line missing word geometry");words.add(chosen);
+  }
   PaperRecognition.Word right=words.get(1);
   int rightLine=h.pageText.index.get(right.id);
   p.runOnMainSync(()->{
@@ -110,7 +119,7 @@ final class IntegrationProbe {
   if(!fused.equals("23. giveup 放弃"))throw new AssertionError("unexpected spacing behavior in exact candidate: "+fused);
   android.util.Log.i("PaperFulltextQA","automatic fused-token splitting unsupported: "+fused);
   String corrected=out.replace("giveup","give up")+"\n人工校对 QA-052";
-  p.runOnMainSync(()->{h.pageText.field.setText(corrected);h.pageText.save();});
+  p.runOnMainSync(()->{int start=h.pageText.text().indexOf("giveup");if(start>=0)h.pageText.field.getText().replace(start,start+6,"give up");h.pageText.field.getText().append("\n人工校对 QA-052");h.pageText.save();});
   await(p,()->!h.pageText.writing,"vocabulary note persisted");
   JSONObject note=blockForPage(h,2);
   if(note==null||!"confirmed".equals(note.getString("status"))||!corrected.equals(note.getString("text"))||!out.equals(note.getString("original_text")))throw new AssertionError("full text correction and original mismatch");
