@@ -41,7 +41,7 @@ public class Home extends Chrome {
  }
  void welcome(LinearLayout panel){
   TextView folder=label("选择工作区",20);folder.setGravity(Gravity.CENTER);panel.addView(folder,-1,-2);
-  TextView sub=label("选择本机或云盘文件夹，\n下次打开时从这里继续。",15);sub.setGravity(Gravity.CENTER);sub.setTextColor(gray());panel.addView(sub,-1,-2);gap(panel,14);
+  TextView sub=label("选择本机或云盘文件夹，\n导入会保留受管副本，占用本机空间。",15);sub.setGravity(Gravity.CENTER);sub.setTextColor(gray());panel.addView(sub,-1,-2);gap(panel,14);
   TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
  }
  void home(){
@@ -134,7 +134,7 @@ public class Home extends Chrome {
    intake.store.exportWorkspace(ws,archive);
    try(InputStream in=new FileInputStream(archive);OutputStream out=cr.openOutputStream(dest,"wt")){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
    runOnUiThread(()->msg("工作区备份已导出"));
-  }catch(Exception e){runOnUiThread(()->msg("备份失败，原件未修改"));}finally{archive.delete();}});
+  }catch(Exception e){runOnUiThread(()->msg("备份失败："+PaperStore.userError(e)));}finally{archive.delete();}});
  }
  void restoreBackup(Uri src){
   new AlertDialog.Builder(this).setTitle("恢复为新的独立工作区").setMessage("验证备份摘要后再恢复，不覆盖当前或其他工作区。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
@@ -145,7 +145,7 @@ public class Home extends Chrome {
     }
     intake.store.restoreWorkspace(archive,ws);
     runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();msg("恢复成功，已切换到新工作区");});
-   }catch(Exception e){runOnUiThread(()->msg("恢复失败，原工作区未覆盖"));}finally{if(archive!=null)archive.delete();}});
+   }catch(Exception e){runOnUiThread(()->msg("恢复失败："+PaperStore.userError(e)));}finally{if(archive!=null)archive.delete();}});
   }).show();
  }
  void pickBatch(){
@@ -156,17 +156,17 @@ public class Home extends Chrome {
   if(uris.isEmpty())return;String ws=intake.workspace();int token=version;
   msg("开始导入 "+uris.size()+" 份资料");
   work.execute(()->{
-   int ok=0;ArrayList<String> errors=new ArrayList<>();
+   int ok=0,reused=0;ArrayList<String> errors=new ArrayList<>();
    for(Uri uri:uris){File raw=null,view=null;String name=name(uri);try{
     raw=File.createTempFile("batch-import-",".data",getCacheDir());
     try(InputStream input=cr.openInputStream(uri);OutputStream out=new FileOutputStream(raw)){byte[] buf=new byte[65536];int n;while((n=input.read(buf))!=-1)out.write(buf,0,n);}
     String mime=PaperSourceView.mime(cr.getType(uri),name);view=PaperSourceView.pdf(this,raw,mime);
     int pages;try(PdfRenderer reader=reader(view)){pages=reader.getPageCount();}
-    org.json.JSONObject v=intake.store.importSource(ws,uri.toString(),name,mime,pages,raw);intake.displayFile(v,view);ok++;
-   }catch(Exception e){errors.add(name+"：导入失败");}
+    org.json.JSONObject v=intake.store.importSource(ws,uri.toString(),name,mime,pages,raw);intake.displayFile(v,view);if(v.optBoolean("reused"))reused++;ok++;
+   }catch(Exception e){errors.add(name+"："+PaperStore.userError(e));}
    finally{if(view!=null&&!view.equals(raw))view.delete();if(raw!=null)raw.delete();}
    }
-   final String report="成功 "+ok+"/"+uris.size()+(errors.isEmpty()?"":"\n"+android.text.TextUtils.join("\n",errors));
+   final String report="成功 "+ok+"/"+uris.size()+"（复用 "+reused+" 份已有原件）"+(errors.isEmpty()?"":"\n"+android.text.TextUtils.join("\n",errors));
    runOnUiThread(()->{if(version==token) new AlertDialog.Builder(this).setTitle("导入结果").setMessage(report).setPositiveButton("打开资料",(d,i)->managedList()).setNegativeButton("关闭",null).show();});
   });
  }
@@ -204,7 +204,7 @@ public class Home extends Chrome {
  }
  void open(Uri u){
   closeTabletReview();
-  intake.clearDocument();current=u;LinearLayout l=screen();int token=version;l.addView(action("‹ 工作区",this::home));l.addView(label("正在打开 PDF…",18));
+  intake.clearDocument();current=u;LinearLayout l=screen();int token=version;l.addView(action("‹ 工作区",this::home));l.addView(label("正在打开资料…",18));l.addView(label("导入会保留受管原件副本，占用本机空间。",14));
   work.execute(()->{
    try{
     File f=File.createTempFile("import",".pdf",getCacheDir());temps.add(f);
@@ -218,10 +218,10 @@ public class Home extends Chrome {
      org.json.JSONObject v=intake.preserve(u,n,mime,f,pages);File rendered=intake.displayFile(v,view);final int stablePages=v.getInt("page_count");
      runOnUiThread(()->{
       if(version!=token)return;
-      try{intake.bind(v);intake.original=rendered;copy=rendered;title=n;count=stablePages;page=Math.min(count-1,prefs.getInt("pos"+u,0));render();}catch(Exception e){home();msg("原件导入失败");}
+      try{intake.bind(v);intake.original=rendered;copy=rendered;title=n;count=stablePages;page=Math.min(count-1,prefs.getInt("pos"+u,0));render();if(v.optBoolean("reused"))msg("已复用相同原件版本");}catch(Exception e){home();msg(PaperStore.userError(e));}
      });
     }
-   }catch(Exception e){runOnUiThread(()->{if(token==version){home();msg("无法读取，请检查文件、网络或 PDF 密码");}});}
+   }catch(Exception e){runOnUiThread(()->{if(token==version){home();msg(PaperStore.userError(e));}});}
   });
  }
  PdfRenderer reader(File f)throws IOException{return new PdfRenderer(ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY));}

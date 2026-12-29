@@ -32,6 +32,16 @@ final class KnowledgeUiProbe {
  static void value(PaperKnowledgeUi u,String val){dialog(u.entryDialog);u.entryField.setText(val);check(u.entryDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick(),"save input");}
  static void switchView(PaperKnowledgeUi u,int i){click(u.body,"视图：表格 / 大纲 / 看板 / 日历 / 关系图");item(u.viewPicker,i);}
  static void closeDetail(PaperKnowledgeUi u){if(u.detailDialog!=null)u.detailDialog.dismiss();}
+ static TableLayout table(View v){
+  if(v instanceof TableLayout)return (TableLayout)v;
+  if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TableLayout t=table(g.getChildAt(i));if(t!=null)return t;}}
+  return null;
+ }
+ static void openFirstResult(PaperKnowledgeUi u,String query){u.tag.setText("");u.query.setText(query);click(u.body,"查找");TableLayout t=table(u.rows);check(t!=null&&t.getChildCount()>=2,"table result");((TableRow)t.getChildAt(1)).getChildAt(0).performClick();}
+ static String sourceButton(JSONArray a,String anchorId)throws Exception{
+  for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);if(o.getString("anchor_id").equals(anchorId))return "来源 "+(i+1)+" · "+o.getString("original_text");}
+  throw new AssertionError("source callback unavailable");
+ }
  static void run(Instrumentation ins,PaperStore store,String workspace)throws Exception {
   Home h=(Home)ins.startActivitySync(new Intent(ins.getTargetContext(),Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
   try{run(ins,h,store,workspace);}finally{main(ins,h::finish);}
@@ -60,6 +70,8 @@ final class KnowledgeUiProbe {
    main(ins,()->click(u.rows,note));check(u.detailDialog!=null&&u.detailDialog.isShowing(),"detail opens");
    main(ins,()->{click(dialog(u.detailDialog),"加标签");value(u,"UI 错题");});
    check(k.tags(id).getJSONObject(0).getString("tag").equals("UI 错题"),"tag persisted");
+   main(ins,()->{click(dialog(u.detailDialog),"移动人工笔记至目录");value(u,"英语/错题");});
+   check(k.documentTree().getJSONArray("notes").toString().contains("英语/错题"),"folder UI persisted");
    main(ins,()->{check(text(dialog(u.detailDialog),"标签 "+k.tags(id))!=null,"tag displayed after edit");closeDetail(u);u.tag.setText("UI 错题");click(u.body,"查找");});
    check(k.search("","UI 错题",10).length()==1,"tag filter result");check(k.search("synthetic.txt","",10).length()==1,"source filename search");check(k.search("synthetic context","",10).length()==1,"source context search");
    main(ins,()->{View row=find(u.rows,note);ViewGroup parent=(ViewGroup)row.getParent();check(parent instanceof TableRow,"table native row");
@@ -79,12 +91,35 @@ final class KnowledgeUiProbe {
    check(k.history(id).length()==1,"review score stored");
    main(ins,()->{u.tag.setText("");click(u.body,"重建搜索索引");u.selection.clear();ViewGroup row=(ViewGroup)find(u.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();click(u.rows,note);click(dialog(u.detailDialog),"链接所选");closeDetail(u);switchView(u,4);click(u.rows,refText);click(dialog(u.detailDialog),"来源 1 · "+refText);});
    check(opened.get()!=null&&aid.equals(opened.get().getString("anchor_id")),"source callback exact anchor");
-   PaperKnowledgeUi next=new PaperKnowledgeUi(h,k,opened::set,(title,ids)->{check(ids.length()==1&&ids.getString(0).equals(refId),"handoff selected source");handed.set(PaperEditor.Document.fromStore(root,store,workspace,title,ids));});
-   main(ins,()->{next.show();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();click(next.body,"所选内容 → 复习讲义");value(next,"UI handoff");});
+   // A second independent source with a different anchor. Compose via actual checkboxes and dialog.
+   String ref2="Second synthetic source";
+   JSONObject secondVersion=store.importSource(workspace,"urn:paper:test:"+UUID.randomUUID(),"second.txt","text/plain",1,new ByteArrayInputStream(ref2.getBytes(StandardCharsets.UTF_8)));
+   JSONObject secondAnchor=store.saveAnchor(secondVersion.getString("version_id"),0,new JSONArray().put(new JSONArray().put(0.2).put(0.3).put(0.8).put(0.4)),ref2,"second context",0,ref2.length());
+   String aid2=secondAnchor.getString("anchor_id");JSONObject secondDraft=store.createDraft(workspace,"human",ref2,new JSONArray().put(aid2));
+   store.confirmBlock(PaperKnowledge.id(secondDraft),secondDraft.getLong("revision"),UUID.randomUUID().toString());String refId2=PaperKnowledge.id(secondDraft);
+   PaperKnowledgeUi next=new PaperKnowledgeUi(h,k,opened::set,(title,ids)->{
+    check(ids.length()==2&&ids.toString().contains(refId)&&ids.toString().contains(refId2),"handoff selected source blocks");
+    handed.set(PaperEditor.Document.fromStore(root,store,workspace,title,ids));
+   });
+   main(ins,()->{next.show();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();ViewGroup row2=(ViewGroup)find(next.rows,ref2).getParent();((CheckBox)row2.getChildAt(3)).performClick();click(next.body,"合并所选为摘录卡");value(next,"UI card with two sources");});
+   JSONArray cards=k.search("UI card with two sources","",5);check(cards.length()==1,"multi-source card created via UI");String combined=cards.getJSONObject(0).getString("block_id");JSONArray both=k.sources(combined);check(both.length()==2,"two source anchors on card");
+   main(ins,()->{openFirstResult(next,"UI card with two sources");click(dialog(next.detailDialog),sourceButton(both,aid));});
+   check(aid.equals(opened.get().getString("anchor_id")),"multi-card first original selected");
+   main(ins,()->{next.show();openFirstResult(next,"UI card with two sources");click(dialog(next.detailDialog),sourceButton(both,aid2));});
+   check(aid2.equals(opened.get().getString("anchor_id")),"multi-card second original selected");
+   // Source document tree is a distinct view, with expandable originals and version nodes.
+   main(ins,()->{next.show();click(next.body,"来源文档树 / 笔记目录");click(next.rows,"▸ second.txt");String hash=secondVersion.getString("sha256");click(next.rows,"▸ second.txt · 1页 · "+hash.substring(0,12));click(next.rows,"跳转原件 · 第 1 页 · "+ref2);});
+   check(aid2.equals(opened.get().getString("anchor_id")),"version tree exact source navigation");
+   // Editor gets the two original excerpt IDs, not flattened Markdown without anchors.
+   main(ins,()->{next.mode="table";next.show();next.selection.clear();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();ViewGroup row2=(ViewGroup)find(next.rows,ref2).getParent();((CheckBox)row2.getChildAt(3)).performClick();click(next.body,"所选内容 → 复习讲义");value(next,"UI handoff");});
    PaperEditor.Document document=handed.get();check(document!=null,"editor created");
    check(document.currentPdf().length()>0&&document.currentMd().length()>0,"PDF and Markdown generated");
-   JSONArray blocks=document.get().getJSONArray("blocks");
-   check(blocks.length()>0&&blocks.getJSONObject(0).getJSONArray("sources").toString().contains(aid),"editor provenance preserved");
+   JSONArray blocks=document.get().getJSONArray("blocks");boolean hasA=false,hasB=false;
+   for(int i=0;i<blocks.length();i++){JSONObject b=blocks.getJSONObject(i);if(b.optString("text").equals(refText))hasA=b.getJSONArray("sources").length()==1&&b.getJSONArray("sources").getString(0).equals(aid);if(b.optString("text").equals(ref2))hasB=b.getJSONArray("sources").length()==1&&b.getJSONArray("sources").getString(0).equals(aid2);}
+   check(hasA&&hasB,"editor keeps separate source anchor for each excerpt");
+   ByteArrayOutputStream bundle=new ByteArrayOutputStream();document.exportBundle(bundle);HashSet<String> exported=new HashSet<>();
+   try(java.util.zip.ZipInputStream zin=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundle.toByteArray()))){java.util.zip.ZipEntry e;while((e=zin.getNextEntry())!=null){exported.add(e.getName());if(e.getName().equals("state.json")){ByteArrayOutputStream raw=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=zin.read(buf))!=-1)raw.write(buf,0,n);String state=new String(raw.toByteArray(),StandardCharsets.UTF_8);check(state.contains(aid)&&state.contains(aid2),"exported state exact anchors");}zin.closeEntry();}}
+   check(exported.containsAll(Arrays.asList("state.json","document.pdf","document.md")),"source-linked export bundle");
    JSONObject round=k.wordTokPayload("UI test",Collections.singletonList(id),"ui-test-"+UUID.randomUUID());
    JSONArray wb=round.getJSONArray("pages").getJSONObject(0).getJSONArray("entries").getJSONObject(0).getJSONArray("blocks");
    check(wb.length()==3&&wb.getJSONObject(0).getString("text").equals("Meaning?")&&wb.getJSONObject(0).getBoolean("initially_visible")&&!wb.getJSONObject(1).getBoolean("initially_visible"),"WordTok pages/entries/blocks mapping");

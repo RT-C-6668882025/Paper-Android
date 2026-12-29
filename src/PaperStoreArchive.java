@@ -136,7 +136,7 @@ final class PaperStoreArchive {
     }
     for(String path:composerFiles.keySet())try(InputStream in=z.getInputStream(z.getEntry("composer/"+path))){MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)md.update(b,0,n);need(composerManifest.getJSONObject(path).getString("sha256").equals(hex(md.digest())),"Composer changed during archive");}
    }
-   need(tmp.renameTo(dest),"Unable to publish complete backup");
+   store.importPoint("archive_before_publish");need(tmp.renameTo(dest),"Unable to publish complete backup");
    db.setTransactionSuccessful();
    return new JSONObject().put("workspace_id",ws).put("archive_bytes",dest.length()).put("originals",files.size()).put("blocks",tables.getJSONArray("blocks").length()).put("includes_composer",true).put("composer_files",composerFiles.size());
   }finally{db.endTransaction();if(tmp.exists())tmp.delete();}
@@ -220,7 +220,13 @@ final class PaperStoreArchive {
      need(hex(md.digest()).equals(sha),"Original checksum mismatch");
     }
    }
-      JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
+      // Validate content through the same import validators, before any DB or app-private publication.
+   // Earlier versions are not trusted just because their archived digests are self-consistent.
+   for(int i=0;i<versions.length();i++){
+    JSONObject v=versions.getJSONObject(i);
+    PaperStore.validateImport(new File(staging,v.getString("sha256")),v.getString("mime"),v.getInt("page_count"));
+   }
+   JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
    while(ck.hasNext()){
     String path=ck.next();need(composerPath(path),"Invalid composer path in manifest");JSONObject f=cm.getJSONObject(path);long n=f.getLong("byte_count");String sha=f.getString("sha256");
     need(n>=0&&n<=MAX_ENTRY&&sha.matches("[a-f0-9]{64}"),"Invalid composer metadata");total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
@@ -297,7 +303,7 @@ final class PaperStoreArchive {
     }
     // Ensure every stored rendition still parses as a PDF with the expected page count.
     JSONArray rs=tables.getJSONArray("renditions");for(int i=0;i<rs.length();i++){String version=mapped(vers,rs.getJSONObject(i).getString("version_id"));File rendition=store.openRendition(version);JSONObject v=store.getVersion(version);need(rendition!=null,"Restored rendition missing");android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(rendition,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;try{renderer=new android.graphics.pdf.PdfRenderer(fd);need(renderer.getPageCount()==v.getInt("page_count"),"Restored rendition page count mismatch");}finally{if(renderer!=null)renderer.close();else fd.close();}}
-    db.setTransactionSuccessful();success=true;
+    store.importPoint("restore_before_commit");db.setTransactionSuccessful();success=true;
     return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
    }finally{try{db.endTransaction();}catch(Exception e){success=false;throw e;}finally{if(publishedComposer&&!success)deleteDir(composerTarget);}}
   }finally{deleteDir(staging);}

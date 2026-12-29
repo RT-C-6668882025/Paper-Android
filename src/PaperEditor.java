@@ -61,7 +61,7 @@ final class PaperEditor {
   static Document fromStore(File root,PaperStore store,String workspaceId,String title,JSONArray excerptIds)throws Exception{
    if(excerptIds==null||excerptIds.length()==0)throw new IOException("没有已确认摘录");
    Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
-   JSONArray blocks=new JSONArray();HashSet<String> seen=new HashSet<>();
+   JSONArray blocks=new JSONArray();HashSet<String> seen=new HashSet<>(),cited=new HashSet<>();JSONObject sourceMap=new JSONObject();
    for(int i=0;i<excerptIds.length();i++){
     String key=excerptIds.getString(i);if(!seen.add(key))continue;
     JSONObject src=store.getBlock(key);
@@ -69,13 +69,14 @@ final class PaperEditor {
     JSONArray anchors=store.getSources(key),ids=new JSONArray(),images=new JSONArray();
     for(int j=0;j<anchors.length();j++){
      JSONObject a=anchors.getJSONObject(j);String aid=a.getString("anchor_id");ids.put(aid);
+     JSONObject sourceInfo=new JSONObject().put("anchor_id",aid).put("version_id",a.getString("version_id")).put("sha256",a.getString("sha256")).put("name",a.getString("name")).put("page",a.getInt("page")).put("rects",new JSONArray(a.getString("rects"))).put("original_text",a.getString("original_text")).put("char_start",a.getInt("char_start")).put("char_end",a.getInt("char_end"));sourceMap.put(aid,sourceInfo);
      JSONArray region=store.getRegionAnchor(aid);
      // Old empty-content selections have only a region. Words-only old anchors must not be guessed.
      if(region==null&&a.optString("original_text","").isEmpty()){
       JSONArray rects=new JSONArray(a.getString("rects"));if(rects.length()>0)region=rects.getJSONArray(rects.length()-1);
      }
      if(region!=null){
-      JSONArray polygon=store.getRegionPolygon(aid);String link=d.addSourceCrop(store,a,region,polygon);
+      JSONArray polygon=store.getRegionPolygon(aid);sourceInfo.put("region",region).put("polygon",polygon==null?JSONObject.NULL:polygon);String link=d.addSourceCrop(store,a,region,polygon);
       JSONObject image=block(link).put("sources",new JSONArray().put(aid))
        .put("derived_from_block",key).put("derived_from_revision",src.getLong("revision"))
        .put("source_scope","region").put("type","image").put("source_crop",new JSONObject().put("anchor_id",aid)
@@ -88,10 +89,14 @@ final class PaperEditor {
       JSONObject b=block(line).put("sources",ids).put("derived_from_block",key).put("derived_from_revision",src.getLong("revision")).put("source_scope","excerpt");blocks.put(b);
     }
     for(int j=0;j<images.length();j++)blocks.put(images.getJSONObject(j));
+    for(int j=0;j<anchors.length();j++){JSONObject a=anchors.getJSONObject(j);String aid=a.getString("anchor_id");if(!cited.add(aid))continue;
+     String name=a.getString("name").replace('\r',' ').replace('\n',' ');String citation="> 来源："+name+"，第 "+(a.getInt("page")+1)+" 页 · anchor:"+aid;
+     blocks.put(block(citation).put("sources",new JSONArray().put(aid)).put("derived_from_block",key).put("derived_from_revision",src.getLong("revision")).put("source_scope","citation").put("type","citation"));
+    }
    }
    if(blocks.length()==0)throw new IOException("没有可用摘录");
    synchronized(PaperEditor.class){
-    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks);
+    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks).put("source_map",sourceMap);
     d.publish(state);return d;
    }
   }
@@ -165,6 +170,7 @@ final class PaperEditor {
    JSONObject state=get();JSONArray blocks=state.getJSONArray("blocks");String workspace=state.optString("workspace_id","");JSONArray out=new JSONArray();
    for(int i=0;i<blocks.length();i++){
     JSONObject b=blocks.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
+    if(b.optBoolean("sources_need_review",false))throw new IOException("相同文本重排，来源位置需人工核对");
     JSONArray ids=b.getJSONArray("sources");for(int j=0;j<ids.length();j++){
      String key=ids.getString(j);JSONObject anchor=store.getAnchor(key);
      if(anchor==null){out.put(new JSONObject().put("anchor_id",key).put("status","missing"));continue;}
@@ -238,25 +244,77 @@ final class PaperEditor {
   /** Stable IDs follow unchanged unique lines; within changed spans, existing positional IDs are reused. */
   static JSONArray reconcile(JSONArray before,String markdown)throws Exception{
    String[] next=markdown.split("\\n",-1);if(next.length>10000)throw new IOException("文档行数过多");
-   int n=before.length(),m=next.length; if((long)n*m>4000000L)throw new IOException("文档过大，请分成多个文档编辑");
-   int[][] dp=new int[n+1][m+1];String[] prior=new String[n];
-   for(int i=0;i<n;i++)prior[i]=before.getJSONObject(i).getString("text");
-   for(int i=n-1;i>=0;i--)for(int j=m-1;j>=0;j--)dp[i][j]=prior[i].equals(next[j])?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
-   int i=0,j=0,pi=0,pj=0; JSONArray out=new JSONArray();
+   int n=before.length(),m=next.length;if((long)n*m>4000000L)throw new IOException("文档过大，请分成多个文档编辑");
+   String[] prior=new String[n];int[] match=new int[m];Arrays.fill(match,-1);boolean[] used=new boolean[n];
+   HashMap<String,Integer> oldCounts=new HashMap<>(),newCounts=new HashMap<>();
+   for(int i=0;i<n;i++){prior[i]=before.getJSONObject(i).getString("text");oldCounts.put(prior[i],oldCounts.getOrDefault(prior[i],0)+1);}
+   for(String line:next)newCounts.put(line,newCounts.getOrDefault(line,0)+1);
+   int[][] dp=new int[n+1][m+1];for(int i=n-1;i>=0;i--)for(int j=m-1;j>=0;j--)dp[i][j]=prior[i].equals(next[j])?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
+   ArrayList<int[]> boundaries=new ArrayList<>();boundaries.add(new int[]{-1,-1});int i=0,j=0;
    while(i<n&&j<m){
-    if(prior[i].equals(next[j])){span(before,next,pi,i,pj,j,out);out.put(copy(before.getJSONObject(i)));i++;j++;pi=i;pj=j;}
+    if(prior[i].equals(next[j])){match[j]=i;used[i]=true;boundaries.add(new int[]{i,j});i++;j++;}
     else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;
+   }boundaries.add(new int[]{n,m});
+   // Recover unique unchanged lines moved across LCS anchors (including source images and ink).
+   Map<String,Integer> unique=new HashMap<>();for(i=0;i<n;i++)if(!used[i]&&oldCounts.get(prior[i])==1)unique.put(prior[i],i);
+   for(j=0;j<m;j++)if(match[j]<0&&newCounts.get(next[j])==1&&unique.containsKey(next[j])){i=unique.get(next[j]);match[j]=i;used[i]=true;}
+   // Only pair changed spans if the remaining lengths agree inside unchanged anchors.
+   for(int k=1;k<boundaries.size();k++){
+    int[] a=boundaries.get(k-1),b=boundaries.get(k);ArrayList<Integer> olds=new ArrayList<>(),news=new ArrayList<>();
+    for(i=a[0]+1;i<b[0];i++)if(!used[i])olds.add(i);
+    for(j=a[1]+1;j<b[1];j++)if(match[j]<0)news.add(j);
+    if(olds.size()==news.size())for(int q=0;q<olds.size();q++){i=olds.get(q);j=news.get(q);match[j]=i;used[i]=true;}
    }
-   span(before,next,pi,n,pj,m,out);return out;
-  }
-  static void span(JSONArray before,String[] next,int a,int b,int c,int d,JSONArray out)throws JSONException{
-   for(int j=c;j<d;j++){
-    if(a+j-c<b){
-     JSONObject x=copy(before.getJSONObject(a+j-c));x.put("text",next[j]);
+   boolean changed=!Arrays.equals(prior,next);JSONArray out=new JSONArray();
+   for(j=0;j<m;j++){
+    if(match[j]<0){out.put(block(next[j]));continue;}
+    JSONObject x=copy(before.getJSONObject(match[j]));boolean textChanged=!x.getString("text").equals(next[j]);
+    boolean ambiguous=changed&&!textChanged&&(oldCounts.getOrDefault(next[j],0)>1||newCounts.getOrDefault(next[j],0)>1);
+    if(textChanged||ambiguous){
      if(x.optJSONArray("annotations")!=null&&x.getJSONArray("annotations").length()>0)x.put("annotations_need_review",true);
-     if(x.optJSONArray("sources")!=null&&x.getJSONArray("sources").length()>0)x.put("source_scope","derived");
-     out.put(x);
-    }else out.put(block(next[j]));
+     if(x.optJSONArray("sources")!=null&&x.getJSONArray("sources").length()>0){x.put("source_scope","derived");if(ambiguous)x.put("sources_need_review",true);}
+    }
+    x.put("text",next[j]);out.put(x);
+   }return out;
+  }
+  /** Explicit block reorder is based on IDs, even when duplicate text exists. */
+  JSONObject reorderBlocks(long expected,JSONArray ordered)throws Exception{
+   synchronized(PaperEditor.class){
+    JSONObject state=get();if(state.getLong("revision")!=expected)throw new Conflict();
+    JSONObject pending=draft();if(pending!=null&&!pending.getString("markdown").equals(toMarkdown(state.getJSONArray("blocks"))))throw new Conflict();
+    JSONArray old=state.getJSONArray("blocks");if(ordered.length()!=old.length())throw new IOException("必须保留每个内容块");
+    HashMap<String,JSONObject> byId=new HashMap<>();for(int i=0;i<old.length();i++){JSONObject b=old.getJSONObject(i);byId.put(b.getString("block_id"),b);}
+    JSONArray next=new JSONArray();for(int i=0;i<ordered.length();i++){JSONObject b=byId.remove(ordered.getString(i));if(b==null)throw new IOException("未知或重复块编号");next.put(b);}
+    state.put("blocks",next).put("revision",expected+1);publish(state);return state;
+   }
+  }
+  JSONObject editInk(long expected,String blockId,int ordinal,JSONArray strokes,String action)throws Exception{
+   synchronized(PaperEditor.class){
+    JSONObject state=get();if(state.getLong("revision")!=expected)throw new Conflict();
+    JSONObject pending=draft();if(pending!=null&&!pending.getString("markdown").equals(toMarkdown(state.getJSONArray("blocks"))))throw new Conflict();
+    String signature=null;JSONArray layout=state.optJSONArray("layout");if(layout!=null)for(int i=0;i<layout.length();i++){JSONObject mark=layout.getJSONObject(i);if(blockId.equals(mark.getString("block_id"))&&mark.optInt("region",-1)==ordinal){signature=mark.optString("signature","");break;}}
+    if(signature==null||signature.isEmpty())throw new IOException("段落位置已变化，请重新生成页面");
+    JSONArray blocks=state.getJSONArray("blocks");
+    for(int i=0;i<blocks.length();i++){
+     JSONObject b=blocks.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
+     JSONArray existing=b.getJSONArray("annotations");
+     if("append".equals(action)){
+      if(strokes==null||strokes.length()==0||strokes.length()>200)throw new IOException("无有效笔迹");
+      if(b.optBoolean("annotations_need_review",false))throw new IOException("旧笔迹待核对，请先确认或删除");
+      for(int k=0;k<strokes.length();k++){JSONObject st=strokes.getJSONObject(k);JSONArray points=st.getJSONArray("points");if(points.length()<2||points.length()>5000)throw new IOException("笔迹点数错误");
+       for(int p=0;p<points.length();p++){JSONArray pt=points.getJSONArray(p);if(pt.length()!=3)throw new IOException("笔迹点格式错误");for(int q=0;q<3;q++){double v=pt.getDouble(q);if(!Double.isFinite(v)||v<0||v>1)throw new IOException("笔迹超出段落");}}
+       double width=st.getDouble("width");if(!Double.isFinite(width)||width<.2||width>12)throw new IOException("画笔宽度错误");
+       existing.put(new JSONObject().put("annotation_id",UUID.randomUUID().toString()).put("region",ordinal).put("signature",signature).put("points",points).put("color",st.getInt("color")).put("width",width));
+      }
+     }else if("undo".equals(action)){
+      int index=-1;for(int k=existing.length()-1;k>=0;k--)if(existing.getJSONObject(k).getInt("region")==ordinal){index=k;break;}if(index<0)throw new IOException("这里没有可撤回笔迹");existing.remove(index);
+     }else if("review".equals(action)){
+      for(int k=0;k<existing.length();k++)existing.getJSONObject(k).put("region",ordinal).put("signature",signature);
+      b.put("annotations_need_review",false);
+     }else throw new IOException("未知笔迹操作");
+     if(existing.length()==0)b.put("annotations_need_review",false);
+     state.put("revision",expected+1);publish(state);return state;
+    }throw new IOException("段落不存在");
    }
   }
   void saveDraft(long expected,String md)throws Exception{
@@ -271,7 +329,11 @@ final class PaperEditor {
    }
   }
   void saveConflict(long base,long current,String md)throws Exception{File file=new File(conflicts,UUID.randomUUID().toString()+".json");write(file,new JSONObject().put("base_revision",base).put("current_revision",current).put("markdown",md).toString().getBytes(StandardCharsets.UTF_8));}
-  JSONArray listConflicts()throws Exception{JSONArray result=new JSONArray();File[] files=conflicts.listFiles();if(files!=null)for(File f:files)if(f.getName().endsWith(".json"))result.put(read(f).put("conflict_id",f.getName()));return result;}
+  JSONArray listConflicts()throws Exception{JSONArray result=new JSONArray();File[] files=conflicts.listFiles();if(files!=null){Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));for(File f:files)if(f.getName().endsWith(".json"))result.put(read(f).put("conflict_id",f.getName()).put("saved_at",f.lastModified()));}return result;}
+  static String diff(String current,String incoming){
+   String[] a=current.split("\\n",-1),b=incoming.split("\\n",-1);if((long)a.length*b.length>4000000L)return "内容较大，请分别检查完整副本。";int[][] lcs=new int[a.length+1][b.length+1];for(int i=a.length-1;i>=0;i--)for(int j=b.length-1;j>=0;j--)lcs[i][j]=a[i].equals(b[j])?1+lcs[i+1][j+1]:Math.max(lcs[i+1][j],lcs[i][j+1]);
+   int i=0,j=0;StringBuilder out=new StringBuilder();while(i<a.length||j<b.length){if(i<a.length&&j<b.length&&a[i].equals(b[j])){i++;j++;continue;}if(i<a.length&&(j>=b.length||lcs[i+1][j]>=lcs[i][j+1])){out.append("- ").append(i+1).append(" | ").append(a[i++]).append('\n');}else{out.append("+ ").append(j+1).append(" | ").append(b[j++]).append('\n');}if(out.length()>24000){out.append("…（差异显示已截断，完整副本仍保留）");break;}}return out.length()==0?"没有文本差异":out.toString();
+  }
   JSONObject restore(long expected,long old)throws Exception{
    synchronized(PaperEditor.class){
     if(revision()!=expected)throw new Conflict();
@@ -307,13 +369,25 @@ final class PaperEditor {
    catch(IOException e){if(out!=null)atom.failWrite(out);throw e;}
    return "!["+alt+"](assets/"+f.getName()+")";
   }
-  void publish(JSONObject state)throws Exception{
+  void publish(JSONObject state)throws Exception{stage(state);publishHead(state);}
+  void stage(JSONObject state)throws Exception{
    File ver=new File(versions,Long.toString(state.getLong("revision")));if(!ver.mkdirs()&&!ver.isDirectory())throw new IOException("版本目录无法创建");
    String md=toMarkdown(state.getJSONArray("blocks"));
    File pdf=new File(ver,"document.pdf");JSONArray layout=renderLayout(state.getJSONArray("blocks"),assets,pdf);state.put("layout",layout);
-   write(new File(ver,"document.md"),md.getBytes(StandardCharsets.UTF_8));
+   JSONObject oldSources=state.optJSONObject("source_map");if(oldSources!=null){JSONObject retained=new JSONObject();JSONArray items=state.getJSONArray("blocks");for(int i=0;i<items.length();i++){JSONArray ids=items.getJSONObject(i).optJSONArray("sources");if(ids==null)continue;for(int j=0;j<ids.length();j++){String aid=ids.getString(j);if(oldSources.has(aid))retained.put(aid,oldSources.getJSONObject(aid));}}state.put("source_map",retained);}
+   File mdFile=new File(ver,"document.md");write(mdFile,md.getBytes(StandardCharsets.UTF_8));
+   state.put("outputs",new JSONObject().put("pdf_sha256",PaperSync.sha(pdf)).put("md_sha256",PaperSync.sha(mdFile)));
    write(new File(ver,"state.json"),state.toString().getBytes(StandardCharsets.UTF_8));
-   write(head,state.toString().getBytes(StandardCharsets.UTF_8));
+  }
+  void publishHead(JSONObject state)throws Exception{
+   long revision=state.getLong("revision");JSONObject staged=verifyVersion(revision);if(!staged.toString().equals(state.toString()))throw new IOException("暂存版本不匹配");write(head,state.toString().getBytes(StandardCharsets.UTF_8));
+  }
+  JSONObject verifyVersion(long revision)throws Exception{
+   File ver=new File(versions,Long.toString(revision));JSONObject state=read(new File(ver,"state.json"));if(state.getLong("revision")!=revision)throw new IOException("版本编号不一致");
+   File md=new File(ver,"document.md"),pdf=new File(ver,"document.pdf");if(!md.isFile()||!pdf.isFile()||pdf.length()==0)throw new IOException("版本文件缺失");
+   JSONObject hashes=state.optJSONObject("outputs");if(hashes!=null&&(!hashes.getString("pdf_sha256").equals(PaperSync.sha(pdf))||!hashes.getString("md_sha256").equals(PaperSync.sha(md))))throw new IOException("版本文件校验失败");
+   if(!PaperSync.sha(md).equals(PaperSync.sha(toMarkdown(state.getJSONArray("blocks")).getBytes(StandardCharsets.UTF_8))))throw new IOException("Markdown 与块版本不一致");
+   return state;
   }
   List<Long> history()throws Exception{
    ArrayList<Long> list=new ArrayList<>();File[] files=versions.listFiles();long current=revision();
@@ -322,7 +396,7 @@ final class PaperEditor {
   }
   void exportBundle(OutputStream stream)throws Exception{
    synchronized(PaperEditor.class){
-    File v=currentPdf().getParentFile();
+    long rev=revision();verifyVersion(rev);File v=currentPdf().getParentFile();
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(stream)){
      for(String name:new String[]{"state.json","document.md","document.pdf"})zip(z,new File(v,name),name);
      LinkedHashSet<String> referenced=new LinkedHashSet<>();for(String line:markdown().split("\\n",-1)){Matcher m=IMAGE.matcher(line);if(m.matches())referenced.add(m.group(2));}
@@ -341,7 +415,7 @@ final class PaperEditor {
   final PDDocument pdf=new PDDocument();PDPageContentStream stream;PDType0Font unicode;
   final HashMap<Integer,Float> widths=new HashMap<>();
   static final int WIDTH=595,HEIGHT=842,MARGIN=42,INNER=WIDTH-MARGIN*2;
-  float y;int pageNumber=-1;String blockId;final JSONArray locations=new JSONArray();
+  float y;int pageNumber=-1,regionOrdinal;String blockId;JSONObject activeBlock;final JSONArray locations=new JSONArray();
   Renderer()throws IOException{try{next();}catch(IOException e){pdf.close();throw e;}}
   PDType0Font font()throws IOException{
    if(unicode==null)try(InputStream in=PDFBoxResourceLoader.getStream("fonts/PaperSansSC-Regular.ttf")){unicode=PDType0Font.load(pdf,in,true);}
@@ -373,8 +447,17 @@ final class PaperEditor {
     out.add(text.substring(start,pos));start=pos;
    }return out;
   }
-  void mark(float left,float top,float right,float bottom)throws IOException{
-   if(blockId==null)return;try{locations.put(new JSONObject().put("block_id",blockId).put("page",pageNumber).put("rect",new JSONArray().put((double)(left/WIDTH)).put((double)(top/HEIGHT)).put((double)(Math.min(WIDTH,right)/WIDTH)).put((double)(Math.min(HEIGHT,bottom)/HEIGHT))));}catch(JSONException e){throw new IOException("布局记录失败",e);}
+  void mark(float left,float top,float right,float bottom,String signature)throws IOException{
+   if(blockId==null)return;try{
+    int ordinal=regionOrdinal++;locations.put(new JSONObject().put("block_id",blockId).put("page",pageNumber).put("region",ordinal).put("signature",signature).put("rect",new JSONArray().put((double)(left/WIDTH)).put((double)(top/HEIGHT)).put((double)(Math.min(WIDTH,right)/WIDTH)).put((double)(Math.min(HEIGHT,bottom)/HEIGHT))));
+    if(activeBlock==null||activeBlock.optBoolean("annotations_need_review",false))return;JSONArray ink=activeBlock.optJSONArray("annotations");if(ink==null)return;
+    for(int i=0;i<ink.length();i++){JSONObject a=ink.getJSONObject(i);if(a.getInt("region")!=ordinal)continue;if(!signature.equals(a.optString("signature"))){activeBlock.put("annotations_need_review",true);continue;}JSONArray points=a.getJSONArray("points");int color=a.getInt("color");
+     stream.setStrokingColor(Color.red(color),Color.green(color),Color.blue(color));stream.setLineCapStyle(1);
+     for(int j=1;j<points.length();j++){JSONArray p=points.getJSONArray(j-1),q=points.getJSONArray(j);float width=(float)(a.getDouble("width")*Math.max(.15,(p.getDouble(2)+q.getDouble(2))*.5));stream.setLineWidth(width);
+      stream.moveTo((float)(left+p.getDouble(0)*(right-left)),HEIGHT-(float)(top+p.getDouble(1)*(bottom-top)));
+      stream.lineTo((float)(left+q.getDouble(0)*(right-left)),HEIGHT-(float)(top+q.getDouble(1)*(bottom-top)));stream.stroke();}
+    }
+   }catch(JSONException e){throw new IOException("布局或笔迹记录失败",e);}
   }
   void line(String value,float x,float top,float size)throws IOException{
    if(value.isEmpty())return;
@@ -386,13 +469,13 @@ final class PaperEditor {
   void text(String text,float size,boolean bold)throws IOException{
    float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();y+=10;return;}
    for(String piece:wrap(text,INNER,size)){
-    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);mark(MARGIN,y,WIDTH-MARGIN,y+step);y+=step;
+    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);mark(MARGIN,y,WIDTH-MARGIN,y+step,"text:"+piece);y+=step;
    }y+=6;
   }
   void image(Bitmap b)throws IOException{
    float scale=Math.min((float)INNER/b.getWidth(),(HEIGHT-2*MARGIN-12f)/b.getHeight());
    float w=b.getWidth()*scale,h=b.getHeight()*scale;if(y+h>HEIGHT-MARGIN)next();
-   stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);mark(MARGIN,y,MARGIN+w,y+h);y+=h+8;
+   stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);mark(MARGIN,y,MARGIN+w,y+h,"image:"+(activeBlock==null?"":activeBlock.optString("text")));y+=h+8;
   }
   void table(String row)throws IOException{
    String cleaned=row.trim();if(cleaned.startsWith("|"))cleaned=cleaned.substring(1);if(cleaned.endsWith("|"))cleaned=cleaned.substring(0,cleaned.length()-1);
@@ -409,7 +492,7 @@ final class PaperEditor {
      float x=MARGIN+col*cellWidth;stream.setStrokingColor(205,205,205);stream.setLineWidth(.5f);stream.addRect(x,HEIGHT-y-h,cellWidth,h);stream.stroke();
      List<String> lines=all.get(col);for(int k=0;k<n&&start+k<lines.size();k++)line(lines.get(start+k),x+4,y+4+k*step,size);
     }
-    mark(MARGIN,y,WIDTH-MARGIN,y+h);y+=h;start+=n;if(start<count)next();
+    mark(MARGIN,y,WIDTH-MARGIN,y+h,"table:"+start+":"+n+":"+row);y+=h;start+=n;if(start<count)next();
    }
   }
   void finish(File dest)throws IOException{
@@ -426,7 +509,8 @@ final class PaperEditor {
  static JSONArray renderLayout(JSONArray blocks,File assets,File dest)throws IOException{
   try(Renderer r=new Renderer()){
    for(int i=0;i<blocks.length();i++){
-    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");renderLine(r,block.getString("text"),assets);
+    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");r.activeBlock=block;r.regionOrdinal=0;renderLine(r,block.getString("text"),assets);
+    JSONArray annotations=block.optJSONArray("annotations");if(annotations!=null)for(int j=0;j<annotations.length();j++)if(annotations.getJSONObject(j).getInt("region")>=r.regionOrdinal)block.put("annotations_need_review",true);
    }r.finish(dest);return r.locations;
   }catch(JSONException e){throw new IOException("内容块无效",e);}
  }
@@ -527,8 +611,27 @@ final class PaperEditor {
    row2.addView(button(h,"版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
    }catch(Exception e){header.setText(e.getMessage());}}));
-   row2.addView(button(h,"对照冲突",()->{try{JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}JSONObject conflict=entries.getJSONObject(entries.length()-1);new AlertDialog.Builder(h).setTitle("当前版本 / 冲突副本").setMessage("当前 r"+d.revision()+"\n"+d.markdown()+"\n\n冲突基线 r"+conflict.getLong("base_revision")+"\n"+conflict.getString("markdown")).setNeutralButton("关闭",null).setPositiveButton("加载当前版",(xx,kk)->{try{String draftText=edit.getText().toString();String latest=d.markdown();if(!draftText.equals(latest))d.saveConflict(revision[0],d.revision(),draftText);revision[0]=d.revision();set.accept(latest);header.setText(title+" · 已加载当前版本");}catch(Exception e){header.setText(e.getMessage());}}).show();}catch(Exception e){header.setText(e.getMessage());}}));
-   shell.addView(row2);
+   row2.addView(button(h,"对照冲突",()->{try{
+    JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}
+    String[] labels=new String[entries.length()];for(int i=0;i<labels.length;i++){JSONObject c=entries.getJSONObject(i);labels[i]="基线 r"+c.getLong("base_revision")+" / 当时当前 r"+c.getLong("current_revision")+" · "+android.text.format.DateFormat.format("MM/dd HH:mm",c.getLong("saved_at"));}
+    new AlertDialog.Builder(h).setTitle("选择已保留的冲突").setItems(labels,(q,k)->{try{
+     JSONObject conflict=entries.getJSONObject(k);String latest=d.markdown(),incoming=conflict.getString("markdown");String changes=Document.diff(latest,incoming);
+     new AlertDialog.Builder(h).setTitle("当前 r"+d.revision()+" / 冲突差异").setMessage("− 当前内容 / + 外部内容\n"+changes)
+      .setNeutralButton("关闭",null).setNegativeButton("保留当前",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(latest);header.setText(title+" · 当前版本保留");}catch(Exception e){header.setText(e.getMessage());}})
+      .setPositiveButton("载入冲突为草稿",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(incoming);header.setText("冲突副本仅载入草稿；确认无误后保存");}catch(Exception e){header.setText(e.getMessage());}}).show();
+    }catch(Exception e){header.setText(e.getMessage());}}).show();
+   }catch(Exception e){header.setText(e.getMessage());}}));
+   row2.addView(button(h,"移动段落",()->{try{
+    if(!edit.getText().toString().equals(d.markdown())){header.setText("先保存草稿，再移动带来源的段落");return;}
+    int line=0;String md=edit.getText().toString();for(int p=0;p<Math.max(0,edit.getSelectionStart());p++)if(md.charAt(p)=='\n')line++;
+    final int from=line;JSONArray items=d.get().getJSONArray("blocks");String[] modes={"向上移动","向下移动"};
+    new AlertDialog.Builder(h).setTitle("移动当前段落（保留编号、附件与批注）").setItems(modes,(q,which)->{try{
+     int target=from+(which==0?-1:1);if(target<0||target>=items.length())return;
+     ArrayList<String> ids=new ArrayList<>();for(int i=0;i<items.length();i++)ids.add(items.getJSONObject(i).getString("block_id"));Collections.swap(ids,from,target);
+     JSONArray order=new JSONArray();for(String id:ids)order.put(id);
+     JSONObject newState=d.reorderBlocks(revision[0],order);revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · 顺序已保存");
+    }catch(Exception e){header.setText(e.getMessage());}}).show();
+   }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row2);
    LinearLayout row3=new LinearLayout(h);row3.addView(button(h,"插图",()->pick(h,PICK_IMAGE,uri->{
     try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取图片");String img=d.addImage(in);int pos=Math.max(0,edit.getSelectionStart());edit.getText().insert(pos,"\n"+img+"\n");}
    })));
@@ -556,6 +659,36 @@ final class PaperEditor {
    }));shell.addView(row3);
    dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ static final class InkCanvas extends View {
+  final Bitmap background;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final ArrayList<JSONArray> strokes=new ArrayList<>();JSONArray current;int color=0xffe53935;
+  InkCanvas(Context ctx,Bitmap bg){super(ctx);background=bg;setContentDescription("段落手写区域");}
+  @Override protected void onMeasure(int w,int h){int width=MeasureSpec.getSize(w);float density=getResources().getDisplayMetrics().density;int height=(int)Math.max(96*density,Math.min(320*density,width*(float)background.getHeight()/background.getWidth()));setMeasuredDimension(width,height);}
+  @Override protected void onDraw(Canvas canvas){
+   canvas.drawBitmap(background,null,new Rect(0,0,getWidth(),getHeight()),p);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);
+   for(JSONArray points:strokes)drawStroke(canvas,points);if(current!=null)drawStroke(canvas,current);p.setStyle(Paint.Style.FILL);
+  }
+  void drawStroke(Canvas c,JSONArray points){try{for(int i=1;i<points.length();i++){JSONArray a=points.getJSONArray(i-1),b=points.getJSONArray(i);p.setStrokeWidth((float)(3*getResources().getDisplayMetrics().density*Math.max(.15,(a.getDouble(2)+b.getDouble(2))/2)));c.drawLine((float)(a.getDouble(0)*getWidth()),(float)(a.getDouble(1)*getHeight()),(float)(b.getDouble(0)*getWidth()),(float)(b.getDouble(1)*getHeight()),p);}}catch(Exception ignored){}}
+  void point(MotionEvent e)throws JSONException{current.put(new JSONArray().put(Math.max(0,Math.min(1,e.getX()/getWidth()))).put(Math.max(0,Math.min(1,e.getY()/getHeight()))).put(Math.max(.05f,Math.min(1,e.getPressure()))));}
+  @Override public boolean onTouchEvent(MotionEvent e){try{
+   if(e.getActionMasked()==MotionEvent.ACTION_DOWN){current=new JSONArray();point(e);getParent().requestDisallowInterceptTouchEvent(true);}
+   else if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&current!=null&&current.length()<4999)point(e);
+   else if(e.getActionMasked()==MotionEvent.ACTION_UP&&current!=null){point(e);if(current.length()>=2)strokes.add(current);current=null;}
+   else if(e.getActionMasked()==MotionEvent.ACTION_CANCEL)current=null;invalidate();return true;
+  }catch(Exception ex){current=null;return true;}}
+  JSONArray values()throws JSONException{JSONArray out=new JSONArray();for(JSONArray a:strokes)out.put(new JSONObject().put("points",a).put("color",color).put("width",2.5));return out;}
+  void undo(){if(!strokes.isEmpty()){strokes.remove(strokes.size()-1);invalidate();}}
+ }
+ static void showInkDialog(Home h,Document d,long revision,String blockId,JSONObject loc,JSONObject block,Bitmap page,LinkedEdit callback)throws Exception{
+  JSONArray rect=loc.getJSONArray("rect");int l=Math.max(0,(int)Math.floor(rect.getDouble(0)*page.getWidth())),t=Math.max(0,(int)Math.floor(rect.getDouble(1)*page.getHeight()));
+  int r=Math.min(page.getWidth(),(int)Math.ceil(rect.getDouble(2)*page.getWidth())),b=Math.min(page.getHeight(),(int)Math.ceil(rect.getDouble(3)*page.getHeight()));
+  Bitmap cut=Bitmap.createBitmap(page,l,t,r-l,b-t);int ordinal=loc.getInt("region");InkCanvas canvas=new InkCanvas(h,cut);
+  LinearLayout layout=new LinearLayout(h);layout.setOrientation(1);TextView hint=new TextView(h);hint.setText(block.optBoolean("annotations_need_review",false)?"段落曾重排；旧笔迹未显示，请确认后重新绑定。":"在当前段落画线或圈注，保存后同步渲染到 PDF。");layout.addView(hint);layout.addView(canvas,new LinearLayout.LayoutParams(-1,-2));
+  layout.addView(button(h,"撤回本次一笔",canvas::undo));
+  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("段落手写批注").setView(layout).setNegativeButton("取消",null);
+  builder.setPositiveButton(block.optBoolean("annotations_need_review",false)?"确认旧笔迹位置":"保存",(q,z)->{try{JSONObject out=d.editInk(revision,blockId,ordinal,canvas.values(),block.optBoolean("annotations_need_review",false)?"review":"append");callback.edited(out);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
+  builder.setNeutralButton("撤回已保存一笔",(q,z)->{try{callback.edited(d.editInk(revision,blockId,ordinal,null,"undo"));}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
+  AlertDialog dialog=builder.create();dialog.setOnDismissListener(q->{if(cut!=page)cut.recycle();});dialog.show();
  }
  interface LinkedEdit {void edited(JSONObject state);}
  static void previewLinked(Home h,Document d,int page,LinkedEdit callback)throws Exception{
@@ -585,14 +718,14 @@ final class PaperEditor {
    try{
     if(image.getDrawable()==null)return true;Matrix inverse=new Matrix();if(!image.getImageMatrix().invert(inverse))return true;
     float[] pos={event.getX()-image.getPaddingLeft(),event.getY()-image.getPaddingTop()};inverse.mapPoints(pos);
-    float nx=pos[0]/image.getDrawable().getIntrinsicWidth(),ny=pos[1]/image.getDrawable().getIntrinsicHeight();String hit=null;
+    float nx=pos[0]/image.getDrawable().getIntrinsicWidth(),ny=pos[1]/image.getDrawable().getIntrinsicHeight();String hit=null;JSONObject hitRegion=null;
     for(int i=0;i<locations.length();i++){JSONObject item=locations.getJSONObject(i);if(item.getInt("page")!=page)continue;JSONArray b=item.getJSONArray("rect");
-     if(nx>=b.getDouble(0)&&nx<=b.getDouble(2)&&ny>=b.getDouble(1)&&ny<=b.getDouble(3)){hit=item.getString("block_id");break;}}
+     if(nx>=b.getDouble(0)&&nx<=b.getDouble(2)&&ny>=b.getDouble(1)&&ny<=b.getDouble(3)){hit=item.getString("block_id");hitRegion=item;break;}}
     if(hit==null){Toast.makeText(h,"点击蓝色段落编辑内容",Toast.LENGTH_SHORT).show();return true;}
     JSONObject selected=null;for(int i=0;i<blocks.length();i++)if(hit.equals(blocks.getJSONObject(i).getString("block_id")))selected=blocks.getJSONObject(i);
-    if(selected==null)throw new IOException("内容块已丢失");String id=hit;
+    if(selected==null)throw new IOException("内容块已丢失");String id=hit;final JSONObject inkRegion=hitRegion;final JSONObject chosenBlock=selected;
     EditText value=new EditText(h);value.setSingleLine(false);value.setText(selected.getString("text"));
-    new AlertDialog.Builder(h).setTitle("编辑此段落（更新同一份 Markdown）").setView(value).setNegativeButton("取消",null).setPositiveButton("保存",(q,z)->{
+    new AlertDialog.Builder(h).setTitle("编辑此段落（更新同一份 Markdown）").setView(value).setNegativeButton("取消",null).setNeutralButton("手写批注",(q,z)->{try{showInkDialog(h,d,expected,id,inkRegion,chosenBlock,bitmap,updated->{callback.edited(updated);dialog[0].dismiss();try{previewLinked(h,d,page,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}}).setPositiveButton("保存",(q,z)->{
      try{JSONObject edited=d.updateAnchoredBlock(expected,id,value.getText().toString());callback.edited(edited);dialog[0].dismiss();previewLinked(h,d,page,callback);}
      catch(Exception e){Toast.makeText(h,"未保存："+e.getMessage(),Toast.LENGTH_LONG).show();}
     }).show();

@@ -13,6 +13,24 @@ import java.util.UUID;
 public final class PaperStore extends SQLiteOpenHelper {
  private final Context context;
  private final File vault;
+ interface ImportFault {void hit(String stage)throws IOException;}
+ private ImportFault importFault;
+ // Package-private deterministic failpoint injection. Production never sets a hook.
+ synchronized void setImportFault(ImportFault hook){importFault=hook;}
+ void importPoint(String step)throws IOException{if(importFault!=null)importFault.hit(step);}
+ static final class SourceFailure extends IOException {final String code;SourceFailure(String code,String message){super(message);this.code=code;}SourceFailure(String code,String message,Throwable cause){super(message,cause);this.code=code;}}
+ public static String userError(Throwable error){
+  for(Throwable t=error;t!=null;t=t.getCause()){
+   if(t instanceof SourceFailure)return t.getMessage();
+   if(t instanceof android.database.sqlite.SQLiteFullException||(t instanceof android.system.ErrnoException&&((android.system.ErrnoException)t).errno==android.system.OsConstants.ENOSPC))return "存储空间不足；原有资料及记录仍保留，请释放空间后重试";
+   if(t instanceof InterruptedIOException||t instanceof java.util.concurrent.CancellationException||t instanceof InterruptedException)return "已取消或中断；已完整保存的版本仍可打开";
+   if(t instanceof SecurityException)return "文件权限不足或 PDF 已加密；请重新授权或先解密，再导入";
+   if(t instanceof FileNotFoundException)return "原文件已移动、删除或授权失效；已入库的受管原件仍可回查";
+  }
+  if(error instanceof android.database.sqlite.SQLiteException)return "本地数据库写入失败；请检查空间并重试，已有版本未被覆盖";
+  if(error instanceof IOException)return "文件读取或保存失败；请核对格式、存储空间与权限后重试";
+  return "操作未能完成；请检查资料格式与权限后重试";
+ }
  public PaperStore(Context c) { this(c,"paper-workspace.db"); }
  // Test-only named database is useful for isolated migration and process-reopen probes.
  PaperStore(Context c,String dbName) {
@@ -292,12 +310,31 @@ public final class PaperStore extends SQLiteOpenHelper {
   try(InputStream in=new FileInputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)d.update(b,0,n);}
   return hex(d.digest());
  }
+ static void validateImport(File data,String mime,int pageCount)throws IOException{
+  if("application/pdf".equals(mime)){
+   try(com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(data)){
+    if(doc.isEncrypted())throw new SourceFailure("ENCRYPTED","PDF 已加密；请先在可信工具中解密再导入");
+    if(doc.getNumberOfPages()!=pageCount)throw new SourceFailure("PAGE_COUNT","PDF 页数校验失败；请重新选择原文件");
+   }catch(SourceFailure e){throw e;}catch(com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 已损坏或格式无效，未写入资料库",e);}
+   android.os.ParcelFileDescriptor fd=null;android.graphics.pdf.PdfRenderer renderer=null;
+   try{fd=android.os.ParcelFileDescriptor.open(data,android.os.ParcelFileDescriptor.MODE_READ_ONLY);renderer=new android.graphics.pdf.PdfRenderer(fd);if(renderer.getPageCount()!=pageCount)throw new SourceFailure("PAGE_COUNT","PDF 页数校验失败；请重新选择原文件");}
+   catch(SourceFailure e){throw e;}catch(SecurityException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 无法正常渲染，未写入资料库",e);}
+   finally{if(renderer!=null)renderer.close();else if(fd!=null)fd.close();}
+  }else if(mime.startsWith("image/")){
+   android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeFile(data.getPath(),opts);
+   if(opts.outWidth<=0||opts.outHeight<=0||pageCount!=1)throw new SourceFailure("CORRUPT_IMAGE","图片已损坏或页数无效，未写入资料库");
+  }else if(mime.startsWith("text/")){
+   java.nio.charset.CharsetDecoder decoder=java.nio.charset.StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+   try(java.io.Reader reader=new InputStreamReader(new FileInputStream(data),decoder)){char[] chars=new char[4096];while(reader.read(chars)!=-1){}}
+   catch(java.nio.charset.CharacterCodingException e){throw new SourceFailure("TEXT_ENCODING","文本编码不是有效 UTF-8；请转换编码后重试",e);}
+  }else throw new SourceFailure("FORMAT","不支持此文件格式；请选择 PDF、图片、TXT 或 Markdown");
+ }
  public JSONObject importSource(String workspaceId,Uri uri,String name,String mime,int pageCount)throws Exception{
   str(uri.toString(),"uri");
   try(InputStream in=context.getContentResolver().openInputStream(uri)){
-   if(in==null)throw new IOException("Original unavailable: "+uri);
+   if(in==null)throw new SourceFailure("SOURCE_UNAVAILABLE","无法打开原文件；请检查文件是否已移动");
    return importSource(workspaceId,uri.toString(),name,mime,pageCount,in);
-  }catch(SecurityException e){throw new IOException("Source permission revoked",e);}
+  }catch(SecurityException e){throw new SourceFailure("SOURCE_REVOKED","原文件访问权限已撤回，请重新授权；已有受管原件不受影响",e);}
  }
  public JSONObject importSource(String workspaceId,String uri,String name,String mime,int pageCount,File file)throws Exception{
   try(InputStream in=new FileInputStream(file)){return importSource(workspaceId,uri,name,mime,pageCount,in);}
@@ -309,12 +346,14 @@ public final class PaperStore extends SQLiteOpenHelper {
   File temp=File.createTempFile("import-",".tmp",vault);String hash;long size=0;
   try{
    MessageDigest d=MessageDigest.getInstance("SHA-256");
-   try(FileOutputStream out=new FileOutputStream(temp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Import cancelled");out.write(b,0,n);d.update(b,0,n);size+=n;}out.getFD().sync();}
-   if(size==0)throw new IOException("Empty source");
+   try(FileOutputStream out=new FileOutputStream(temp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Import cancelled");importPoint("copy");out.write(b,0,n);d.update(b,0,n);size+=n;}importPoint("fsync");out.getFD().sync();}
+   if(size==0)throw new SourceFailure("EMPTY","资料为空，无法导入");
+   validateImport(temp,mime,pageCount);
    hash=hex(d.digest());File dest=new File(vault,hash);
    SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
    try{
     JSONObject found=one(db,"SELECT * FROM versions WHERE workspace_id=? AND sha256=?",workspaceId,hash);
+    importPoint("publish");
     if(!dest.isFile()){
      if(!temp.renameTo(dest))throw new IOException("Cannot commit original copy");
     }else if(!hash.equals(sha(dest)))throw new IOException("Managed original integrity failure");
@@ -328,9 +367,9 @@ public final class PaperStore extends SQLiteOpenHelper {
     if(source==null)db.insertOrThrow("sources",null,values("source_id",sid,"workspace_id",workspaceId,"uri",uri));
     db.insertOrThrow("versions",null,values("version_id",vid,"source_id",sid,"workspace_id",workspaceId,"uri",uri,"name",name,"mime",mime,"sha256",hash,"local_path",dest.getAbsolutePath(),"page_count",pageCount,"byte_count",size,"created_at",now()));
     for(int p=0;p<pageCount;p++)db.insertOrThrow("pages",null,values("version_id",vid,"page",p,"page_id",id()));
-    JSONObject result=get(db,"versions","version_id",vid);result.put("reused",false);db.setTransactionSuccessful();return result;
+    JSONObject result=get(db,"versions","version_id",vid);result.put("reused",false);importPoint("before_commit");db.setTransactionSuccessful();return result;
    }finally{db.endTransaction();}
-  }finally{if(temp.exists())temp.delete();}
+  }catch(SecurityException e){throw new SourceFailure("SOURCE_REVOKED","原文件访问权限已撤回，请重新授权；已有受管原件不受影响",e);}finally{if(temp.exists())temp.delete();}
  }
  public synchronized JSONObject startJob(String versionId,String kind)throws Exception{
   getVersion(versionId);str(kind,"kind");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
