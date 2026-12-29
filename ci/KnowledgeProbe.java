@@ -1,10 +1,19 @@
 package studio.paper.workspace;
 import org.json.*;
 import java.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 
 /** Instrumented module test: invoke on synthetic workspace (not user content). */
 final class KnowledgeProbe {
  static void check(boolean result,String msg){if(!result)throw new AssertionError(msg);}
+ static JSONObject cited(PaperStore store,String workspace,String filename,String text)throws Exception{
+  JSONObject v=store.importSource(workspace,"urn:probe:"+UUID.randomUUID(),filename,"text/plain",1,new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
+  JSONObject a=store.saveAnchor(v.getString("version_id"),0,new JSONArray().put(new JSONArray().put(0.1).put(0.1).put(0.7).put(0.2)),text,"source context",0,text.length());
+  JSONObject d=store.createDraft(workspace,"human",text,new JSONArray().put(a.getString("anchor_id")));
+  return store.confirmBlock(PaperKnowledge.id(d),d.getLong("revision"),UUID.randomUUID().toString());
+ }
+ static Set<String> ids(JSONArray a)throws Exception{Set<String> out=new HashSet<>();for(int i=0;i<a.length();i++)out.add(a.getJSONObject(i).getString("anchor_id"));return out;}
  static void run(PaperStore store,String workspace)throws Exception{
   PaperKnowledge k=new PaperKnowledge(store,workspace);
   String token=UUID.randomUUID().toString();
@@ -53,6 +62,32 @@ final class KnowledgeProbe {
   JSONObject backup=k.backupMetadata();k.untag(A,"wrong");k.restoreMetadata(backup);check(k.tags(A).length()==1,"metadata restore");
   k.property(A,"status","new");boolean failed=false;try{k.restoreMetadata(backup);}catch(IllegalStateException e){failed=true;}check(failed,"metadata conflicting restore blocked");
   check(k.view("board").length()>=2&&k.view("calendar").length()>=2,"view projection");
+  // Two independent immutable originals, multi-source card, backlink deletion and split.
+  JSONObject ca=cited(store,workspace,"a-source.txt","alpha source "+token),cb=cited(store,workspace,"b-source.txt","beta source "+token);
+  String C=PaperKnowledge.id(ca),D=PaperKnowledge.id(cb);
+  JSONArray as=k.sources(C),bs=k.sources(D);String va=as.getJSONObject(0).getString("version_id"),vb=bs.getJSONObject(0).getString("version_id");
+  check(!va.equals(vb),"distinct source version identities");
+  Set<String> expected=new HashSet<>(ids(as));expected.addAll(ids(bs));check(expected.size()==2,"two source anchors");
+  byte[] beforeA=java.nio.file.Files.readAllBytes(store.openOriginal(va).toPath()),beforeB=java.nio.file.Files.readAllBytes(store.openOriginal(vb).toPath());
+  JSONObject multi=k.compose("two sources",Arrays.asList(C,D));String M=PaperKnowledge.id(multi);
+  check(ids(k.sources(M)).equals(expected),"multi-source card exact anchors");
+  k.move(M,A,2,multi.getLong("revision"));check(ids(k.sources(M)).equals(expected),"move retains exact sources");
+  JSONArray halves=k.split(M,12);
+  for(int j=0;j<halves.length();j++)check(ids(k.sources(PaperKnowledge.id(halves.getJSONObject(j)))).equals(expected),"split retains inherited source anchors");
+  k.link(A,M,"embed");check(k.relations(M).toString().contains("embed"),"embedded backlink");
+  k.unlink(A,M,"embed");check(k.block(M)!=null&&ids(k.sources(M)).equals(expected),"remove embed retains content and anchors");
+  check(Arrays.equals(beforeA,java.nio.file.Files.readAllBytes(store.openOriginal(va).toPath()))&&Arrays.equals(beforeB,java.nio.file.Files.readAllBytes(store.openOriginal(vb).toPath())),"linked originals unchanged");
+  JSONObject bundle=k.provenanceBundle("two sources",Collections.singletonList(M));
+  JSONObject p=bundle.getJSONArray("blocks").getJSONObject(0);
+  check(ids(p.getJSONArray("anchors")).equals(expected),"export provenance has both source IDs");
+  check(bundle.getString("markdown").contains("a-source.txt")&&bundle.getString("markdown").contains("b-source.txt"),"export readable source citations");
+  check(bundle.getString("markdown").split("\n",-1).length==bundle.getJSONArray("line_sources").length(),"export line-source alignment");
+  k.setFolder(A,"英语/错题");check(k.documentTree().getJSONArray("notes").toString().contains("英语/错题"),"nested note folder stored");
+  boolean badFolder=false;try{k.setFolder(A,"../escape");}catch(IllegalArgumentException e){badFolder=true;}check(badFolder,"unsafe path rejected");
+  JSONArray docs=k.documentTree().getJSONArray("documents");check(docs.length()>=2&&docs.toString().contains(va)&&docs.toString().contains(vb),"source document version tree");
+  JSONObject neighboring=k.context("no matching text 13e8", "",new JSONArray().put(C),100000);
+  JSONArray adjacent=neighboring.getJSONArray("blocks");check(adjacent.length()>1&&C.equals(adjacent.getJSONObject(0).getString("block_id")),"selected first then source neighbor");
+  boolean outside=false;PaperKnowledge other=new PaperKnowledge(store,workspace+"-other");String O=PaperKnowledge.id(other.note("outside"));try{k.context("", "",new JSONArray().put(O),2000);}catch(SecurityException e){outside=true;}check(outside,"selection from other workspace rejected");
   PaperKnowledge reopened=new PaperKnowledge(store,workspace);
   check(reopened.tags(A).length()==1&&reopened.history(A).length()==1,"persistent records");
   check(reopened.search(revised,"",20).length()>=1,"index survives re-open");
