@@ -56,6 +56,7 @@ final class PaperModelAiProbe {
    check(snap.candidates.length()==2&&snap.manual.contains("f2")&&!snap.candidates.toString().contains("secret"));
    PaperModelAi.Snapshot narrowed=PaperModelAi.capture(s,w,vid,0,7,new JSONArray().put("f2"),true);check(narrowed.candidates.length()==1&&narrowed.text("f2").equals("existing manual draft"));
    PaperModelAi.verify(s,snap);
+   JSONArray modelOutput;
    try(ServerSocket server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){
     server.setSoTimeout(8000);AtomicReference<Throwable> failure=new AtomicReference<>();
     Thread fixture=new Thread(()->{
@@ -72,17 +73,37 @@ final class PaperModelAiProbe {
       OutputStream out=incoming.getOutputStream();out.write(("HTTP/1.1 200 OK\r\nContent-Length: "+response.length+"\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));out.write(response);out.flush();
      }catch(Throwable e){failure.set(e);}
     });fixture.start();
-    JSONArray proposal=PaperModelClient.request(cfg,snap.candidates,"选择生词",(config,body)->exchange(server.getLocalPort(),config,body));fixture.join(8000);
-    if(failure.get()!=null)throw new AssertionError(failure.get());check(!fixture.isAlive()&&proposal.length()==1&&proposal.getJSONObject(0).getString("id").equals("f1"));
+    modelOutput=PaperModelClient.request(cfg,snap.candidates,"选择生词",(config,body)->exchange(server.getLocalPort(),config,body));fixture.join(8000);
+    if(failure.get()!=null)throw new AssertionError(failure.get());check(!fixture.isAlive()&&modelOutput.length()==1&&modelOutput.getJSONObject(0).getString("id").equals("f1"));
    }
    Set<String> allowed=new HashSet<>(Arrays.asList("f1","f2"));
    denied(()->PaperModelClient.validate("{\"candidates\":[{\"id\":\"secret\",\"reason\":\"wrong scope\"}]}",allowed));
    denied(()->PaperModelClient.validate("{\"candidates\":[{\"id\":\"f1\",\"id\":\"f2\",\"reason\":\"dup\"}]}",allowed));
    denied(()->PaperModelClient.validate("{candidates:[]}",allowed));
    denied(()->PaperModelClient.validate("{\"candidates\":[{\"id\":\"f1\",\"reason\":\"ok\",\"text\":\"injected\"}]}",allowed));
+   final Runnable[] approveCallback={null};
+   PaperWorkspaceBackend backend=new PaperWorkspaceBackend(s,w,vid,new PaperWorkspaceBackend.Host(){
+    public JSONArray selectedIds(){return new JSONArray().put("f2");}
+    public void confirm(String id,String title,JSONObject preview,Runnable approve,Runnable reject){approveCallback[0]=approve;}
+    public JSONObject recognizePage(String version,int page){throw new UnsupportedOperationException();}
+    public JSONObject approveAttachment(JSONObject args){throw new UnsupportedOperationException();}
+    public JSONObject approveExport(JSONObject args){throw new UnsupportedOperationException();}
+   });
+   WorkspaceMcp grant=new WorkspaceMcp(backend,w,vid,true);
+   try{
+    long batch=grant.call("get_selection",Mcp.obj("limit",1)).getLong("revision");
+    JSONArray selectedIds=new JSONArray().put(modelOutput.getJSONObject(0).getString("id"));
+    JSONObject proposal=Mcp.obj("operation_id","model-approved-fixture","expected_revision",batch,"candidate_ids",selectedIds,"reason",modelOutput.getJSONObject(0).getString("reason"));
+    check("pending".equals(grant.call("propose_selection",proposal).getString("state")));check(s.listBlocks(w,false).length()==1);
+    approveCallback[0].run();JSONObject receipt=null;
+    for(int i=0;i<150;i++){receipt=grant.call("change_status",Mcp.obj("operation_id","model-approved-fixture"));if("applied".equals(receipt.getString("state")))break;Thread.sleep(20);}
+    check(receipt!=null&&"applied".equals(receipt.getString("state"))&&s.listBlocks(w,false).length()==2);
+    String generated=receipt.getJSONObject("result").getJSONArray("blocks").getJSONObject(0).getString("block_id");
+    check("authorized".equals(s.getBlock(generated).getString("text"))&&vid.equals(s.getSources(generated).getJSONObject(0).getString("version_id")));
+   }finally{grant.close();}
    s.replaceFragments(vid,0,"fixture","2",new JSONArray().put(Mcp.obj("fragment_id","f1","original_text","changed","confidence",0.99,"rects",rect)));
    denied(()->PaperModelAi.verify(s,snap));
-   check(s.getBlock(draft.getString("block_id")).getString("text").equals("existing manual draft")&&s.listBlocks(w,false).length()==1);
+   check(s.getBlock(draft.getString("block_id")).getString("text").equals("existing manual draft")&&s.listBlocks(w,false).length()==2);
    android.util.Log.i("PaperProbe","PAPER_MODEL_HTTP_OK: encrypted credential, scoped actual HTTP fixture, strict candidates, stale recognition refusal, manual draft untouched");
   }finally{try{cfgs.clear();}finally{s.close();c.deleteDatabase(database);}}
  }
