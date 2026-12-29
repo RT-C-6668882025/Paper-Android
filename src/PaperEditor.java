@@ -309,7 +309,7 @@ final class PaperEditor {
   void publish(JSONObject state)throws Exception{
    File ver=new File(versions,Long.toString(state.getLong("revision")));if(!ver.mkdirs()&&!ver.isDirectory())throw new IOException("版本目录无法创建");
    String md=toMarkdown(state.getJSONArray("blocks"));
-   File pdf=new File(ver,"document.pdf");render(md,assets,pdf);
+   File pdf=new File(ver,"document.pdf");JSONArray layout=renderLayout(state.getJSONArray("blocks"),assets,pdf);state.put("layout",layout);
    write(new File(ver,"document.md"),md.getBytes(StandardCharsets.UTF_8));
    write(new File(ver,"state.json"),state.toString().getBytes(StandardCharsets.UTF_8));
    write(head,state.toString().getBytes(StandardCharsets.UTF_8));
@@ -339,7 +339,7 @@ final class PaperEditor {
   final PDDocument pdf=new PDDocument();PDPageContentStream stream;PDType0Font unicode;
   final HashMap<Integer,Float> widths=new HashMap<>();
   static final int WIDTH=595,HEIGHT=842,MARGIN=42,INNER=WIDTH-MARGIN*2;
-  float y;
+  float y;int pageNumber=-1;String blockId;final JSONArray locations=new JSONArray();
   Renderer()throws IOException{try{next();}catch(IOException e){pdf.close();throw e;}}
   PDType0Font font()throws IOException{
    if(unicode==null)try(InputStream in=PDFBoxResourceLoader.getStream("fonts/PaperSansSC-Regular.ttf")){unicode=PDType0Font.load(pdf,in,true);}
@@ -348,7 +348,7 @@ final class PaperEditor {
   void next()throws IOException{
    if(stream!=null){stream.close();stream=null;}
    PDPage page=new PDPage(new PDRectangle(WIDTH,HEIGHT));pdf.addPage(page);
-   stream=new PDPageContentStream(pdf,page);y=MARGIN;
+   stream=new PDPageContentStream(pdf,page);y=MARGIN;pageNumber++;
   }
   float width(int cp)throws IOException{
    Float known=widths.get(cp);if(known!=null)return known;
@@ -371,6 +371,9 @@ final class PaperEditor {
     out.add(text.substring(start,pos));start=pos;
    }return out;
   }
+  void mark(float left,float top,float right,float bottom)throws IOException{
+   if(blockId==null)return;try{locations.put(new JSONObject().put("block_id",blockId).put("page",pageNumber).put("rect",new JSONArray().put((double)(left/WIDTH)).put((double)(top/HEIGHT)).put((double)(Math.min(WIDTH,right)/WIDTH)).put((double)(Math.min(HEIGHT,bottom)/HEIGHT))));}catch(JSONException e){throw new IOException("布局记录失败",e);}
+  }
   void line(String value,float x,float top,float size)throws IOException{
    if(value.isEmpty())return;
    stream.beginText();try{
@@ -381,13 +384,13 @@ final class PaperEditor {
   void text(String text,float size,boolean bold)throws IOException{
    float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();y+=10;return;}
    for(String piece:wrap(text,INNER,size)){
-    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);y+=step;
+    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);mark(MARGIN,y,WIDTH-MARGIN,y+step);y+=step;
    }y+=6;
   }
   void image(Bitmap b)throws IOException{
    float scale=Math.min((float)INNER/b.getWidth(),(HEIGHT-2*MARGIN-12f)/b.getHeight());
    float w=b.getWidth()*scale,h=b.getHeight()*scale;if(y+h>HEIGHT-MARGIN)next();
-   stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);y+=h+8;
+   stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);mark(MARGIN,y,MARGIN+w,y+h);y+=h+8;
   }
   void table(String row)throws IOException{
    String cleaned=row.trim();if(cleaned.startsWith("|"))cleaned=cleaned.substring(1);if(cleaned.endsWith("|"))cleaned=cleaned.substring(0,cleaned.length()-1);
@@ -404,7 +407,7 @@ final class PaperEditor {
      float x=MARGIN+col*cellWidth;stream.setStrokingColor(205,205,205);stream.setLineWidth(.5f);stream.addRect(x,HEIGHT-y-h,cellWidth,h);stream.stroke();
      List<String> lines=all.get(col);for(int k=0;k<n&&start+k<lines.size();k++)line(lines.get(start+k),x+4,y+4+k*step,size);
     }
-    y+=h;start+=n;if(start<count)next();
+    mark(MARGIN,y,WIDTH-MARGIN,y+h);y+=h;start+=n;if(start<count)next();
    }
   }
   void finish(File dest)throws IOException{
@@ -415,16 +418,25 @@ final class PaperEditor {
   }
   public void close()throws IOException{try{if(stream!=null)stream.close();}finally{pdf.close();}}
  }
- static void render(String md,File assets,File dest)throws IOException{
+ static void renderLiteral(String text,File dest)throws IOException{
+  try(Renderer r=new Renderer()){for(String line:text.replace("\r\n","\n").replace('\r','\n').split("\\n",-1))r.text(line,13,false);r.finish(dest);}
+ }
+ static JSONArray renderLayout(JSONArray blocks,File assets,File dest)throws IOException{
   try(Renderer r=new Renderer()){
-   for(String line:md.split("\\n",-1)){
-    Matcher m=IMAGE.matcher(line);
-    if(m.matches()){Bitmap b=BitmapFactory.decodeFile(new File(assets,m.group(2)).getPath());if(b==null)throw new IOException("attachment missing: "+m.group(2));try{r.image(b);}finally{b.recycle();}}
-    else if(line.startsWith("|")&&line.contains("|"))r.table(line);
-    else if(line.matches("^#{1,6} .*$")){int n=line.indexOf(' ');r.text(line.substring(n+1),n==1?22:n==2?18:15,true);}
-    else r.text(line.startsWith("- ")?"• "+line.substring(2):line,13,false);
-   }r.finish(dest);
-  }
+   for(int i=0;i<blocks.length();i++){
+    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");renderLine(r,block.getString("text"),assets);
+   }r.finish(dest);return r.locations;
+  }catch(JSONException e){throw new IOException("内容块无效",e);}
+ }
+ static void render(String md,File assets,File dest)throws IOException{
+  try(Renderer r=new Renderer()){for(String line:md.split("\\n",-1))renderLine(r,line,assets);r.finish(dest);}
+ }
+ static void renderLine(Renderer r,String line,File assets)throws IOException{
+   Matcher m=IMAGE.matcher(line);
+   if(m.matches()){Bitmap b=BitmapFactory.decodeFile(new File(assets,m.group(2)).getPath());if(b==null)throw new IOException("attachment missing: "+m.group(2));try{r.image(b);}finally{b.recycle();}}
+   else if(line.startsWith("|")&&line.contains("|"))r.table(line);
+   else if(line.matches("^#{1,6} .*$")){int n=line.indexOf(' ');r.text(line.substring(n+1),n==1?22:n==2?18:15,true);}
+   else r.text(line.startsWith("- ")?"• "+line.substring(2):line,13,false);
  }
  interface OnExport {void export(Document document);}
  interface ExportHandler {void export(Document document,String kind);}
@@ -507,7 +519,8 @@ final class PaperEditor {
     jumping[0]=true;dialog.dismiss();source.show(d,b.getString("block_id"));
    }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row);
    LinearLayout row2=new LinearLayout(h);row2.addView(button(h,"预览 PDF",()->{try{
-    File temp=new File(d.directory,"preview.pdf");render(edit.getText().toString(),d.assets,temp);preview(h,temp,0);
+    if(!edit.getText().toString().equals(d.markdown())){header.setText("先保存，再在 PDF 上点选段落编辑");return;}
+    previewLinked(h,d,0,newState->{try{revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · PDF 与 Markdown 同步 r"+revision[0]);}catch(Exception e){header.setText(e.getMessage());}});
    }catch(Exception e){header.setText("预览失败："+e.getMessage());}}));
    row2.addView(button(h,"版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
@@ -541,6 +554,54 @@ final class PaperEditor {
    }));shell.addView(row3);
    dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
+ }
+ interface LinkedEdit {void edited(JSONObject state);}
+ static void previewLinked(Home h,Document d,int page,LinkedEdit callback)throws Exception{
+  JSONObject state=d.get();long expected=state.getLong("revision");File file=d.currentPdf();
+  JSONArray layout=state.optJSONArray("layout");
+  if(layout==null){file=new File(d.directory,"preview.pdf");layout=renderLayout(state.getJSONArray("blocks"),d.assets,file);}
+  final JSONArray locations=layout,blocks=state.getJSONArray("blocks");final Bitmap bitmap;final int count;
+  ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer;
+  try{renderer=new PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
+  try(PdfRenderer r=renderer;PdfRenderer.Page p=r.openPage(page)){
+   count=r.getPageCount();bitmap=Bitmap.createBitmap(p.getWidth()*2,p.getHeight()*2,Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);p.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+  }
+  final AlertDialog[] dialog={null};
+  ImageView image=new ImageView(h){
+   final Paint overlay=new Paint();
+   @Override protected void onDraw(Canvas canvas){
+    super.onDraw(canvas);if(getDrawable()==null)return;
+    int w=getDrawable().getIntrinsicWidth(),hh=getDrawable().getIntrinsicHeight();
+    canvas.save();canvas.translate(getPaddingLeft(),getPaddingTop());canvas.concat(getImageMatrix());overlay.setColor(0x2252aaff);
+    try{for(int i=0;i<locations.length();i++){JSONObject item=locations.getJSONObject(i);if(item.getInt("page")!=page)continue;JSONArray box=item.getJSONArray("rect");canvas.drawRect((float)box.getDouble(0)*w,(float)box.getDouble(1)*hh,(float)box.getDouble(2)*w,(float)box.getDouble(3)*hh,overlay);}}
+    catch(Exception ignored){}canvas.restore();
+   }
+  };
+  image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setContentDescription("PDF 页面，可点击蓝色段落编辑");
+  image.setOnTouchListener((view,event)->{
+   if(event.getAction()!=android.view.MotionEvent.ACTION_UP)return true;
+   try{
+    if(image.getDrawable()==null)return true;Matrix inverse=new Matrix();if(!image.getImageMatrix().invert(inverse))return true;
+    float[] pos={event.getX()-image.getPaddingLeft(),event.getY()-image.getPaddingTop()};inverse.mapPoints(pos);
+    float nx=pos[0]/image.getDrawable().getIntrinsicWidth(),ny=pos[1]/image.getDrawable().getIntrinsicHeight();String hit=null;
+    for(int i=0;i<locations.length();i++){JSONObject item=locations.getJSONObject(i);if(item.getInt("page")!=page)continue;JSONArray b=item.getJSONArray("rect");
+     if(nx>=b.getDouble(0)&&nx<=b.getDouble(2)&&ny>=b.getDouble(1)&&ny<=b.getDouble(3)){hit=item.getString("block_id");break;}}
+    if(hit==null){Toast.makeText(h,"点击蓝色段落编辑内容",Toast.LENGTH_SHORT).show();return true;}
+    JSONObject selected=null;for(int i=0;i<blocks.length();i++)if(hit.equals(blocks.getJSONObject(i).getString("block_id")))selected=blocks.getJSONObject(i);
+    if(selected==null)throw new IOException("内容块已丢失");String id=hit;
+    EditText value=new EditText(h);value.setSingleLine(false);value.setText(selected.getString("text"));
+    new AlertDialog.Builder(h).setTitle("编辑此段落（更新同一份 Markdown）").setView(value).setNegativeButton("取消",null).setPositiveButton("保存",(q,z)->{
+     try{JSONObject edited=d.updateAnchoredBlock(expected,id,value.getText().toString());callback.edited(edited);dialog[0].dismiss();previewLinked(h,d,page,callback);}
+     catch(Exception e){Toast.makeText(h,"未保存："+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }).show();
+   }catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
+   return true;
+  });
+  ScrollView sc=new ScrollView(h);sc.addView(image);
+  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton("返回 Markdown",null);
+  if(page>0)builder.setNegativeButton("上一页",(q,z)->{try{previewLinked(h,d,page-1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
+  if(page+1<count)builder.setPositiveButton("下一页",(q,z)->{try{previewLinked(h,d,page+1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
+  dialog[0]=builder.create();dialog[0].setOnDismissListener(q->{image.setImageDrawable(null);bitmap.recycle();});dialog[0].show();
  }
  static void preview(Context context,File pdf,int page)throws IOException{
   try(ParcelFileDescriptor p=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer=new PdfRenderer(p);PdfRenderer.Page pr=renderer.openPage(page)){
