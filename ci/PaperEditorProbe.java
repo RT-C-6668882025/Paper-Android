@@ -48,6 +48,13 @@ final class PaperEditorProbe {
   java.util.Set<String> entries=new java.util.HashSet<>();
   try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundle.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)entries.add(entry.getName());}
   require(entries.contains("document.md")&&entries.contains("document.pdf")&&entries.contains("state.json")&&entries.stream().anyMatch(s->s.startsWith("assets/")),"portable bundle");
+  File original=new File(root,"original.pdf");
+  try(PDDocument doc=new PDDocument()){com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(p);try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream stream=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,p)){stream.beginText();stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,16);stream.newLineAtOffset(40,700);stream.showText("hello");stream.endText();}doc.save(original);}
+  File candidate=new File(root,"guarded.pdf");PaperPdfEdit.Preview result=PaperPdfEdit.preview(original,0,0,"hello","world",new android.graphics.RectF(.05f,.08f,.24f,.16f),candidate);require(result.changedPixels>0,"safe original replacement");
+  require(Engine.text(original,0,-1,null,null).get(0).equals("hello"),"original immutable");
+  require(Engine.text(candidate,0,-1,null,null).get(0).equals("world"),"preview content");
+  File overflow=new File(root,"overflow.pdf");try{PaperPdfEdit.preview(original,0,0,"hello","a long replacement phrase that will overflow the selected original region",new android.graphics.RectF(.05f,.08f,.12f,.16f),overflow);throw new AssertionError("overflow accepted");}catch(IOException expected){}
+  require(!overflow.exists(),"no failed output");
   android.util.Log.i("PaperEditorProbe","P1 renderer/history/draft/export assertions passed");
  }
 }
