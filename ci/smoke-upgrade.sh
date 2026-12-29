@@ -17,6 +17,7 @@ adb uninstall studio.paper.probe
 adb uninstall studio.paper.workspace
 adb shell svc wifi disable
 adb shell svc data disable
-bash ci/smoke.sh
+adb shell cmd connectivity airplane-mode enable || true
+REQUIRE_OFFLINE=true bash ci/smoke.sh
 cp results.txt smoke-evidence/offline-results.txt
 adb logcat -d -s PaperProbe:I -v raw > smoke-evidence/module-log.txt || true

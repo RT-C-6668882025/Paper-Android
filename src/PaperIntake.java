@@ -219,7 +219,7 @@ final class PaperIntake {
     StringBuilder context=new StringBuilder();if(snapshot!=null&&snapshot.index==pg)for(PaperRecognition.Word w:snapshot.words){if(context.length()>0)context.append(' ');context.append(w.text);if(context.length()>5000)break;}
     JSONObject a=store.saveAnchor(vid,pg,rects,originalText,context.toString(),-1,-1);
     String aid=a.getString("anchor_id");
-    if(region!=null)store.markRegionAnchor(aid,rect(region));
+    if(region!=null){store.markRegionAnchor(aid,rect(region));if(polygon!=null&&polygon.size()>=3){JSONArray points=new JSONArray();for(PointF pt:polygon)points.put(new JSONArray().put(pt.x).put(pt.y));store.markRegionPolygon(aid,points);}}
     JSONArray blocks=store.listBlocks(ws,false);
     JSONObject old=null;
     for(int j=0;j<blocks.length();j++){

@@ -108,13 +108,14 @@ public class Probe extends Instrumentation {
    doc.save(f);
   }
  }
- public void onCreate(Bundle b){super.onCreate(b);start();}
+ boolean requireOffline; public void onCreate(Bundle b){super.onCreate(b);requireOffline=b!=null&&"true".equals(b.getString("require_offline"));start();}
+ void verifyOffline(android.content.Context ctx)throws Exception{if(!requireOffline)return;android.net.ConnectivityManager cm=(android.net.ConnectivityManager)ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);if(cm==null)throw new AssertionError("OFFLINE_NETWORK_STATE_UNAVAILABLE");for(int i=0;i<30;i++){android.net.Network active=cm.getActiveNetwork();android.net.NetworkCapabilities cap=active==null?null:cm.getNetworkCapabilities(active);if(active==null||cap==null||!cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)){android.util.Log.i("PaperProbe","PAPER_OFFLINE_NETWORK_OK");return;}Thread.sleep(1000);}throw new AssertionError("OFFLINE_NETWORK_STILL_ACTIVE");}
  interface ProbeStep{void run()throws Exception;}
  static void probe(String name,StringBuilder failures,ProbeStep step){try{step.run();android.util.Log.i("PaperProbe",name+" PASS");}catch(Throwable e){String error=name+" FAIL: "+android.util.Log.getStackTraceString(e);android.util.Log.e("PaperProbe",error);failures.append(error).append("\n");}}
  public void onStart(){
   Bundle result=new Bundle();
   try{
-   android.content.Context ctx=getTargetContext();
+   android.content.Context ctx=getTargetContext(); verifyOffline(ctx);
    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx);
    File root=ctx.getCacheDir();
    File a=new File(root,"a.pdf"),b=new File(root,"b.pdf"),c=new File(root,"c.pdf");
@@ -142,7 +143,7 @@ public class Probe extends Instrumentation {
    probe("ink",failures,()->InkProbe.run(ctx));
    probe("intake-ui",failures,()->IntegrationProbe.run(this,ctx));
    if(failures.length()>0)throw new AssertionError(failures.toString());
-   result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK PAPER_MODULES_OK");
+   result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK PAPER_MODULES_OK"+(requireOffline?" PAPER_OFFLINE_NETWORK_OK":""));
   }catch(Throwable e){result.putString("status",android.util.Log.getStackTraceString(e));}
   finish(0,result);
  }

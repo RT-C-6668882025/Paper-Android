@@ -12,10 +12,10 @@ import java.util.zip.*;
 
 /** Portable, strictly scoped source-workspace archive. Never executes archived SQL. */
 final class PaperStoreArchive {
- static final int FORMAT=1;
+ static final int FORMAT=3;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
  static final int MAX_ENTRIES=10000;
- static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
+ static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
  static final String[] KNOW={"knowledge_props","knowledge_tags","knowledge_links","knowledge_derivations","knowledge_reviews","knowledge_review_log"};
  static final String V="version_id IN (SELECT version_id FROM versions WHERE workspace_id=?)";
  static final String B="block_id IN (SELECT block_id FROM blocks WHERE workspace_id=?)";
@@ -30,6 +30,7 @@ final class PaperStoreArchive {
   add("fragments",V,"fragment_id version_id page engine engine_version original_text confidence reading_order rects");
   add("anchors",V,"anchor_id version_id page rects original_text context char_start char_end offset_encoding");
   add("anchor_regions",A,"anchor_id rect");
+  add("anchor_polygons",A,"anchor_id points");
   add("blocks","workspace_id=?","block_id workspace_id parent_id position type original_text text author status revision created_at updated_at");
   add("block_anchors",B,"block_id anchor_id");
   add("revisions",B,"block_id revision text author status parent_id position updated_at");
@@ -43,6 +44,7 @@ final class PaperStoreArchive {
   add("knowledge_derivations","child_id IN (SELECT block_id FROM blocks WHERE workspace_id=?)","child_id parent_id parent_revision");
   add("knowledge_reviews",B,"block_id prompt due repetitions interval_days ease");
   add("knowledge_review_log",B,"event_id block_id rating at");
+  add("paper_ink",V,"version_id page revision strokes undo_log redo_log updated_at");
  }
  static void add(String t,String where,String cols){WHERE.put(t,where);COLS.put(t,cols.split(" "));}
  static void need(boolean cond,String msg)throws IOException{if(!cond)throw new IOException(msg);}
@@ -74,13 +76,31 @@ final class PaperStoreArchive {
  static void zipBytes(ZipOutputStream zip,String name,byte[] bytes)throws IOException{zip.putNextEntry(new ZipEntry(name));zip.write(bytes);zip.closeEntry();}
  static void zipFile(ZipOutputStream zip,String name,File f)throws IOException{zip.putNextEntry(new ZipEntry(name));try(InputStream in=new FileInputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)zip.write(b,0,n);}zip.closeEntry();}
  static void workspaceId(String ws)throws IOException{need(ws!=null&&ws.matches("[A-Za-z0-9_-]{1,128}"),"Invalid workspace ID");}
- static JSONObject exportWorkspace(PaperStore store,String ws,File dest)throws Exception {
+ static Object editorLock(){try{return Class.forName("studio.paper.workspace.PaperEditor");}catch(ClassNotFoundException e){return PaperStoreArchive.class;}}
+ static File composer(PaperStore s,String ws){return new File(new File(s.appContext().getFilesDir(),"composer"),ws);}
+ static boolean composerPath(String name){return name.matches("[A-Za-z0-9_-]{1,128}/(?:head\\.json(?:\\.bak)?|draft\\.json(?:\\.bak)?|assets/[A-Za-z0-9_.-]{1,128}|conflicts/[A-Za-z0-9_-]{1,128}\\.json(?:\\.bak)?|versions/[0-9]+/(?:state\\.json(?:\\.bak)?|document\\.md(?:\\.bak)?|document\\.pdf(?:\\.bak)?))")&&!name.contains("..");}
+ static void collectComposer(File base,File f,Map<String,File> out)throws Exception{
+  String prefix=base.getCanonicalPath()+File.separator,absolute=base.getAbsolutePath()+File.separator;
+  need(f.getAbsolutePath().startsWith(absolute),"Composer path outside requested workspace");
+  String path=f.getAbsolutePath().substring(absolute.length()).replace(File.separatorChar,'/');
+  need(f.getCanonicalPath().equals(prefix+path.replace('/',File.separatorChar)),"Composer directory traversal or symlink");
+  if(f.isDirectory()){File[] children=f.listFiles();need(children!=null,"Composer directory cannot be listed");for(File child:children)collectComposer(base,child,out);}
+  else if(f.isFile()){
+   if(path.endsWith("/preview.pdf")||path.endsWith(".tmp")||path.endsWith(".new"))return;
+   need(composerPath(path),"Unknown composer file: "+path);
+   need(out.put(path,f)==null,"Duplicate composer file");
+  }
+ }
+ static JSONObject exportWorkspace(PaperStore store,String ws,File dest)throws Exception{
+  synchronized(editorLock()){return exportLocked(store,ws,dest);}
+ }
+ private static JSONObject exportLocked(PaperStore store,String ws,File dest)throws Exception {
   workspaceId(ws);need(dest!=null&&!dest.exists(),"Backup target already exists");
   File parent=dest.getAbsoluteFile().getParentFile();need(parent!=null&&parent.isDirectory(),"Backup folder unavailable");
   File tmp=File.createTempFile("paper-backup-",".tmp",parent);
   SQLiteDatabase db=store.getReadableDatabase();db.beginTransaction();
   try{
-   JSONObject tables=new JSONObject();JSONObject manifest=new JSONObject().put("format","paper-source-workspace").put("schema_version",FORMAT).put("workspace_id",ws).put("created_at",System.currentTimeMillis()).put("tables",tables).put("includes_composer",false);
+   JSONObject tables=new JSONObject();JSONObject manifest=new JSONObject().put("format","paper-source-workspace").put("schema_version",FORMAT).put("workspace_id",ws).put("created_at",System.currentTimeMillis()).put("tables",tables).put("includes_composer",true);
    for(String t:WHERE.keySet())tables.put(t,rows(db,t,ws));
    need(tables.getJSONArray("workspaces").length()==1,"Workspace not found");
    JSONArray versions=tables.getJSONArray("versions");JSONObject originals=new JSONObject();manifest.put("originals",originals);
@@ -90,10 +110,18 @@ final class PaperStoreArchive {
     File original=store.openOriginal(v.getString("version_id"));long n=v.getLong("byte_count");need(n>0&&n<=MAX_ENTRY&&original.length()==n,"Original size mismatch");
     if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
    }
-   need(files.size()+2<=MAX_ENTRIES,"Too many originals");byte[] m=manifest.toString().getBytes(StandardCharsets.UTF_8);need(m.length<=MAX_MANIFEST,"Manifest too large");
+   JSONObject composerManifest=new JSONObject();manifest.put("composer",composerManifest);LinkedHashMap<String,File> composerFiles=new LinkedHashMap<>();File composer=composer(store,ws);
+   if(composer.exists()){
+    need(composer.isDirectory(),"Composer root is not a folder");File[] dirs=composer.listFiles();need(dirs!=null,"Composer root unavailable");for(File f:dirs)collectComposer(composer,f,composerFiles);
+   }
+   for(Map.Entry<String,File> e:composerFiles.entrySet()){
+    long n=e.getValue().length();need(n>=0&&n<=MAX_ENTRY,"Composer file too large");total+=n;need(total<=MAX_TOTAL,"Archive too large");composerManifest.put(e.getKey(),new JSONObject().put("byte_count",n).put("sha256",hash(e.getValue())));
+   }
+   need(files.size()+composerFiles.size()+2<=MAX_ENTRIES,"Too many archive entries");byte[] m=manifest.toString().getBytes(StandardCharsets.UTF_8);need(m.length<=MAX_MANIFEST,"Manifest too large");
    try(FileOutputStream raw=new FileOutputStream(tmp);ZipOutputStream z=new ZipOutputStream(raw)){
     zipBytes(z,"manifest.json",m);zipBytes(z,"manifest.sha256",digest(m).getBytes(StandardCharsets.US_ASCII));
     for(Map.Entry<String,File> e:files.entrySet())zipFile(z,"originals/"+e.getKey(),e.getValue());
+    for(Map.Entry<String,File> e:composerFiles.entrySet())zipFile(z,"composer/"+e.getKey(),e.getValue());
     z.finish();raw.getFD().sync();
    }
    // Verify copied bytes after writing, not merely the original before copy.
@@ -101,10 +129,11 @@ final class PaperStoreArchive {
     for(String sha:files.keySet())try(InputStream in=z.getInputStream(z.getEntry("originals/"+sha))){
      MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)md.update(b,0,n);need(sha.equals(hex(md.digest())),"Original changed during archive");
     }
+    for(String path:composerFiles.keySet())try(InputStream in=z.getInputStream(z.getEntry("composer/"+path))){MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)md.update(b,0,n);need(composerManifest.getJSONObject(path).getString("sha256").equals(hex(md.digest())),"Composer changed during archive");}
    }
    need(tmp.renameTo(dest),"Unable to publish complete backup");
    db.setTransactionSuccessful();
-   return new JSONObject().put("workspace_id",ws).put("archive_bytes",dest.length()).put("originals",files.size()).put("blocks",tables.getJSONArray("blocks").length()).put("includes_composer",false);
+   return new JSONObject().put("workspace_id",ws).put("archive_bytes",dest.length()).put("originals",files.size()).put("blocks",tables.getJSONArray("blocks").length()).put("includes_composer",true).put("composer_files",composerFiles.size());
   }finally{db.endTransaction();if(tmp.exists())tmp.delete();}
  }
  static byte[] limited(InputStream in,long max)throws Exception{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;need(total<=max,"Archive entry exceeds size limit");out.write(buf,0,n);}return out.toByteArray();}
@@ -127,6 +156,7 @@ final class PaperStoreArchive {
   }return v;
  }
  static void ensureKnowledge(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS paper_ink(version_id TEXT NOT NULL,page INTEGER NOT NULL,revision INTEGER NOT NULL,strokes TEXT NOT NULL,undo_log TEXT NOT NULL,redo_log TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(version_id,page),FOREIGN KEY(version_id,page) REFERENCES pages(version_id,page))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_props (block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(block_id,name))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_tags (block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(block_id,tag))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_links (from_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, to_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, kind TEXT NOT NULL, PRIMARY KEY(from_id,to_id,kind),CHECK(from_id<>to_id))");
@@ -134,15 +164,38 @@ final class PaperStoreArchive {
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_reviews (block_id TEXT PRIMARY KEY REFERENCES blocks(block_id) ON DELETE CASCADE, prompt TEXT NOT NULL, due INTEGER NOT NULL, repetitions INTEGER NOT NULL, interval_days INTEGER NOT NULL, ease REAL NOT NULL)");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_review_log (event_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,rating INTEGER NOT NULL,at INTEGER NOT NULL)");
  }
+ static String remapStrokes(String raw,Map<String,String> anchors,Map<String,String> blocks)throws Exception{
+  JSONArray in=new JSONArray(raw),out=new JSONArray();for(int i=0;i<in.length();i++){JSONObject s=in.getJSONObject(i);if(!s.isNull("anchor_id"))remap(s,"anchor_id",anchors);if(!s.isNull("block_id"))remap(s,"block_id",blocks);out.put(s);}return out.toString();
+ }
+ static String remapInkHistory(String raw,Map<String,String> anchors,Map<String,String> blocks)throws Exception{
+  JSONArray in=new JSONArray(raw),out=new JSONArray();for(int i=0;i<in.length();i++)out.put(remapStrokes(in.getString(i),anchors,blocks));return out.toString();
+ }
  static void deleteDir(File dir){File[] list=dir.listFiles();if(list!=null)for(File x:list){if(x.isDirectory())deleteDir(x);else x.delete();}dir.delete();}
  static JSONObject restoreWorkspace(PaperStore store,File archive,String nw)throws Exception{
+  synchronized(editorLock()){return restoreLocked(store,archive,nw);}
+ }
+ static Object remapComposer(Object v,Map<String,String> anchors,Map<String,String> blocks,Map<String,String> versions)throws Exception{
+  if(v instanceof JSONArray){JSONArray in=(JSONArray)v,out=new JSONArray();for(int i=0;i<in.length();i++)out.put(remapComposer(in.get(i),anchors,blocks,versions));return out;}
+  if(v instanceof JSONObject){JSONObject in=(JSONObject)v,out=new JSONObject();Iterator<String> keys=in.keys();
+   while(keys.hasNext()){
+    String key=keys.next();Object value=in.get(key);
+    if(key.equals("sources")&&value instanceof JSONArray){JSONArray arr=(JSONArray)value,mapped=new JSONArray();for(int i=0;i<arr.length();i++)mapped.put(mapped(anchors,arr.getString(i)));out.put(key,mapped);}
+    else if(key.equals("anchor_id")&&value instanceof String)out.put(key,mapped(anchors,(String)value));
+    else if(key.equals("derived_from_block")&&value instanceof String)out.put(key,mapped(blocks,(String)value));
+    else if(key.equals("version_id")&&value instanceof String)out.put(key,mapped(versions,(String)value));
+    else if(key.equals("receipts")){/* do not replay old workspace write operations */}
+    else out.put(key,remapComposer(value,anchors,blocks,versions));
+   }return out;
+  }return v;
+ }
+ static JSONObject restoreLocked(PaperStore store,File archive,String nw)throws Exception{
   workspaceId(nw);
   File staging=new File(store.appContext().getCacheDir(),"paper-restore-"+UUID.randomUUID());need(staging.mkdir(),"Restore staging unavailable");
   try(ZipFile z=new ZipFile(archive)){
    Set<String> entries=new HashSet<>();Enumeration<? extends ZipEntry> enumeration=z.entries();
    while(enumeration.hasMoreElements()){
     ZipEntry e=enumeration.nextElement();String name=e.getName();
-    need(!e.isDirectory()&&(name.equals("manifest.json")||name.equals("manifest.sha256")||name.matches("originals/[a-f0-9]{64}")),"Unexpected/unsafe ZIP entry");
+    need(!e.isDirectory()&&(name.equals("manifest.json")||name.equals("manifest.sha256")||name.matches("originals/[a-f0-9]{64}")||(name.startsWith("composer/")&&composerPath(name.substring(9)))),"Unexpected/unsafe ZIP entry");
     need(entries.add(name)&&entries.size()<=MAX_ENTRIES,"Duplicate/too many ZIP entries");
    }
    byte[] bytes=read(z,"manifest.json",MAX_MANIFEST);String check=new String(read(z,"manifest.sha256",64),StandardCharsets.US_ASCII);need(digest(bytes).equals(check),"Manifest checksum mismatch");
@@ -159,11 +212,26 @@ final class PaperStoreArchive {
      need(hex(md.digest()).equals(sha),"Original checksum mismatch");
     }
    }
-   need(expected.size()==originals.length()&&entries.size()==expected.size()+2,"Unreferenced original or ZIP entry");
+      JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
+   while(ck.hasNext()){
+    String path=ck.next();need(composerPath(path),"Invalid composer path in manifest");JSONObject f=cm.getJSONObject(path);long n=f.getLong("byte_count");String sha=f.getString("sha256");
+    need(n>=0&&n<=MAX_ENTRY&&sha.matches("[a-f0-9]{64}"),"Invalid composer metadata");total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
+    ZipEntry e=z.getEntry("composer/"+path);need(e!=null&&e.getSize()==n,"Composer entry missing or wrong size");File staged=new File(stagedComposer,path);File parent=staged.getParentFile();need(parent.isDirectory()||parent.mkdirs(),"Composer staging directory failed");
+    MessageDigest md=MessageDigest.getInstance("SHA-256");try(InputStream in=z.getInputStream(e);FileOutputStream out=new FileOutputStream(staged)){byte[] b=new byte[65536];int len;long seen=0;while((len=in.read(b))!=-1){seen+=len;need(seen<=n,"Composer entry exceeds declared size");out.write(b,0,len);md.update(b,0,len);}need(seen==n,"Truncated composer entry");out.getFD().sync();}
+    need(hex(md.digest()).equals(sha),"Composer checksum mismatch");
+   }
+   need(expected.size()==originals.length()&&entries.size()==expected.size()+cm.length()+2,"Unreferenced ZIP entry");
    Map<String,String> ids=new HashMap<>(),sources=newMap(tables.getJSONArray("sources"),"source_id"),vers=newMap(versions,"version_id"),pages=newMap(tables.getJSONArray("pages"),"page_id"),fragments=newMap(tables.getJSONArray("fragments"),"fragment_id"),anchors=newMap(tables.getJSONArray("anchors"),"anchor_id"),blocks=newMap(tables.getJSONArray("blocks"),"block_id"),jobs=newMap(tables.getJSONArray("jobs"),"job_id"),ops=newMap(tables.getJSONArray("operations"),"operation_id"),reviews=newMap(tables.getJSONArray("knowledge_review_log"),"event_id");
    for(Map<String,String> map:Arrays.asList(sources,vers,pages,fragments,anchors,blocks,jobs,ops,reviews))for(Map.Entry<String,String> e:map.entrySet())need(ids.put(e.getKey(),e.getValue())==null,"Ambiguous archive ID");
    ids.put(old,nw);
+   ck=cm.keys();while(ck.hasNext()){
+    String path=ck.next();if(!path.endsWith(".json")&&!path.endsWith(".json.bak"))continue;File f=new File(stagedComposer,path);byte[] json;try(InputStream in=new FileInputStream(f)){json=limited(in,MAX_MANIFEST);}
+    JSONObject value=new JSONObject(new String(json,StandardCharsets.UTF_8));byte[] updated=remapComposer(value,anchors,blocks,vers).toString().getBytes(StandardCharsets.UTF_8);
+    try(FileOutputStream out=new FileOutputStream(f)){out.write(updated);out.getFD().sync();}
+   }
+   File composerTarget=composer(store,nw);need(!composerTarget.exists(),"Restore composer target exists");
    SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
+   boolean publishedComposer=false,success=false;
    try{
     try(Cursor c=db.rawQuery("SELECT 1 FROM workspaces WHERE workspace_id=?",new String[]{nw})){need(!c.moveToFirst(),"Restore target workspace already exists");}
     need(tables.getJSONArray("workspaces").length()==1,"Exactly one workspace required");
@@ -184,7 +252,7 @@ final class PaperStoreArchive {
        case "pages":remap(o,"version_id",vers);remap(o,"page_id",pages);break;
        case "fragments":remap(o,"fragment_id",fragments);remap(o,"version_id",vers);break;
        case "anchors":remap(o,"anchor_id",anchors);remap(o,"version_id",vers);break;
-       case "anchor_regions":remap(o,"anchor_id",anchors);break;
+       case "anchor_regions":case "anchor_polygons":remap(o,"anchor_id",anchors);break;
        case "blocks":checkWs(o,old,nw);remap(o,"block_id",blocks);if(!o.isNull("parent_id")){remap(o,"parent_id",blocks);parents.put(o.getString("block_id"),o.getString("parent_id"));o.put("parent_id",JSONObject.NULL);}break;
        case "block_anchors":remap(o,"block_id",blocks);remap(o,"anchor_id",anchors);break;
        case "revisions":remap(o,"block_id",blocks);remap(o,"parent_id",blocks);break;
@@ -196,6 +264,7 @@ final class PaperStoreArchive {
        case "knowledge_links":remap(o,"from_id",blocks);remap(o,"to_id",blocks);break;
        case "knowledge_derivations":remap(o,"child_id",blocks);remap(o,"parent_id",blocks);break;
        case "knowledge_review_log":remap(o,"event_id",reviews);remap(o,"block_id",blocks);break;
+       case "paper_ink":remap(o,"version_id",vers);o.put("strokes",remapStrokes(o.getString("strokes"),anchors,blocks));o.put("undo_log",remapInkHistory(o.getString("undo_log"),anchors,blocks));o.put("redo_log",remapInkHistory(o.getString("redo_log"),anchors,blocks));break;
       }
       db.insertOrThrow(t,null,cv(o,t));
      }
@@ -208,9 +277,13 @@ final class PaperStoreArchive {
     for(int i=0;i<versions.length();i++){JSONObject before=versions.getJSONObject(i);String id=mapped(vers,before.getString("version_id"));
      try(Cursor c=db.rawQuery("SELECT page FROM pages WHERE version_id=? ORDER BY page",new String[]{id})){int p=0;while(c.moveToNext())need(c.getInt(0)==p++,"Non-contiguous source pages");need(p==before.getInt("page_count"),"Missing page records");}
     }
-    db.setTransactionSuccessful();
-    return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",false);
-   }finally{db.endTransaction();}
+    if(cm.length()>0){
+     File p=composerTarget.getParentFile();need(p.isDirectory()||p.mkdirs(),"Composer target unavailable");
+     need(stagedComposer.renameTo(composerTarget),"Composer publish failed");publishedComposer=true;
+    }
+    db.setTransactionSuccessful();success=true;
+    return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
+   }finally{try{db.endTransaction();}catch(Exception e){success=false;throw e;}finally{if(publishedComposer&&!success)deleteDir(composerTarget);}}
   }finally{deleteDir(staging);}
  }
 }

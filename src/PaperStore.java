@@ -16,7 +16,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  public PaperStore(Context c) { this(c,"paper-workspace.db"); }
  // Test-only named database is useful for isolated migration and process-reopen probes.
  PaperStore(Context c,String dbName) {
-  super(c.getApplicationContext(),dbName,null,3);
+  super(c.getApplicationContext(),dbName,null,4);
   context=c.getApplicationContext();
   vault=new File(context.getFilesDir(),"paper-originals");
  }
@@ -34,7 +34,7 @@ public final class PaperStore extends SQLiteOpenHelper {
   db.execSQL("CREATE TABLE operations(operation_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id),signature TEXT NOT NULL,result TEXT NOT NULL,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE TABLE block_derivations(block_id TEXT NOT NULL REFERENCES blocks(block_id),input_block_id TEXT NOT NULL REFERENCES blocks(block_id),input_revision INTEGER NOT NULL,PRIMARY KEY(block_id,input_block_id,input_revision))");
   db.execSQL("CREATE TABLE jobs(job_id TEXT PRIMARY KEY,version_id TEXT NOT NULL REFERENCES versions(version_id),kind TEXT NOT NULL,state TEXT NOT NULL,next_page INTEGER NOT NULL,detail TEXT,updated_at INTEGER NOT NULL)");
-  addRegionSchema(db);addWorkspaceOperations(db);
+  addRegionSchema(db);addWorkspaceOperations(db);addPolygonSchema(db);
   db.execSQL("CREATE INDEX versions_workspace ON versions(workspace_id,created_at)");
   db.execSQL("CREATE INDEX blocks_workspace ON blocks(workspace_id,status,position)");
   db.execSQL("CREATE INDEX anchors_page ON anchors(version_id,page)");
@@ -63,13 +63,37 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject out=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);db.setTransactionSuccessful();return out;
   }finally{db.endTransaction();}
  }
+ private static void addPolygonSchema(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS anchor_polygons(anchor_id TEXT PRIMARY KEY REFERENCES anchor_regions(anchor_id),points TEXT NOT NULL)");
+ }
+ public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
+  JSONArray bounds=getRegionAnchor(anchorId);require(bounds!=null,"Mark source rectangle first");require(points!=null&&points.length()>=3&&points.length()<=5000,"Invalid polygon");
+  JSONArray canonical=new JSONArray();double area=0;double[] x=new double[points.length()],y=new double[points.length()];
+  for(int i=0;i<points.length();i++){
+   JSONArray point=points.getJSONArray(i);require(point.length()==2,"Point must have two coordinates");x[i]=point.getDouble(0);y[i]=point.getDouble(1);
+   require(Double.isFinite(x[i])&&Double.isFinite(y[i])&&x[i]>=0&&x[i]<=1&&y[i]>=0&&y[i]<=1&&x[i]>=bounds.getDouble(0)-.000001&&x[i]<=bounds.getDouble(2)+.000001&&y[i]>=bounds.getDouble(1)-.000001&&y[i]<=bounds.getDouble(3)+.000001,"Point outside region");
+   canonical.put(new JSONArray().put(x[i]).put(y[i]));
+  }
+  for(int i=0;i<x.length;i++){int j=(i+1)%x.length;area+=x[i]*y[j]-x[j]*y[i];}
+  require(Math.abs(area)>1e-10,"Empty polygon");
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject old=one(db,"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);
+   if(old!=null)require(canonical.toString().equals(old.getString("points")),"Region polygon immutable");else db.insertOrThrow("anchor_polygons",null,values("anchor_id",anchorId,"points",canonical.toString()));
+   db.setTransactionSuccessful();
+  }finally{db.endTransaction();}
+ }
+ public JSONArray getRegionPolygon(String anchorId)throws Exception{
+  JSONObject row=one(getReadableDatabase(),"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);return row==null?null:new JSONArray(row.getString("points"));
+ }
  private static void addRegionSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS anchor_regions(anchor_id TEXT PRIMARY KEY REFERENCES anchors(anchor_id),rect TEXT NOT NULL)");
  }
  @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
   if(oldVersion<2)addRegionSchema(db);
   if(oldVersion<3&&newVersion>=3)addWorkspaceOperations(db);
-  if(oldVersion>=1&&newVersion==3)return;
+  if(oldVersion<4&&newVersion>=4)addPolygonSchema(db);
+  if(oldVersion>=1&&newVersion==4)return;
   throw new IllegalStateException("Unsupported workspace migration "+oldVersion+" → "+newVersion);
  }
  Context appContext(){return context;}

@@ -238,21 +238,22 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
  private JSONObject applyExternal(String name,JSONObject a)throws Exception{
   String op=a.getString("operation_id"),sig=externalSignature(name,a);
   synchronized(store){
-   active();JSONObject prior=persisted(name,a);if(prior!=null)return prior;
+   active();if(store.getOperation(op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");JSONObject prior=persisted(name,a);if(prior!=null)return prior;
    long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
    JSONObject claim=store.beginWorkspaceOperation(version,op,sig);
    if(claim.optBoolean("replayed")||!"applying".equals(claim.getString("state")))return externalReceipt(claim);
    if(name.equals("finish_upload"))a.put("attachment_id",UUID.nameUUIDFromBytes((version+":"+op).getBytes(StandardCharsets.UTF_8)).toString());
    android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();boolean attachment=name.equals("finish_upload");
    try{
-    if(attachment)db.beginTransaction();
+    // The export snapshot must be stable throughout generation as well as attachments.
+    db.beginTransaction();
     try{
-     active();if(documentRevision()!=a.getLong("expected_revision")){JSONObject row=store.completeWorkspaceOperation(version,op,sig,"cancelled",Mcp.obj("reason","revision conflict"));if(attachment)db.setTransactionSuccessful();return externalReceipt(row);}
+     active();if(documentRevision()!=a.getLong("expected_revision")){JSONObject row=store.completeWorkspaceOperation(version,op,sig,"cancelled",Mcp.obj("reason","revision conflict"));db.setTransactionSuccessful();return externalReceipt(row);}
      JSONObject result=attachment?host.approveAttachment(a):host.approveExport(a);
      active();JSONObject safe=safeExternalResult(name,result,a);
      JSONObject done=store.completeWorkspaceOperation(version,op,sig,"done",safe);
-     if(attachment)db.setTransactionSuccessful();return externalReceipt(done);
-    }finally{if(attachment)db.endTransaction();}
+     db.setTransactionSuccessful();return externalReceipt(done);
+    }finally{db.endTransaction();}
    }catch(Exception e){
     // External output can already exist if storage failed after writing. Retain claiming receipt
     // if finalization fails: never retry automatically after an ambiguous result.
@@ -274,9 +275,11 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
  private JSONObject proposal(String name,JSONObject a)throws Exception{
   final String op=a.getString("operation_id");final JSONObject preview=new JSONObject(a.toString());preview.remove("base64");
   if(external(name)){
+   if(store.getOperation(op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");
    JSONObject prior=persisted(name,a);if(prior!=null){synchronized(receipts){receipts.put(op,prior);}return prior;}
    long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
   }
+  if(!external(name)&&store.getWorkspaceOperation(version,op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");
   if(name.equals("propose_patch")){
    JSONObject prior=durablePatch(a);if(prior!=null){receipt(op,"applied",prior);return status(op);}
    JSONObject b=block(a.getString("block_id"));

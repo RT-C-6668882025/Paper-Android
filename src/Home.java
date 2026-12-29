@@ -121,7 +121,7 @@ public class Home extends Chrome {
   }else if(code==2)open(u);else if(code==3)blank(u,null);
  }
  void backupMenu(){
-  new AlertDialog.Builder(this).setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源及知识库记录。恢复创建独立本机工作区，不覆盖现有记录。当前不包含讲义编辑器全部版式资产。")
+  new AlertDialog.Builder(this).setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源、知识库、讲义文件及笔迹。恢复创建独立本机工作区，不覆盖现有记录。")
    .setPositiveButton("导出",(d,i)->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Paper-workspace.zip"),9))
    .setNeutralButton("恢复",(d,i)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"),10))
    .setNegativeButton("取消",null).show();
@@ -130,7 +130,7 @@ public class Home extends Chrome {
   String ws=intake.workspace();work.execute(()->{File archive=new File(getCacheDir(),"paper-backup-"+UUID.randomUUID()+".zip");try{
    intake.store.exportWorkspace(ws,archive);
    try(InputStream in=new FileInputStream(archive);OutputStream out=cr.openOutputStream(dest,"wt")){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
-   runOnUiThread(()->msg("原件与知识库备份已导出"));
+   runOnUiThread(()->msg("工作区备份已导出"));
   }catch(Exception e){runOnUiThread(()->msg("备份失败，原件未修改"));}finally{archive.delete();}});
  }
  void restoreBackup(Uri src){
