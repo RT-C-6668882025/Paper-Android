@@ -33,6 +33,7 @@ final class PaperKnowledgeUi {
   btn(body,"查找",()->{mode="table";refresh();});
   btn(body,"视图：表格 / 大纲 / 看板 / 日历 / 关系图",()->new AlertDialog.Builder(a).setItems(new String[]{"表格","大纲","看板","日历","关系图"},(d,n)->run(()->{mode=new String[]{"table","outline","board","calendar","graph"}[n];refresh();})).show());
   btn(body,"快速笔记",()->prompt("正文","",s->{k.note(s);refresh();}));
+  btn(body,"学习笔记模板",()->prompt("正文","# 知识点\n\n- 规则：\n- 例题：\n- 题眼：",s->{k.note(s);refresh();}));
   btn(body,"每日笔记",()->{String date=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date());prompt("每日笔记","# "+date,s->{JSONObject b=k.note(s);k.property(PaperKnowledge.id(b),"date",date);refresh();});});
   btn(body,"合并所选为摘录卡",()->prompt("标题","",s->{k.compose(s,new ArrayList<>(selection));selection.clear();refresh();}));
   btn(body,"到期复习",()->review());
@@ -59,9 +60,12 @@ final class PaperKnowledgeUi {
   btn(c,"加标签",()->prompt("标签","",s->{k.tag(id,s);refresh();}));
   btn(c,"删除标签",()->prompt("标签","",s->{k.untag(id,s);refresh();}));
   btn(c,"设置属性（看板用 status、日历用 date）",()->prompt("属性名","status",name->prompt("属性值","",value->{k.property(id,name,value);refresh();})));
+  btn(c,"移至所选父块（未选回顶层）",()->{String parent=selection.isEmpty()?null:selection.iterator().next();if(selection.size()>1||id.equals(parent))throw new IllegalArgumentException("请选择唯一其他父块");prompt("排序位置","0",pos->{k.move(id,parent,Integer.parseInt(pos),b.getLong("revision"));refresh();});});
+  btn(c,"拆分为两个派生块（保留原块）",()->prompt("拆分字符位置","",offset->{k.split(id,Integer.parseInt(offset));refresh();}));
+  btn(c,"嵌入所选内容",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"embed");refresh();});
   btn(c,"链接所选",()->{for(String to:new ArrayList<>(selection))if(!id.equals(to))k.link(id,to,"reference");refresh();});
-  JSONArray links=k.relations(id);c.addView(label("双向链接"));
-  for(int i=0;i<links.length();i++){JSONObject l=links.getJSONObject(i);String from=l.getString("from_id"),to=l.getString("to_id"),kind=l.getString("kind");String other=id.equals(from)?to:from;btn(c,l.getString("direction")+" · "+l.optString("target_text"),()->detail(other));btn(c,"解除该关联",()->{k.unlink(from,to,kind);refresh();});}
+  JSONArray links=k.relations(id);c.addView(label("双向链接 / 嵌入"));
+  for(int i=0;i<links.length();i++){JSONObject l=links.getJSONObject(i);String from=l.getString("from_id"),to=l.getString("to_id"),kind=l.getString("kind");String other=id.equals(from)?to:from;if("embed".equals(kind)&&id.equals(from))c.addView(label(l.optString("target_text")));btn(c,l.getString("direction")+" · "+l.optString("target_text"),()->detail(other));btn(c,"解除该关联",()->{k.unlink(from,to,kind);refresh();});}
   JSONArray src=k.sources(id);c.addView(label("原文出处："+src.length()));
   for(int i=0;i<src.length();i++){JSONObject anchor=src.getJSONObject(i);btn(c,"来源 "+(i+1)+" · "+anchor.optString("original"),()->{if(opener==null)throw new IllegalStateException("原文打开接口尚未连接");dialog.dismiss();opener.open(anchor);});}
   btn(c,"创建复习卡",()->prompt("提示面（当前正文为答案）","",s->k.reviewCard(id,s,System.currentTimeMillis())));
@@ -69,7 +73,7 @@ final class PaperKnowledgeUi {
  }
  void review()throws Exception{
   JSONArray due=k.due(System.currentTimeMillis());if(due.length()==0){Toast.makeText(a,"没有到期复习卡",Toast.LENGTH_SHORT).show();return;}
-  JSONObject card=due.getJSONObject(0);new AlertDialog.Builder(a).setTitle(card.getString("prompt")).setMessage("回想答案后点击查看").setPositiveButton("查看答案",(d,w)->run(()->new AlertDialog.Builder(a).setTitle("答案").setMessage(card.getString("answer")).setItems(new String[]{"忘记 · 0","困难 · 2","一般 · 3","简单 · 5"},(di,n)->run(()->{k.grade(card.getString("block_id"),new int[]{0,2,3,5}[n],System.currentTimeMillis(),UUID.randomUUID().toString());review();})).setNegativeButton("结束",null).show())).setNegativeButton("结束",null).show();
+  JSONObject card=due.getJSONObject(0);new AlertDialog.Builder(a).setTitle(card.getString("prompt")).setMessage("回想答案后点击查看").setPositiveButton("查看答案",(d,w)->run(()->new AlertDialog.Builder(a).setTitle("答案："+card.getString("answer")).setItems(new String[]{"忘记 · 0","困难 · 2","一般 · 3","简单 · 5"},(di,n)->run(()->{k.grade(card.getString("block_id"),new int[]{0,2,3,5}[n],System.currentTimeMillis(),UUID.randomUUID().toString());review();})).setNegativeButton("结束",null).show())).setNegativeButton("结束",null).show();
  }
  final class GraphView extends View{
   final JSONArray links; final ArrayList<String> ids=new ArrayList<>();final Paint paint=new Paint(3);final Map<String,String> names=new HashMap<>();
