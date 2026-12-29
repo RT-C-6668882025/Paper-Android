@@ -56,7 +56,7 @@ final class PaperKnowledge {
  JSONObject compose(String title,List<String> ids)throws Exception{
   if(ids.isEmpty()||ids.size()>50)throw new IllegalArgumentException("Choose 1–50 blocks");
   StringBuilder md=new StringBuilder("# ").append(clean(title,240));
-  JSONArray anchors=new JSONArray();Set<String> seen=new LinkedHashSet<>();for(String id:new LinkedHashSet<>(ids)){JSONObject b=block(id);md.append("\n\n").append(b.optString("text")).append("\n");JSONArray src=store.getSources(id);for(int n=0;n<src.length();n++){JSONObject a=src.getJSONObject(n);String aid=a.optString("anchor_id");if(aid.isEmpty())throw new IllegalStateException("Source ID unavailable");if(seen.add(aid))anchors.put(aid);md.append("\n> 来源：").append(aid);}}
+  JSONArray anchors=new JSONArray();Set<String> seen=new LinkedHashSet<>();for(String id:new LinkedHashSet<>(ids)){JSONObject b=block(id);md.append("\n\n").append(b.optString("text")).append("\n");JSONArray src=store.getSources(id);for(int n=0;n<src.length();n++){JSONObject a=src.getJSONObject(n);String aid=a.optString("anchor_id");if(aid.isEmpty())throw new IllegalStateException("Source ID unavailable");if(seen.add(aid))anchors.put(aid);md.append("\n> 来源：").append(a.optString("name","原件")).append(" · 第 ").append(a.getInt("page")+1).append(" 页 · ").append(aid);}}
   return make(md.toString(),anchors,ids);
  }
  private JSONObject make(String text,JSONArray anchors,List<String> parents)throws Exception{
@@ -108,10 +108,48 @@ final class PaperKnowledge {
   return search("","",MAX_RESULTS);
  }
  JSONArray graph()throws Exception{return read("SELECT l.from_id,l.to_id,l.kind FROM knowledge_links l JOIN blocks a ON a.block_id=l.from_id JOIN blocks b ON b.block_id=l.to_id WHERE a.workspace_id=? AND b.workspace_id=? AND a.status='confirmed' AND b.status='confirmed' ORDER BY l.from_id,l.to_id",workspace,workspace);}
+ /** Document tree uses original sources/versions from the same store; no path or title is a document identity. */
+ JSONObject documentTree()throws Exception{
+  JSONArray versions=store.listVersions(workspace), docs=new JSONArray();
+  LinkedHashMap<String,JSONObject> groups=new LinkedHashMap<>();
+  for(int i=0;i<versions.length();i++){
+   JSONObject v=versions.getJSONObject(i);String source=v.getString("source_id"),version=v.getString("version_id");
+   JSONObject group=groups.get(source);if(group==null){group=new JSONObject().put("source_id",source).put("name",v.getString("name")).put("versions",new JSONArray());groups.put(source,group);}
+   JSONArray rows=read("SELECT b.block_id,b.text,b.revision,a.anchor_id,a.page FROM blocks b JOIN block_anchors ba ON ba.block_id=b.block_id JOIN anchors a ON a.anchor_id=ba.anchor_id WHERE b.workspace_id=? AND b.status='confirmed' AND a.version_id=? ORDER BY a.page,a.char_start,b.created_at",workspace,version);
+   group.getJSONArray("versions").put(new JSONObject().put("version_id",version).put("sha256",v.getString("sha256")).put("name",v.getString("name")).put("page_count",v.getInt("page_count")).put("excerpts",rows));
+  }
+  for(JSONObject group:groups.values())docs.put(group);
+  JSONArray notes=read("SELECT b.block_id,b.text,b.revision,b.parent_id,b.position,coalesce(p.value,'未归档') AS folder FROM blocks b LEFT JOIN knowledge_props p ON p.block_id=b.block_id AND p.name='folder' WHERE b.workspace_id=? AND b.status='confirmed' AND NOT EXISTS(SELECT 1 FROM block_anchors ba WHERE ba.block_id=b.block_id) ORDER BY folder,b.position,b.created_at",workspace);
+  return new JSONObject().put("documents",docs).put("notes",notes);
+ }
+ void setFolder(String id,String folder)throws Exception{
+  folder=clean(folder,256);String[] names=folder.split("/",-1);if(names.length>6)throw new IllegalArgumentException("最多六层");
+  for(String n:names)if(n.trim().isEmpty()||n.equals(".")||n.equals("..")||n.indexOf('\\')>=0)throw new IllegalArgumentException("非法目录名");
+  property(id,"folder",folder);
+ }
+ JSONObject provenanceBundle(String title,List<String> ids)throws Exception{
+  JSONObject hand=handoff(title,ids);JSONArray manifest=new JSONArray();HashSet<String> seen=new HashSet<>();
+  for(String id:new LinkedHashSet<>(ids)){
+   JSONObject b=block(id),item=new JSONObject().put("block_id",id).put("revision",b.getLong("revision")).put("original_text",b.optString("original_text")).put("text",b.getString("text")).put("anchors",sources(id));manifest.put(item);
+  }
+  return hand.put("schema","paper-provenance-v1").put("blocks",manifest);
+ }
  JSONObject context(String query,String tag,JSONArray selectedIds,int budgetChars)throws Exception{
   if(budgetChars<100||budgetChars>100000)throw new IllegalArgumentException("Budget 100–100000 UTF-16 units");
-  LinkedHashSet<String> ids=new LinkedHashSet<>();
+  tag=tag==null?"":tag.trim();LinkedHashSet<String> ids=new LinkedHashSet<>();
   for(int i=0;i<selectedIds.length();i++){String id=selectedIds.getString(i);block(id);ids.add(id);}
+  // Select current blocks first, then nearby siblings or adjacent pages of their source, then search.
+  LinkedHashSet<String> near=new LinkedHashSet<>();
+  for(String id:new ArrayList<>(ids)){
+   JSONObject b=block(id);
+   if(!b.isNull("parent_id")){
+    JSONArray r=read("SELECT b.block_id FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND b.parent_id=? AND b.block_id<>? AND (?='' OR EXISTS(SELECT 1 FROM knowledge_tags t WHERE t.block_id=b.block_id AND t.tag=?)) ORDER BY abs(b.position-?) LIMIT 2",workspace,b.optString("parent_id"),id,tag,tag,String.valueOf(b.getInt("position")));
+    for(int i=0;i<r.length();i++)near.add(id(r.getJSONObject(i)));
+   }
+   JSONArray r=read("SELECT DISTINCT neighbor.block_id FROM block_anchors here JOIN anchors a ON a.anchor_id=here.anchor_id JOIN anchors next ON next.version_id=a.version_id AND abs(next.page-a.page)<=1 JOIN block_anchors n ON n.anchor_id=next.anchor_id JOIN blocks neighbor ON neighbor.block_id=n.block_id WHERE here.block_id=? AND neighbor.workspace_id=? AND neighbor.status='confirmed' AND neighbor.block_id<>? AND (?='' OR EXISTS(SELECT 1 FROM knowledge_tags t WHERE t.block_id=neighbor.block_id AND t.tag=?)) ORDER BY neighbor.updated_at DESC LIMIT 2",id,workspace,id,tag,tag);
+   for(int i=0;i<r.length();i++)near.add(id(r.getJSONObject(i)));
+  }
+  ids.addAll(near);
   JSONArray candidates=search(query,tag,MAX_RESULTS);for(int i=0;i<candidates.length();i++)ids.add(id(candidates.getJSONObject(i)));
   JSONArray out=new JSONArray();boolean cut=false;
   for(String id:ids){JSONObject b=block(id),v=new JSONObject().put("block_id",id).put("revision",b.getLong("revision")).put("text",b.optString("text")).put("sources",sources(id));
