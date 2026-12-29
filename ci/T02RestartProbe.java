@@ -105,7 +105,11 @@ final class T02RestartProbe {
     },"T02 recognized page "+page);
     List<PaperRecognition.Word> words=targets(h,page);PaperRecognition.Word second=words.get(1);
     RectF first=new RectF(words.get(0).rect),last=IntegrationProbe.tapSecond(p,h);
-    IntegrationProbe.same(second.rect,last);drain(p,h);
+    IntegrationProbe.same(second.rect,last);
+    // GestureDetector confirms a single tap only after the double-tap window.
+    // The worker barrier alone can finish before the callback has enqueued its write.
+    IntegrationProbe.await(p,()->onlyPage(h,ws,vid,page)!=null,"T02 real touch persisted page "+page);
+    drain(p,h);
     JSONObject before=onlyPage(h,ws,vid,page);require(before!=null,"real touch failed page "+page);
     String id=before.getJSONObject("block").getString("block_id"),aid=before.getJSONObject("anchor").getString("anchor_id");
     // A point tap is intentionally a toggle. Retry the application's non-toggle
@@ -168,6 +172,8 @@ final class T02RestartProbe {
     IntegrationProbe.await(p,()->h.page==page&&h.preview!=null&&h.intake.highlight.size()==1&&vid.equals(h.intake.versionId),"T02 reopened page "+page);
     require(h.intake.rotation==rotation,"wrong source display rotation page "+page);
     IntegrationProbe.same(second,h.intake.highlight.get(0));
+    // Wait for the real view to have a measured layout, then draw it synchronously.
+    IntegrationProbe.await(p,()->h.board!=null&&h.board.isLaidOut()&&h.board.getWidth()>0&&h.board.getHeight()>0,"T02 reopened board layout "+page);
     verifyPixels(p,h,first,second,rotation);
     android.util.Log.i("PaperProbe","T02_VERIFY page="+page+" rotation="+rotation+" exact_anchor=PASS rendered_second_only=PASS");
    }
