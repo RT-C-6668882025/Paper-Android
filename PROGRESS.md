@@ -10,26 +10,26 @@
 
 | ID | 范围 | 负责人/分支 | 状态 | 提交 | 测试/证据 | 遗留问题 |
 |---|---|---|---|---|---|---|
-| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 进行中 | — | — | 待真实验收 |
-| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 代码提交待集成验收 | 3273fe02 | — | 待真实验收 |
-| A03 | 文档布局与可重排编辑 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
-| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 代码提交待集成验收 | a54a7606 | — | 待真实验收 |
-| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 代码提交待集成验收 | 9254aa9a | — | 待真实验收 |
-| P0-01 | 工作区与导入 | paper/p0-store + integration | 进行中 | — | — | 待真实验收 |
-| P0-02 | 文字层与 OCR | paper/p0-recognition | 代码提交待集成验收 | 3273fe02 | — | 待真实验收 |
-| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 进行中 | — | — | 待真实验收 |
-| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 进行中 | — | — | 待真实验收 |
-| P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 进行中 | — | — | 待真实验收 |
-| P1-01 | 段落连续编辑 | paper/p1-editor + integration | 进行中 | — | — | 待真实验收 |
-| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
-| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
-| P1-04 | 版本、同步与历史 | paper/p0-store + paper/p1-editor | 进行中 | — | — | 待真实验收 |
-| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
-| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
-| P2-03 | 手写、标注、套索与自由布局 | integration | 进行中 | — | — | 待真实验收 |
-| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
-| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
-| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
+| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 已提交首版；集成验收中 | af59b918 | A01 Actions #14 APK / gateway 通过；29/33/36 pending | 未完成全部手册验收 |
+| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| A03 | 文档布局与可重排编辑 | paper/p1-editor | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P0-01 | 工作区与导入 | paper/p0-store + integration | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P0-02 | 文字层与 OCR | paper/p0-recognition | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P1-01 | 段落连续编辑 | paper/p1-editor + integration | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P1-04 | 版本、同步与历史 | paper/p0-store + paper/p1-editor | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-03 | 手写、标注、套索与自由布局 | integration | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
+| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 已提交首版；集成验收中 | af59b918 | 模块测试已纳入 Probe；待 CI 结果 | 未完成全部手册验收 |
 | T01–T08 | 最终 Android 与网关完整验收 | integration | 待执行 | — | — | 待真实验收 |
 | R | 验证签名连续性与正式 Release | integration | 待执行 | — | — | 待真实验收 |
 
@@ -41,3 +41,8 @@
 
 ## 阶段记录
 - 初批存储、识别、编辑、知识库与 MCP 独立实现已开始集成；包含新增仪器测试。界面集成了识别、跨页草稿、来源回跳与安全 PDF 修改。新版本尚未通过 Android 验收；A01 Gradle 构建调试中，不发布。
+
+### 首轮实际集成（af59b918）
+- 六个模块加矢量笔迹已合并到集成分支；接入实际 Home/Board 的导入、识别、选区、校对、回跳、知识、讲义、MCP 与手写入口。原件不可变，编辑走副本。不是验收完成。
+- [Gradle A01 #14](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52432653963)：无签名 APK 构建成功（63,762,023 字节），网关通过，Android 三版本测试进行中。当前集成构建单独运行，签名和用户设备未验收。
+- 接下来：收集 CI 编译和仪器测试证据，修复，完善 T03 表格/复杂 OCR、P1 题图摘录、完整备份恢复。T01–T08 和正式签名未全部通过前不发版。
