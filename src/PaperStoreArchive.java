@@ -12,10 +12,10 @@ import java.util.zip.*;
 
 /** Portable, strictly scoped source-workspace archive. Never executes archived SQL. */
 final class PaperStoreArchive {
- static final int FORMAT=2;
+ static final int FORMAT=3;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
  static final int MAX_ENTRIES=10000;
- static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
+ static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
  static final String[] KNOW={"knowledge_props","knowledge_tags","knowledge_links","knowledge_derivations","knowledge_reviews","knowledge_review_log"};
  static final String V="version_id IN (SELECT version_id FROM versions WHERE workspace_id=?)";
  static final String B="block_id IN (SELECT block_id FROM blocks WHERE workspace_id=?)";
@@ -30,6 +30,7 @@ final class PaperStoreArchive {
   add("fragments",V,"fragment_id version_id page engine engine_version original_text confidence reading_order rects");
   add("anchors",V,"anchor_id version_id page rects original_text context char_start char_end offset_encoding");
   add("anchor_regions",A,"anchor_id rect");
+  add("anchor_polygons",A,"anchor_id points");
   add("blocks","workspace_id=?","block_id workspace_id parent_id position type original_text text author status revision created_at updated_at");
   add("block_anchors",B,"block_id anchor_id");
   add("revisions",B,"block_id revision text author status parent_id position updated_at");
@@ -43,6 +44,7 @@ final class PaperStoreArchive {
   add("knowledge_derivations","child_id IN (SELECT block_id FROM blocks WHERE workspace_id=?)","child_id parent_id parent_revision");
   add("knowledge_reviews",B,"block_id prompt due repetitions interval_days ease");
   add("knowledge_review_log",B,"event_id block_id rating at");
+  add("paper_ink",V,"version_id page revision strokes undo_log redo_log updated_at");
  }
  static void add(String t,String where,String cols){WHERE.put(t,where);COLS.put(t,cols.split(" "));}
  static void need(boolean cond,String msg)throws IOException{if(!cond)throw new IOException(msg);}
@@ -78,8 +80,10 @@ final class PaperStoreArchive {
  static File composer(PaperStore s,String ws){return new File(new File(s.appContext().getFilesDir(),"composer"),ws);}
  static boolean composerPath(String name){return name.matches("[A-Za-z0-9_-]{1,128}/(?:head\\.json(?:\\.bak)?|draft\\.json(?:\\.bak)?|assets/[A-Za-z0-9_.-]{1,128}|conflicts/[A-Za-z0-9_-]{1,128}\\.json(?:\\.bak)?|versions/[0-9]+/(?:state\\.json(?:\\.bak)?|document\\.md(?:\\.bak)?|document\\.pdf(?:\\.bak)?))")&&!name.contains("..");}
  static void collectComposer(File base,File f,Map<String,File> out)throws Exception{
-  String prefix=base.getCanonicalPath()+File.separator;need(f.getCanonicalPath().startsWith(prefix)&&f.getCanonicalPath().equals(f.getAbsolutePath()),"Composer directory traversal or symlink");
-  String path=f.getCanonicalPath().substring(prefix.length()).replace(File.separatorChar,'/');
+  String prefix=base.getCanonicalPath()+File.separator,absolute=base.getAbsolutePath()+File.separator;
+  need(f.getAbsolutePath().startsWith(absolute),"Composer path outside requested workspace");
+  String path=f.getAbsolutePath().substring(absolute.length()).replace(File.separatorChar,'/');
+  need(f.getCanonicalPath().equals(prefix+path.replace('/',File.separatorChar)),"Composer directory traversal or symlink");
   if(f.isDirectory()){File[] children=f.listFiles();need(children!=null,"Composer directory cannot be listed");for(File child:children)collectComposer(base,child,out);}
   else if(f.isFile()){
    if(path.endsWith("/preview.pdf")||path.endsWith(".tmp")||path.endsWith(".new"))return;
@@ -152,12 +156,19 @@ final class PaperStoreArchive {
   }return v;
  }
  static void ensureKnowledge(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS paper_ink(version_id TEXT NOT NULL,page INTEGER NOT NULL,revision INTEGER NOT NULL,strokes TEXT NOT NULL,undo_log TEXT NOT NULL,redo_log TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(version_id,page),FOREIGN KEY(version_id,page) REFERENCES pages(version_id,page))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_props (block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(block_id,name))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_tags (block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(block_id,tag))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_links (from_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, to_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE, kind TEXT NOT NULL, PRIMARY KEY(from_id,to_id,kind),CHECK(from_id<>to_id))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_derivations (child_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,parent_id TEXT NOT NULL REFERENCES blocks(block_id),parent_revision INTEGER NOT NULL, PRIMARY KEY(child_id,parent_id,parent_revision))");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_reviews (block_id TEXT PRIMARY KEY REFERENCES blocks(block_id) ON DELETE CASCADE, prompt TEXT NOT NULL, due INTEGER NOT NULL, repetitions INTEGER NOT NULL, interval_days INTEGER NOT NULL, ease REAL NOT NULL)");
   db.execSQL("CREATE TABLE IF NOT EXISTS knowledge_review_log (event_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,rating INTEGER NOT NULL,at INTEGER NOT NULL)");
+ }
+ static String remapStrokes(String raw,Map<String,String> anchors,Map<String,String> blocks)throws Exception{
+  JSONArray in=new JSONArray(raw),out=new JSONArray();for(int i=0;i<in.length();i++){JSONObject s=in.getJSONObject(i);if(!s.isNull("anchor_id"))remap(s,"anchor_id",anchors);if(!s.isNull("block_id"))remap(s,"block_id",blocks);out.put(s);}return out.toString();
+ }
+ static String remapInkHistory(String raw,Map<String,String> anchors,Map<String,String> blocks)throws Exception{
+  JSONArray in=new JSONArray(raw),out=new JSONArray();for(int i=0;i<in.length();i++)out.put(remapStrokes(in.getString(i),anchors,blocks));return out.toString();
  }
  static void deleteDir(File dir){File[] list=dir.listFiles();if(list!=null)for(File x:list){if(x.isDirectory())deleteDir(x);else x.delete();}dir.delete();}
  static JSONObject restoreWorkspace(PaperStore store,File archive,String nw)throws Exception{
@@ -241,7 +252,7 @@ final class PaperStoreArchive {
        case "pages":remap(o,"version_id",vers);remap(o,"page_id",pages);break;
        case "fragments":remap(o,"fragment_id",fragments);remap(o,"version_id",vers);break;
        case "anchors":remap(o,"anchor_id",anchors);remap(o,"version_id",vers);break;
-       case "anchor_regions":remap(o,"anchor_id",anchors);break;
+       case "anchor_regions":case "anchor_polygons":remap(o,"anchor_id",anchors);break;
        case "blocks":checkWs(o,old,nw);remap(o,"block_id",blocks);if(!o.isNull("parent_id")){remap(o,"parent_id",blocks);parents.put(o.getString("block_id"),o.getString("parent_id"));o.put("parent_id",JSONObject.NULL);}break;
        case "block_anchors":remap(o,"block_id",blocks);remap(o,"anchor_id",anchors);break;
        case "revisions":remap(o,"block_id",blocks);remap(o,"parent_id",blocks);break;
@@ -253,6 +264,7 @@ final class PaperStoreArchive {
        case "knowledge_links":remap(o,"from_id",blocks);remap(o,"to_id",blocks);break;
        case "knowledge_derivations":remap(o,"child_id",blocks);remap(o,"parent_id",blocks);break;
        case "knowledge_review_log":remap(o,"event_id",reviews);remap(o,"block_id",blocks);break;
+       case "paper_ink":remap(o,"version_id",vers);o.put("strokes",remapStrokes(o.getString("strokes"),anchors,blocks));o.put("undo_log",remapInkHistory(o.getString("undo_log"),anchors,blocks));o.put("redo_log",remapInkHistory(o.getString("redo_log"),anchors,blocks));break;
       }
       db.insertOrThrow(t,null,cv(o,t));
      }

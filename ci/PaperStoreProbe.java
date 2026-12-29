@@ -83,6 +83,10 @@ public final class PaperStoreProbe {
    check(cycle,"reject outline cycles");
    store.markRegionAnchor(second,rect(.6).getJSONArray(0));
    check(store.getRegionAnchor(second)!=null&&store.getRegionAnchor(first)==null,"explicit region type");
+   JSONArray polygon=new JSONArray().put(new JSONArray().put(.22).put(.61)).put(new JSONArray().put(.37).put(.61)).put(new JSONArray().put(.25).put(.64));store.markRegionPolygon(second,polygon);check(store.getRegionPolygon(second).length()==3,"polygon source");
+   PaperStoreArchive.ensureKnowledge(store.getWritableDatabase());
+   JSONArray ink=new JSONArray().put(new JSONObject().put("annotation_id","stroke1").put("mode","PEN").put("color",0xff000000).put("width",.004).put("vector",new JSONArray().put(new JSONArray().put(.22).put(.61).put(.8))).put("anchor_id",second).put("block_id",bid).put("needs_review",false));
+   store.getWritableDatabase().execSQL("INSERT INTO paper_ink(version_id,page,revision,strokes,undo_log,redo_log,updated_at) VALUES (?,?,?,?,?,?,?)",new Object[]{vid,0,2,ink.toString(),new JSONArray().put(ink.toString()).toString(),"[]",System.currentTimeMillis()});
    String fragment=store.listFragments(vid,1).getJSONObject(0).getString("fragment_id");
    JSONObject selection=store.createDraftsForFragments(vid,new JSONArray().put(fragment),"agent","selection-1");
    check(selection.getJSONArray("blocks").length()==1&&store.createDraftsForFragments(vid,new JSONArray().put(fragment),"agent","selection-1").getBoolean("replayed"),"durable fragment selection");
@@ -106,7 +110,8 @@ public final class PaperStoreProbe {
     check(!vid.equals(rvid)&&!second.equals(ranchor),"restore remaps IDs");
     check(store.getVersion(rvid).getString("sha256").equals(ver.getString("sha256"))&&store.openOriginal(rvid).length()==ver.getLong("byte_count"),"restored source digest/size");
     check(store.getBlock(rbid).getString("text").equals("reluctant")&&store.getHistory(rbid).length()==3&&store.getSources(rbid).getJSONObject(0).getString("anchor_id").equals(ranchor),"restored correction/history/source");
-    check(store.getRegionAnchor(ranchor)!=null,"region survives backup");
+    check(store.getRegionAnchor(ranchor)!=null&&store.getRegionPolygon(ranchor).length()==3,"region survives backup");
+    try(android.database.Cursor cursor=store.getReadableDatabase().rawQuery("SELECT strokes,undo_log FROM paper_ink WHERE version_id=? AND page=0",new String[]{rvid})){check(cursor.moveToFirst(),"ink row restored");JSONObject stroke=new JSONArray(cursor.getString(0)).getJSONObject(0);check(stroke.getString("anchor_id").equals(ranchor)&&stroke.getString("block_id").equals(rbid),"ink references remapped");JSONObject oldStroke=new JSONArray(new JSONArray(cursor.getString(1)).getString(0)).getJSONObject(0);check(oldStroke.getString("anchor_id").equals(ranchor),"ink undo references remapped");}
     File restoredDoc=new File(targetComposer,"testdoc");JSONObject restoredState;try(InputStream in=new FileInputStream(new File(restoredDoc,"head.json"))){restoredState=new JSONObject(new String(PaperStoreArchive.limited(in,4096),java.nio.charset.StandardCharsets.UTF_8));}
     JSONObject restoredBlock=restoredState.getJSONArray("blocks").getJSONObject(0);check(restoredBlock.getJSONArray("sources").getString(0).equals(ranchor)&&restoredBlock.getString("derived_from_block").equals(rbid)&&restoredBlock.getString("text").equals("unchanged md")&&new File(new File(restoredDoc,"assets"),"test.png").length()==3,"composer metadata and bytes restored/remapped");
     boolean occupied=false;try{store.restoreWorkspace(backup,destination);}catch(IOException e){occupied=true;}
