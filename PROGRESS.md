@@ -6,30 +6,30 @@
 开发分支 `paper/integration`；仅验证，未获整体验收不合并 main，不触发正式发布。
 
 更新规则：实现中 ≠ 已完成。只有实际功能和对应验收通过才记通过；未验证设备明确标注。每批记录提交、测试证据、缺口。
-基线：读完现有构建、UI、旧 Probe、网关和发布脚本。旧 Probe 使用生成的英文 PDF，不代表真实用户双语扫描讲义；本分支首推触发基线 CI（结果待回收）。
+基线：读完现有构建、UI、旧 Probe、网关和发布脚本。旧 Probe 使用生成的英文 PDF，不代表真实用户双语扫描讲义；本分支基线 CI [#11](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52432173527) apk / gateway / Android 13 emulator 通过，publish 跳过。。
 
 | ID | 范围 | 负责人/分支 | 状态 | 提交 | 测试/证据 | 遗留问题 |
 |---|---|---|---|---|---|---|
 | A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 进行中 | — | — | 待真实验收 |
-| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 进行中 | — | — | 待真实验收 |
-| A03 | 文档布局与可重排编辑 | paper/p1-editor | 进行中 | — | — | 待真实验收 |
-| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 进行中 | — | — | 待真实验收 |
-| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 进行中 | — | — | 待真实验收 |
+| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 代码提交待集成验收 | 3273fe02 | — | 待真实验收 |
+| A03 | 文档布局与可重排编辑 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
+| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 代码提交待集成验收 | a54a7606 | — | 待真实验收 |
+| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 代码提交待集成验收 | 9254aa9a | — | 待真实验收 |
 | P0-01 | 工作区与导入 | paper/p0-store + integration | 进行中 | — | — | 待真实验收 |
-| P0-02 | 文字层与 OCR | paper/p0-recognition | 进行中 | — | — | 待真实验收 |
+| P0-02 | 文字层与 OCR | paper/p0-recognition | 代码提交待集成验收 | 3273fe02 | — | 待真实验收 |
 | P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 进行中 | — | — | 待真实验收 |
 | P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 进行中 | — | — | 待真实验收 |
 | P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 进行中 | — | — | 待真实验收 |
 | P1-01 | 段落连续编辑 | paper/p1-editor + integration | 进行中 | — | — | 待真实验收 |
-| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 进行中 | — | — | 待真实验收 |
-| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 进行中 | — | — | 待真实验收 |
+| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
+| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 代码提交待集成验收 | 23c3881f | — | 待真实验收 |
 | P1-04 | 版本、同步与历史 | paper/p0-store + paper/p1-editor | 进行中 | — | — | 待真实验收 |
-| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | 进行中 | — | — | 待真实验收 |
-| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 进行中 | — | — | 待真实验收 |
+| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
+| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
 | P2-03 | 手写、标注、套索与自由布局 | integration | 进行中 | — | — | 待真实验收 |
-| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 进行中 | — | — | 待真实验收 |
-| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 进行中 | — | — | 待真实验收 |
-| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 进行中 | — | — | 待真实验收 |
+| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
+| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
+| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 代码提交待集成验收 | 5542322a | — | 待真实验收 |
 | T01–T08 | 最终 Android 与网关完整验收 | integration | 待执行 | — | — | 待真实验收 |
 | R | 验证签名连续性与正式 Release | integration | 待执行 | — | — | 待真实验收 |
 
@@ -38,3 +38,6 @@
 - P0 原件不可变；锚点对应重复出现的指定位置，纠错与原文、版本与引用分离。
 - 实测 Android 10 / 13 / 16，手机和平板真机；无法取得的设备明确记录未测。
 - 必须保留同签名覆盖升级能力；密钥不得进仓库。未验证签名不发正式 Release。
+
+## 阶段记录
+- 初批存储、识别、编辑、知识库与 MCP 独立实现已开始集成；包含新增仪器测试。界面集成了识别、跨页草稿、来源回跳与安全 PDF 修改。新版本尚未通过 Android 验收；A01 Gradle 构建调试中，不发布。

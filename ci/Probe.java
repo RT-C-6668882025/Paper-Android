@@ -109,6 +109,8 @@ public class Probe extends Instrumentation {
   }
  }
  public void onCreate(Bundle b){super.onCreate(b);start();}
+ interface ProbeStep{void run()throws Exception;}
+ static void probe(String name,StringBuilder failures,ProbeStep step){try{step.run();android.util.Log.i("PaperProbe",name+" PASS");}catch(Throwable e){String error=name+" FAIL: "+android.util.Log.getStackTraceString(e);android.util.Log.e("PaperProbe",error);failures.append(error).append("\n");}}
  public void onStart(){
   Bundle result=new Bundle();
   try{
@@ -129,8 +131,17 @@ public class Probe extends Instrumentation {
    if(!Engine.text(c,0,-1,null,null).contains("world")||Engine.layers(c,0).length()!=1||Engine.picture(c,0,0).getWidth()!=80)throw new AssertionError();
    Engine.remove(c,0,0,b);
    if(Engine.layers(b,0).length()!=0||!Engine.text(b,0,-1,null,null).contains("world"))throw new AssertionError();
-   testMcp(b,pic);sample(a);ui(a);result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK");
+   testMcp(b,pic);sample(a);ui(a);
+   StringBuilder failures=new StringBuilder();
+   probe("store",failures,()->PaperStoreProbe.run(ctx));
+   probe("recognition",failures,()->RecognitionProbe.run(ctx));
+   probe("editor",failures,()->PaperEditorProbe.run(ctx));
+   probe("knowledge",failures,()->{try(PaperStore db=new PaperStore(ctx,"paper-ci-knowledge.db")){KnowledgeProbe.run(db,"synthetic-"+java.util.UUID.randomUUID());}});
+   probe("workspace-mcp",failures,()->WorkspaceMcpProbe.run());
+   if(failures.length()>0)throw new AssertionError(failures.toString());
+   result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK PAPER_MODULES_OK");
   }catch(Throwable e){result.putString("status",android.util.Log.getStackTraceString(e));}
   finish(0,result);
  }
 }
+

@@ -1,0 +1,60 @@
+package studio.paper.workspace;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import org.json.*;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
+
+/** Real Android instrumented check. Call run(targetContext) after initializing PDFBox. */
+final class PaperEditorProbe {
+ static void require(boolean ok,String label){if(!ok)throw new AssertionError("PaperEditor: "+label);}
+ static void run(Context context)throws Exception{
+  File root=new File(context.getCacheDir(),"editor-probe-"+UUID.randomUUID());
+  PaperEditor.Document a=new PaperEditor.Document(root,"test","复习讲义","# 非谓语动词\nI want to learn English\n中文手写校对");
+  String lineId=a.get().getJSONArray("blocks").getJSONObject(1).getString("block_id");
+  a.attachSource(0,lineId,"test-source-anchor");
+  Bitmap icon=Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888);icon.eraseColor(0xffff0000);
+  ByteArrayOutputStream pic=new ByteArrayOutputStream();icon.compress(Bitmap.CompressFormat.PNG,100,pic);icon.recycle();
+  String image=a.addImage(new ByteArrayInputStream(pic.toByteArray()));
+  StringBuilder md=new StringBuilder("# 非谓语动词\n新增一行\nI want to learn English\n中文手写校对\n"+image+"\n| 单词 | 搭配 |\n| --- | --- |\n| enjoy | doing |\n");
+  for(int i=0;i<150;i++)md.append("Page content line ").append(i).append(" 中文测试\n");
+  a.save(1,md.toString());
+  PaperEditor.Document restarted=new PaperEditor.Document(root,"test","ignored","ignored");
+  require(restarted.revision()==2,"restart revision");
+  require(restarted.markdown().equals(md.toString()),"restart Markdown");
+  JSONArray blocks=restarted.get().getJSONArray("blocks");JSONObject line=blocks.getJSONObject(2);
+  require(lineId.equals(line.getString("block_id")),"stable line ID after insert");
+  require(line.getJSONArray("sources").getString(0).equals("test-source-anchor"),"source after edit");
+  try(PDDocument doc=PDDocument.load(restarted.currentPdf())){
+    require(doc.getNumberOfPages()>1,"PDF multi-page");
+    String extracted=new PDFTextStripper().getText(doc);
+    require(extracted.contains("I want to learn English"),"English PDF text layer");
+    require(extracted.contains("非谓语动词"),"Chinese PDF text layer");
+    require(extracted.contains("Page content line 149"),"tail content retained");
+  }
+  restarted.saveDraft(2,"草稿");
+  require(restarted.draft().getString("markdown").equals("草稿"),"draft recovery");
+  restarted.save(2,"human latest");
+  try{a.save(2,"stale AI");throw new AssertionError("stale write accepted");}catch(PaperEditor.Conflict expected){}
+  require(restarted.markdown().equals("human latest"),"stale write not published");
+  require(restarted.listConflicts().getJSONObject(0).getString("markdown").equals("stale AI"),"conflict retained");
+  restarted.restore(3,2);
+  require(restarted.revision()==4&&restarted.markdown().equals(md.toString()),"restored version allocated new revision");
+  ByteArrayOutputStream bundle=new ByteArrayOutputStream();restarted.exportBundle(bundle);
+  java.util.Set<String> entries=new java.util.HashSet<>();
+  try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundle.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)entries.add(entry.getName());}
+  require(entries.contains("document.md")&&entries.contains("document.pdf")&&entries.contains("state.json")&&entries.stream().anyMatch(s->s.startsWith("assets/")),"portable bundle");
+  File original=new File(root,"original.pdf");
+  try(PDDocument doc=new PDDocument()){com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(p);try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream stream=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,p)){stream.beginText();stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,16);stream.newLineAtOffset(40,700);stream.showText("hello");stream.endText();}doc.save(original);}
+  File candidate=new File(root,"guarded.pdf");PaperPdfEdit.Preview result=PaperPdfEdit.preview(original,0,0,"hello","world",new android.graphics.RectF(.05f,.08f,.24f,.16f),candidate);require(result.changedPixels>0,"safe original replacement");
+  require(Engine.text(original,0,-1,null,null).get(0).equals("hello"),"original immutable");
+  require(Engine.text(candidate,0,-1,null,null).get(0).equals("world"),"preview content");
+  File overflow=new File(root,"overflow.pdf");try{PaperPdfEdit.preview(original,0,0,"hello","a long replacement phrase that will overflow the selected original region",new android.graphics.RectF(.05f,.08f,.12f,.16f),overflow);throw new AssertionError("overflow accepted");}catch(IOException expected){}
+  require(!overflow.exists(),"no failed output");
+  android.util.Log.i("PaperEditorProbe","P1 renderer/history/draft/export assertions passed");
+ }
+}
