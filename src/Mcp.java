@@ -10,7 +10,13 @@ import android.util.Base64;
 final class Mcp implements Closeable {
  static final class Library implements Target {
   final File root; final boolean writable; volatile boolean revoked;
-  Library(File root,boolean writable){this.root=root;this.writable=writable;}
+  final android.content.SharedPreferences prefs;
+  final String scope;
+  boolean excluded(JSONObject d){return d.optBoolean("pending_review")||scope!=null&&!scope.equals(PaperEditor.Document.libraryName(d));}
+  Library(File root,boolean writable){this(root,writable,null,null);}
+  Library(File root,boolean writable,android.content.SharedPreferences prefs,String scope){this.scope=scope;this.root=root;this.writable=writable;this.prefs=prefs;}
+  String key(String id){return "organize:"+root.getName()+":pdf-"+id+":";}
+  boolean trashed(String id){return prefs!=null&&prefs.getBoolean(key(id)+"trash",false);}
   public Bitmap preview(){throw new SecurityException();}
   public String list(){throw new SecurityException();}
   public String status(){throw new SecurityException();}
@@ -34,7 +40,9 @@ final class Mcp implements Closeable {
    PaperEditor.requireId(id);
    File dir=new File(root,id);
    if(!dir.getCanonicalFile().getParentFile().equals(root.getCanonicalFile())||!new File(dir,"head.json").isFile())throw new SecurityException();
-   return PaperEditor.Document.existing(root,id);
+   PaperEditor.Document doc=PaperEditor.Document.existing(root,id);
+   if(trashed(id)||excluded(doc.get()))throw new SecurityException();
+   return doc;
   }
   JSONObject call(String name,JSONObject a)throws Exception{
    if(revoked)throw new SecurityException();
@@ -44,16 +52,18 @@ final class Mcp implements Closeable {
     String q=name.equals("search")?a.getString("query").trim().toLowerCase(Locale.ROOT):"";
     JSONArray docs=PaperEditor.Document.list(root);int matched=0;
     for(int i=0;i<docs.length();i++){
-     JSONObject d=docs.getJSONObject(i);if(!matches(d,q))continue;
+     JSONObject d=docs.getJSONObject(i);String id=d.getString("document_id");if(trashed(id)||excluded(d))continue;
+     if(prefs!=null)d.put("title",prefs.getString(key(id)+"name",d.optString("title")));
+     if(!matches(d,q))continue;
      if(matched++<off)continue;
      if(items.length()==25)return obj("items",items,"next_offset",off+25);
-     items.put(obj("document_id",d.getString("document_id"),"title",snippet(d.optString("title")),"revision",d.getLong("revision"),"block_count",d.getJSONArray("blocks").length()));
+     items.put(obj("library_name",PaperEditor.Document.libraryName(d),"document_id",d.getString("document_id"),"title",snippet(d.optString("title")),"revision",d.getLong("revision"),"block_count",d.getJSONArray("blocks").length()));
     }return obj("items",items,"next_offset",JSONObject.NULL);
    }
    PaperEditor.Document doc=existing(a.getString("document_id"));
    if(name.equals("update_block")&&writable){
     String line=a.getString("text");if(line.length()>4096||line.contains("\r")||line.contains("\n"))throw new IllegalArgumentException();
-    synchronized(PaperEditor.class){if(revoked)throw new SecurityException();return doc.applyPatch(a.getLong("expected_revision"),a.getString("operation_id"),a.getString("block_id"),line);}
+    synchronized(PaperEditor.class){if(revoked||trashed(doc.id)||excluded(doc.get()))throw new SecurityException();return doc.applyPatch(a.getLong("expected_revision"),a.getString("operation_id"),a.getString("block_id"),line);}
    }
    JSONObject d=doc.get();JSONArray blocks=d.getJSONArray("blocks");
    if(name.equals("read_blocks")){

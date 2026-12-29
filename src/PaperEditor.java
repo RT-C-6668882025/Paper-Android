@@ -58,6 +58,11 @@ final class PaperEditor {
   /** Construct a derived document from confirmed store blocks with immutable source references.
    * The store remains authoritative for the source/excerpt text; editing this document changes derivatives only.
    */
+  static Document newDraft(File root,String title,String markdown)throws Exception{
+   Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
+   JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("revision",0).put("pending_review",true).put("blocks",reconcile(new JSONArray(),markdown));
+   synchronized(PaperEditor.class){d.publish(state);}return d;
+  }
   static Document fromRecognition(File root,PaperStore store,String ws,String vid,int pg,String title,String value,PaperRecognition.Page page,int[] starts,int[] ends)throws Exception{
    JSONObject version=store.getVersion(vid);
    if(version==null||!ws.equals(version.getString("workspace_id")))throw new IOException("原件工作区已变更");
@@ -78,7 +83,7 @@ final class PaperEditor {
     if(refs.length()>0)item.put("source_scope","derived");
     blocks.put(item);offset=end+1;
    }
-   JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1).put("blocks",blocks).put("source_map",sources).put("recognition_version",vid).put("recognition_page",pg);
+   JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1).put("blocks",blocks).put("source_map",sources).put("pending_review",true).put("recognition_version",vid).put("recognition_page",pg);
    synchronized(PaperEditor.class){d.publish(state);}
    return d;
   }
@@ -120,7 +125,7 @@ final class PaperEditor {
    }
    if(blocks.length()==0)throw new IOException("没有可用摘录");
    synchronized(PaperEditor.class){
-    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks).put("source_map",sourceMap);
+    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",workspaceId).put("pending_review",true).put("revision",1).put("blocks",blocks).put("source_map",sourceMap);
     d.publish(state);return d;
    }
   }
@@ -176,12 +181,13 @@ final class PaperEditor {
   static JSONArray list(File root)throws Exception{
    synchronized(PaperEditor.class){return listPublished(root);}
   }
-  static JSONArray listPublished(File root)throws Exception{
+  static JSONArray listPublished(File root)throws Exception{return scan(root,false);}
+  static JSONArray scan(File root,boolean includePending)throws Exception{
    JSONArray results=new JSONArray();File[] entries=root.listFiles();if(entries==null)return results;
    Arrays.sort(entries,(a,b)->Long.compare(new File(b,"head.json").lastModified(),new File(a,"head.json").lastModified()));
    for(File f:entries)if(f.isDirectory()&&ID.matcher(f.getName()).matches()){
     File state=new File(f,"head.json");if(!state.exists()&&!new File(state.getPath()+".bak").exists())continue;
-    try{JSONObject doc=read(state);if(f.getName().equals(doc.optString("document_id"))&&doc.optJSONArray("blocks")!=null)results.put(doc);}catch(Exception bad){android.util.Log.w("Paper","Skipped unreadable document");}
+    try{JSONObject doc=read(state);if(f.getName().equals(doc.optString("document_id"))&&doc.optJSONArray("blocks")!=null&&(includePending||!doc.optBoolean("pending_review")))results.put(doc);}catch(Exception bad){android.util.Log.w("Paper","Skipped unreadable document");}
    }return results;
   }
   JSONObject updateAnchoredBlock(long expected,String blockId,String text)throws Exception{
@@ -366,10 +372,25 @@ final class PaperEditor {
    String[] a=current.split("\\n",-1),b=incoming.split("\\n",-1);if((long)a.length*b.length>4000000L)return "内容较大，请分别检查完整副本。";int[][] lcs=new int[a.length+1][b.length+1];for(int i=a.length-1;i>=0;i--)for(int j=b.length-1;j>=0;j--)lcs[i][j]=a[i].equals(b[j])?1+lcs[i+1][j+1]:Math.max(lcs[i+1][j],lcs[i][j+1]);
    int i=0,j=0;StringBuilder out=new StringBuilder();while(i<a.length||j<b.length){if(i<a.length&&j<b.length&&a[i].equals(b[j])){i++;j++;continue;}if(i<a.length&&(j>=b.length||lcs[i+1][j]>=lcs[i][j+1])){out.append("- ").append(i+1).append(" | ").append(a[i++]).append('\n');}else{out.append("+ ").append(j+1).append(" | ").append(b[j++]).append('\n');}if(out.length()>24000){out.append("…（差异显示已截断，完整副本仍保留）");break;}}return out.length()==0?"没有文本差异":out.toString();
   }
+  static String libraryName(JSONObject state){return state.optString("library_name","未分类");}
+  static java.util.TreeSet<String> libraryNames(File root)throws Exception{
+   java.util.TreeSet<String> names=new java.util.TreeSet<>();
+   JSONArray all=list(root);for(int j=0;j<all.length();j++)names.add(libraryName(all.getJSONObject(j)));return names;
+  }
+  JSONObject confirmReview(long expected,String library)throws Exception{
+   library=library.trim();if(library.isEmpty()||library.length()>64||library.contains("\n"))throw new IOException("请输入 1 至 64 个字符的库名");
+   synchronized(PaperEditor.class){
+    JSONObject state=get();
+    if(!state.optBoolean("pending_review"))return state;
+    if(state.getLong("revision")!=expected)throw new Conflict();
+    state.put("library_name",library).put("pending_review",false).put("revision",expected+1);
+    publish(state);return state;
+   }
+  }
   JSONObject restore(long expected,long old)throws Exception{
    synchronized(PaperEditor.class){
     if(revision()!=expected)throw new Conflict();
-    JSONObject state=read(new File(new File(versions,Long.toString(old)),"state.json"));JSONObject receipts=get().optJSONObject("receipts");if(receipts!=null)state.put("receipts",receipts);state.put("revision",expected+1);
+    JSONObject state=read(new File(new File(versions,Long.toString(old)),"state.json"));state.put("pending_review",get().optBoolean("pending_review"));if(get().has("library_name"))state.put("library_name",libraryName(get()));JSONObject receipts=get().optJSONObject("receipts");if(receipts!=null)state.put("receipts",receipts);state.put("revision",expected+1);
     publish(state);new AtomicFile(draft).delete();return state;
    }
   }
@@ -723,6 +744,25 @@ final class PaperEditor {
   AlertDialog dialog=builder.create();dialog.setOnDismissListener(q->{if(cut!=page)cut.recycle();});dialog.show();
  }
  interface LinkedEdit {void edited(JSONObject state);}
+ static void chooseLibrary(Home h,Document d,long expected,LinkedEdit callback){
+  LinearLayout body=h.box(1);body.setPadding(h.dp(20),h.dp(6),h.dp(20),0);
+  EditText name=new EditText(h);name.setHint("输入知识库名称");name.setSingleLine();name.setContentDescription("知识库名称");body.addView(name,-1,-2);
+  java.util.TreeSet<String> names;
+  try{names=Document.libraryNames(d.directory.getParentFile());}catch(Exception e){h.msg("未读取到知识库，草稿已保留");return;}
+  if(!names.isEmpty())body.addView(h.action("选择已有知识库",()->{
+   String[] options=names.toArray(new String[0]);h.popup("选择已有知识库",options,i->name.setText(options[i]));
+  }),-1,-2);
+  AlertDialog picker=new AlertDialog.Builder(h).setTitle("保存到知识库").setView(body).setNegativeButton("稍后再说",null).setPositiveButton("保存",null).create();
+  picker.show();android.widget.Button save=picker.getButton(AlertDialog.BUTTON_POSITIVE);
+  Runnable update=()->{String s=name.getText().toString().trim();save.setEnabled(!s.isEmpty()&&s.length()<=64);save.setText(names.contains(s)?"加入此库":"创建并入库");};
+  name.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(Editable s){update.run();}});update.run();
+  save.setOnClickListener(v->{
+   String library=name.getText().toString().trim();save.setEnabled(false);picker.dismiss();
+   h.work.execute(()->{try{JSONObject saved=d.confirmReview(expected,library);
+    h.runOnUiThread(()->{if(callback!=null)callback.edited(saved);h.msg("已加入「"+Document.libraryName(saved)+"」");});
+   }catch(Exception err){h.runOnUiThread(()->h.msg("尚未入库，请在待确认中核对最新版本"));}});
+  });
+ }
  static void previewLinked(Home h,Document d,int page,LinkedEdit callback)throws Exception{
   JSONObject state=d.get();long expected=state.getLong("revision");File file=d.currentPdf();
   JSONArray layout=state.optJSONArray("layout");
@@ -769,7 +809,14 @@ final class PaperEditor {
    return true;
   });
   ScrollView sc=new ScrollView(h);sc.addView(image);
-  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton(callback==null?"已入库 · 更多":"返回 Markdown",(q,z)->{if(callback==null)h.pdfActions(d);});
+  boolean pending=state.optBoolean("pending_review");
+  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle((pending?"待确认 ":"PDF ")+(page+1)+"/"+count+" · 点文字修改").setView(sc)
+   .setNeutralButton(pending?"确认 PDF":callback==null?"更多":"返回 Markdown",(q,z)->{
+    if(pending){
+     chooseLibrary(h,d,expected,callback);
+    }else if(callback==null)h.pdfActions(d);
+   });
+  if(pending)builder.setOnCancelListener(q->h.msg("已保留在「知识库 → 待确认」"));
   if(page>0)builder.setNegativeButton("上一页",(q,z)->{try{previewLinked(h,d,page-1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   if(page+1<count)builder.setPositiveButton("下一页",(q,z)->{try{previewLinked(h,d,page+1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   dialog[0]=builder.create();dialog[0].setOnDismissListener(q->{image.setImageDrawable(null);bitmap.recycle();});dialog[0].show();

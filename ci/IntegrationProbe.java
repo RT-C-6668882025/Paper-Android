@@ -88,7 +88,14 @@ final class IntegrationProbe {
    result.updateAnchoredBlock(result.revision(),block,"corrected phrase");
    if(!result.markdown().contains("corrected phrase")||result.getSources(h.intake.store,block).getJSONObject(0).getInt("page")!=0)throw new AssertionError("edit lost source");
    Mcp.Library libraryProbe=new Mcp.Library(h.composerRoot(),false);
+   if(libraryProbe.call("list_documents",Mcp.obj()).toString().contains(result.id))throw new AssertionError("preview leaked");
+   try{libraryProbe.call("read_blocks",Mcp.obj("document_id",result.id));throw new AssertionError("preview readable");}catch(SecurityException ok){}
+   try{result.confirmReview(result.revision()," ");throw new AssertionError("blank name accepted");}catch(java.io.IOException ok){}
+   result.confirmReview(result.revision(),"英语复习");if(!"英语复习".equals(result.get().optString("library_name")))throw new AssertionError("library name");long confirmedRevision=result.revision();
+   result.confirmReview(confirmedRevision,"英语复习");if(result.revision()!=confirmedRevision)throw new AssertionError("duplicate confirmation");
    if(!libraryProbe.call("search",Mcp.obj("query","corrected phrase")).toString().contains(result.id))throw new AssertionError("library discovery");
+   Mcp.Library otherScope=new Mcp.Library(h.composerRoot(),false,null,"另一个库");
+   try{otherScope.call("read_blocks",Mcp.obj("document_id",result.id));throw new AssertionError("cross-library read");}catch(SecurityException ok){}
    JSONObject params=Mcp.obj("document_id",result.id,"block_id",block,"text","reviewed","expected_revision",result.revision(),"operation_id",java.util.UUID.randomUUID().toString());
    if(!libraryProbe.call("read_blocks",params).toString().contains("corrected phrase")||libraryProbe.call("get_sources",params).getJSONArray("items").length()!=1)throw new AssertionError("library read");
    try{libraryProbe.call("update_block",params);throw new AssertionError("readonly");}catch(SecurityException ok){}

@@ -147,9 +147,9 @@ final class PageText extends LinearLayout {
     PaperEditor.Document d=PaperEditor.Document.fromRecognition(h.composerRoot(ws),h.intake.store,ws,vid,pg,title,value,snapshot,starts,ends);
     h.runOnUiThread(()->{
      writing=false;
-     if(h.version!=token||h.pageText!=this||data!=snapshot||!text().equals(value)){h.msg("已保存生成时的版本，可在已有讲义中打开");return;}
+     if(h.version!=token||h.pageText!=this||data!=snapshot||!text().equals(value)){h.msg("已保留在「知识库 → 待确认」");return;}
      try{PaperEditor.previewLinked(h,d,0,null);}
-     catch(Exception e){h.msg("已生成，预览失败："+e.getMessage());h.pdfActions(d);}
+     catch(Exception e){h.msg("已生成，预览失败："+e.getMessage());h.pendingLibrary();}
     });
    }catch(Exception e){h.runOnUiThread(()->{writing=false;h.msg("未生成，识别文字已保留："+e.getMessage());});}
   });
