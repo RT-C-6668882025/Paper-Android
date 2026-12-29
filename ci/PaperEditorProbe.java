@@ -58,16 +58,17 @@ final class PaperEditorProbe {
   String excerptId=excerpt.getString("block_id");store.confirmBlock(excerptId,excerpt.getLong("revision"),UUID.randomUUID().toString());
   PaperEditor.Document derived=PaperEditor.Document.fromStore(root,store,"w","derived",new JSONArray().put(excerptId));
   require(derived.revision()==1,"derived revision");
+  String citation=derived.get().getJSONArray("blocks").getJSONObject(2).getString("text");require(citation.contains("source.txt")&&citation.contains(anchorId)&&derived.get().getJSONObject("source_map").has(anchorId),"visible citation and source map");
   JSONObject mapped=derived.get().getJSONArray("blocks").getJSONObject(0);
   String mappedId=mapped.getString("block_id");
   require(mapped.getString("derived_from_block").equals(excerptId)&&mapped.getJSONArray("sources").getString(0).equals(anchorId),"stored anchor provenance");
   derived.updateAnchoredBlock(1,mappedId,"corrected derivative");
   require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"source authority not rewritten");
-  derived.importExternal(1,"source text\nsecond from external");
-  require(derived.revision()==3&&derived.markdown().equals("corrected derivative\nsecond from external"),"non-overlap three-way merge");
+  derived.importExternal(1,"source text\nsecond from external\n"+citation);
+  require(derived.revision()==3&&derived.markdown().equals("corrected derivative\nsecond from external\n"+citation),"non-overlap three-way merge");
   mapped=derived.get().getJSONArray("blocks").getJSONObject(0);
   require(mapped.getString("block_id").equals(mappedId)&&mapped.getJSONArray("sources").getString(0).equals(anchorId),"source after anchored merge");
-  try{derived.importExternal(1,"conflicting edit\nsecond");throw new AssertionError("overlapping edit accepted");}catch(PaperEditor.Conflict expected){}
+  try{derived.importExternal(1,"conflicting edit\nsecond\n"+citation);throw new AssertionError("overlapping edit accepted");}catch(PaperEditor.Conflict expected){}
   require(derived.revision()==3&&derived.listConflicts().length()==1,"overlap saved for comparison, latest unchanged");
   require(PaperEditor.Document.list(root).length()>=2,"composer reopening library");
   PaperEditor.Document reopened=new PaperEditor.Document(root,derived.id,"ignored","ignored");
@@ -100,7 +101,7 @@ final class PaperEditorProbe {
   JSONObject regionBlock=store.createDraft("w","human","boxed exercise",new JSONArray().put(regionId));
   String regionBid=regionBlock.getString("block_id");store.confirmBlock(regionBid,regionBlock.getLong("revision"),UUID.randomUUID().toString());
   PaperEditor.Document cropDoc=PaperEditor.Document.fromStore(root,store,"w","boxed",new JSONArray().put(regionBid));
-  JSONArray cropBlocks=cropDoc.get().getJSONArray("blocks");require(cropBlocks.length()==2,"boxed text and crop retained");
+  JSONArray cropBlocks=cropDoc.get().getJSONArray("blocks");require(cropBlocks.length()==3,"boxed text, crop and citation retained");
   JSONObject imageBlock=cropBlocks.getJSONObject(1);String imageLine=imageBlock.getString("text");
   java.util.regex.Matcher imageRef=PaperEditor.IMAGE.matcher(imageLine);require(imageRef.matches(),"Markdown image path");
   File attached=new File(cropDoc.assets,imageRef.group(2));
@@ -112,7 +113,7 @@ final class PaperEditorProbe {
   require(new String(java.nio.file.Files.readAllBytes(cropDoc.currentMd().toPath()),StandardCharsets.UTF_8).contains(imageLine),"MD export contains crop reference");
   try(PDDocument resultDoc=PDDocument.load(cropDoc.currentPdf())){
    boolean embeddedImage=false;for(com.tom_roush.pdfbox.cos.COSName name:resultDoc.getPage(0).getResources().getXObjectNames())if(resultDoc.getPage(0).getResources().isImageXObject(name))embeddedImage=true;
-   require(embeddedImage,"PDF embeds real crop");
+   require(embeddedImage,"PDF embeds real crop");String cited=new PDFTextStripper().getText(resultDoc);require(cited.contains("来源")&&cited.contains("regions.pdf"),"human PDF has source citation");
   }
   ByteArrayOutputStream cropZip=new ByteArrayOutputStream();cropDoc.exportBundle(cropZip);boolean imageInZip=false;
   try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(cropZip.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)if(entry.getName().equals("assets/"+attached.getName())){ByteArrayOutputStream data=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=zip.read(buffer))!=-1)data.write(buffer,0,n);require(java.util.Arrays.equals(data.toByteArray(),java.nio.file.Files.readAllBytes(attached.toPath())),"exported crop bytes");imageInZip=true;}}
@@ -129,6 +130,39 @@ final class PaperEditorProbe {
   int inside=mask.getPixel(mask.getWidth()*3/4,mask.getHeight()/4),outside=mask.getPixel(mask.getWidth()/10,mask.getHeight()*9/10);mask.recycle();
   require(android.graphics.Color.red(inside)>200&&android.graphics.Color.green(inside)<50,"rotated polygon interior keeps source pixels");
   require(android.graphics.Color.red(outside)>245&&android.graphics.Color.green(outside)>245&&android.graphics.Color.blue(outside)>245,"polygon excludes exterior");
+  // T04: ink on source region survives >=2 inserted real PDF pages and explicit reorder.
+  String imageId=imageBlock.getString("block_id"),rawMd=cropDoc.markdown();
+  int sourcePage=-1;for(int i=0;i<cropDoc.get().getJSONArray("layout").length();i++){JSONObject item=cropDoc.get().getJSONArray("layout").getJSONObject(i);if(imageId.equals(item.getString("block_id")))sourcePage=item.getInt("page");}require(sourcePage>=0,"source image layout");
+  JSONArray inkPoints=new JSONArray().put(new JSONArray().put(.2).put(.5).put(1)).put(new JSONArray().put(.8).put(.5).put(1));
+  JSONArray stroke=new JSONArray().put(new JSONObject().put("points",inkPoints).put("color",0xff00aa00).put("width",5));
+  cropDoc.editInk(1,imageId,0,stroke,"append");require(cropDoc.revision()==2,"ink is same document revision");
+  String inkId=cropDoc.get().getJSONArray("blocks").getJSONObject(1).getJSONArray("annotations").getJSONObject(0).getString("annotation_id");
+  StringBuilder insert=new StringBuilder();for(int i=0;i<110;i++)insert.append("New page content ").append(i).append('\n');
+  cropDoc.save(2,insert.toString()+rawMd);
+  int afterPage=-1;JSONArray afterLayout=cropDoc.get().getJSONArray("layout");JSONObject regionLayout=null;
+  for(int i=0;i<afterLayout.length();i++){JSONObject item=afterLayout.getJSONObject(i);if(imageId.equals(item.getString("block_id"))){afterPage=item.getInt("page");regionLayout=item;break;}}
+  require(afterPage>=sourcePage+2,"at least two actual PDF pages inserted before source");
+  require(cropDoc.get().getJSONObject("source_map").has(regionId)&&cropDoc.getSources(store,imageId).length()==1,"source map still resolves after insertion");
+  JSONArray beforeOrder=cropDoc.get().getJSONArray("blocks");JSONArray order=new JSONArray();String lastId=beforeOrder.getJSONObject(beforeOrder.length()-1).getString("block_id");order.put(lastId);
+  for(int i=0;i<beforeOrder.length()-1;i++)order.put(beforeOrder.getJSONObject(i).getString("block_id"));
+  cropDoc.reorderBlocks(3,order);
+  JSONObject inkBlock=null;JSONArray reordered=cropDoc.get().getJSONArray("blocks");for(int i=0;i<reordered.length();i++)if(imageId.equals(reordered.getJSONObject(i).getString("block_id")))inkBlock=reordered.getJSONObject(i);
+  require(inkBlock!=null&&inkBlock.getJSONArray("annotations").getJSONObject(0).getString("annotation_id").equals(inkId)&&!inkBlock.optBoolean("annotations_need_review",false),"same image and ink after ID reorder");
+  require(cropDoc.verifyVersion(4).getLong("revision")==4,"same revision PDF and MD hashes");
+  JSONArray newLayout=cropDoc.get().getJSONArray("layout");for(int i=0;i<newLayout.length();i++){JSONObject item=newLayout.getJSONObject(i);if(imageId.equals(item.getString("block_id"))){regionLayout=item;break;}}
+  Bitmap rendered=PaperEditor.Document.renderForCrop(cropDoc.currentPdf(),regionLayout.getInt("page"));
+  JSONArray box=regionLayout.getJSONArray("rect");int x=(int)((box.getDouble(0)+box.getDouble(2))/2*rendered.getWidth()),y=(int)((box.getDouble(1)+box.getDouble(3))/2*rendered.getHeight());boolean greenInk=false;
+  for(int dy=-8;dy<=8;dy++)for(int dx=-8;dx<=8;dx++){int c=rendered.getPixel(Math.max(0,Math.min(rendered.getWidth()-1,x+dx)),Math.max(0,Math.min(rendered.getHeight()-1,y+dy)));if(android.graphics.Color.green(c)>100&&android.graphics.Color.red(c)<70)greenInk=true;}rendered.recycle();require(greenInk,"ink visually rendered at moved image");
+  require(new String(java.nio.file.Files.readAllBytes(cropDoc.currentMd().toPath()),StandardCharsets.UTF_8).equals(cropDoc.markdown()),"MD and state identical at revision 4");
+  JSONObject staged=cropDoc.get().put("revision",5).put("blocks",PaperEditor.Document.reconcile(cropDoc.get().getJSONArray("blocks"),"unpublished candidate"));
+  cropDoc.stage(staged);
+  PaperEditor.Document reopenedCrop=new PaperEditor.Document(root,cropDoc.id,"ignored","ignored");
+  require(reopenedCrop.revision()==4&&!reopenedCrop.history().contains(5L),"reopen after interruption before head keeps previous complete revision");
+  require(reopenedCrop.verifyVersion(4).getLong("revision")==4,"previous revision still valid");
+  reopenedCrop.restore(4,2);
+  require(reopenedCrop.revision()==5&&reopenedCrop.markdown().equals(rawMd)&&reopenedCrop.get().getJSONArray("blocks").getJSONObject(1).getJSONArray("annotations").length()==1,"restore exact MD, image and ink as new revision");
+  require(reopenedCrop.verifyVersion(5).getLong("revision")==5,"restored output hashes");
+  String diff=PaperEditor.Document.diff("alpha\nbeta","alpha\ngamma");require(diff.contains("- 2 | beta")&&diff.contains("+ 2 | gamma"),"real conflict line diff");
   // Image-only selection has no text; derive a single actual image block from the rendering surrogate.
   Bitmap rawImage=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);rawImage.eraseColor(0xff00ff00);
   ByteArrayOutputStream imageBytes=new ByteArrayOutputStream();rawImage.compress(Bitmap.CompressFormat.PNG,100,imageBytes);rawImage.recycle();
@@ -138,7 +172,7 @@ final class PaperEditorProbe {
   JSONObject emptyBlock=store.createDraft("w","human","",new JSONArray().put(empty.getString("anchor_id")));
   store.confirmBlock(emptyBlock.getString("block_id"),emptyBlock.getLong("revision"),UUID.randomUUID().toString());
   PaperEditor.Document imageOnly=PaperEditor.Document.fromStore(root,store,"w","image only",new JSONArray().put(emptyBlock.getString("block_id")));
-  JSONArray onlyBlocks=imageOnly.get().getJSONArray("blocks");require(onlyBlocks.length()==1&&onlyBlocks.getJSONObject(0).getString("type").equals("image"),"empty-text excerpt retains image");
+  JSONArray onlyBlocks=imageOnly.get().getJSONArray("blocks");require(onlyBlocks.length()==2&&onlyBlocks.getJSONObject(0).getString("type").equals("image")&&onlyBlocks.getJSONObject(1).getString("type").equals("citation"),"empty-text excerpt retains image and citation");
   java.util.regex.Matcher onlyRef=PaperEditor.IMAGE.matcher(onlyBlocks.getJSONObject(0).getString("text"));require(onlyRef.matches(),"image source reference");
   Bitmap green=android.graphics.BitmapFactory.decodeFile(new File(imageOnly.assets,onlyRef.group(2)).getPath());require(green!=null&&android.graphics.Color.green(green.getPixel(green.getWidth()/2,green.getHeight()/2))>200,"actual original image crop");green.recycle();
   store.close();
