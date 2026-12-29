@@ -98,7 +98,7 @@ final class WorkspaceMcp implements AutoCloseable {
   if(Arrays.asList("list_documents","get_selection","read_blocks","get_sources","search").contains(n))args.put("limit",limit);
   return args;
  }
- JSONObject call(String name,JSONObject in)throws Exception{
+ synchronized JSONObject call(String name,JSONObject in)throws Exception{
   if(revoked)throw new SecurityException("grant revoked");
   JSONObject a=validate(name,in);
   if(name.equals("put_chunk"))return put(a);
