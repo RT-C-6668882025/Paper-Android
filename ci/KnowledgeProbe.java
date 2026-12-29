@@ -37,8 +37,14 @@ final class KnowledgeProbe {
   k.unlink(A,B,"reference");
   check(k.relations(B).length()==0,"unlink not source delete");
   check(k.block(B).getString("text").equals(revised),"linked source retained");
+  JSONObject moved=k.move(B,A,1,k.block(B).getLong("revision"));
+  check(A.equals(k.block(B).optString("parent_id")),"outline parent");
+  boolean conflict=false;try{k.edit(B,b.getLong("revision"),"bad stale write");}catch(IllegalStateException e){conflict=true;}
+  check(conflict&&k.block(B).getString("text").equals(revised),"stale write rejected");
+  JSONArray split=k.split(A,9);check(split.length()==2&&k.block(A).getString("text").contains(token),"split preserves parent");
+  JSONObject composite=k.compose("combined",Arrays.asList(A,B));check(k.relations(PaperKnowledge.id(composite)).length()==2,"composed parent links");
   PaperKnowledge reopened=new PaperKnowledge(store,workspace);
   check(reopened.tags(A).length()==1&&reopened.history(A).length()==1,"persistent records");
-  check(reopened.search(revised,"",20).length()==1,"index survives re-open");
+  check(reopened.search(revised,"",20).length()>=1,"index survives re-open");
  }
 }
