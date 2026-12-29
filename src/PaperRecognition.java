@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.PointF;
 import android.os.Looper;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
@@ -56,6 +57,20 @@ final class PaperRecognition {
    ArrayList<Word> result=new ArrayList<>();
    for(Word w:words){
     if(region.contains(w.rect.centerX(),w.rect.centerY())||overlap(region,w.rect)>.5f)result.add(w);
+   }
+   return result;
+  }
+  /** Lasso in canonical coordinates. Select by center, retaining per-word identity. */
+  List<Word> selectPolygon(List<PointF> points){
+   if(points==null||points.size()<3)throw new IllegalArgumentException("lasso requires at least three points");
+   ArrayList<Word> result=new ArrayList<>();
+   for(Word w:words){
+    float x=w.rect.centerX(),y=w.rect.centerY();boolean within=false;
+    for(int i=0,j=points.size()-1;i<points.size();j=i++){
+     PointF a=points.get(i),b=points.get(j);
+     if(((a.y>y)!=(b.y>y))&&(x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x))within=!within;
+    }
+    if(within)result.add(w);
    }
    return result;
   }
@@ -238,9 +253,14 @@ final class PaperRecognition {
    TextRecognizer chinese=TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
    List<Word> best=Collections.emptyList();double bestScore=-1;
    try {
-    for(int extra:new int[]{0,90,180,270}){
+    int preferred=norm(-rotation);
+    LinkedHashSet<Integer> orientations=new LinkedHashSet<>(Arrays.asList(preferred,0,90,180,270));
+    int attempts=0;
+    for(int extra:orientations){
      if(Thread.currentThread().isInterrupted())throw new IOException("recognition cancelled");
-     if(extra!=0&&quality(best)>=18)break;
+     if(attempts>=2&&quality(best)>=18)break;
+     if(attempts>0&&preferred==0&&quality(best)>=18)break;
+     attempts++;
      ArrayList<Word> candidate=new ArrayList<>();
      try {
       merge(candidate,recognize(chinese,rendered,index,rotation,extra,"mlkit-chinese-16.0.1"));
