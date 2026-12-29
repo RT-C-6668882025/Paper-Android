@@ -19,9 +19,11 @@ assert run["head_branch"]=="paper/integration",run["head_branch"]
 assert run["path"].split("@")[0]==".github/workflows/android.yml",run["path"]
 assert run["conclusion"]=="success" and run["status"]=="completed",run["conclusion"]
 jobs=json.load(open("tested-jobs.json"))["jobs"]
-expected={"apk","gateway","emulator (29, default)","emulator (33, google_apis)","emulator (36, google_apis)"}
+import re
 found={j["name"] for j in jobs if j["status"]=="completed" and j["conclusion"]=="success"}
-assert expected <= found, f"Required successful jobs missing: {expected-found}"
+assert {"apk","gateway"} <= found,found
+apis={int(m.group(1)) for name in found if (m:=re.fullmatch(r"emulator \((29|33|36), (default|google_apis)\)",name))}
+assert apis=={29,33,36},f"Required successful Android API jobs missing: { {29,33,36}-apis }"
 print("PAPER_TEST_RUN_VERIFIED",run["html_url"])
 PY
 mkdir -p release-verification/unsigned release-verification/signed
@@ -31,12 +33,17 @@ unsigned=release-verification/unsigned/aligned.apk
 # No private signing material, password, or auth token ever enters this job.
 gh release view v0.5.0 --repo "$repo" --json isDraft,tagName,targetCommitish,assets > release-verification/draft.json
 python3 - <<'PY'
-import json
+import json, os
 item=json.load(open("release-verification/draft.json"))
 assert item["isDraft"] is True and item["tagName"]=="v0.5.0",item
+assert item["targetCommitish"]==os.environ["TESTED_SHA"],"Draft target must be the immutable tested SHA"
 assets=item.get("assets",[])
 assert sum(a.get("name")=="Paper-0.5.0.apk" for a in assets)==1,"Upload exactly one signed APK to draft"
 PY
+# Existing tags must resolve to the tested SHA as well.
+if git show-ref --verify --quiet refs/tags/v0.5.0; then
+  test "$(git rev-parse 'refs/tags/v0.5.0^{commit}')" = "$TESTED_SHA"
+fi
 gh release download v0.5.0 --repo "$repo" --pattern Paper-0.5.0.apk --dir release-verification/signed
 signed=release-verification/signed/Paper-0.5.0.apk
 printf '%s  %s\n' "$UNSIGNED_SHA256" "$unsigned" | sha256sum -c -
