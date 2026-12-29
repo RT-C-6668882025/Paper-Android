@@ -176,8 +176,8 @@ public final class PaperStore extends SQLiteOpenHelper {
  private static void addPolygonSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS anchor_polygons(anchor_id TEXT PRIMARY KEY REFERENCES anchor_regions(anchor_id),points TEXT NOT NULL)");
  }
- public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
-  JSONArray bounds=getRegionAnchor(anchorId);require(bounds!=null,"Mark source rectangle first");require(points!=null&&points.length()>=3&&points.length()<=5000,"Invalid polygon");
+ private static JSONArray canonicalPolygon(JSONArray bounds,JSONArray points)throws JSONException{
+  require(bounds!=null,"Mark source rectangle first");require(points!=null&&points.length()>=3&&points.length()<=5000,"Invalid polygon");
   JSONArray canonical=new JSONArray();double area=0;double[] x=new double[points.length()],y=new double[points.length()];
   for(int i=0;i<points.length();i++){
    JSONArray point=points.getJSONArray(i);require(point.length()==2,"Point must have two coordinates");x[i]=point.getDouble(0);y[i]=point.getDouble(1);
@@ -186,6 +186,11 @@ public final class PaperStore extends SQLiteOpenHelper {
   }
   for(int i=0;i<x.length;i++){int j=(i+1)%x.length;area+=x[i]*y[j]-x[j]*y[i];}
   require(Math.abs(area)>1e-10,"Empty polygon");
+
+  return canonical;
+ }
+ public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
+  JSONArray canonical=canonicalPolygon(getRegionAnchor(anchorId),points);
   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
   try{
    JSONObject old=one(db,"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);
@@ -394,9 +399,29 @@ public final class PaperStore extends SQLiteOpenHelper {
   getPage(versionId,page);String r=validateRects(rects).toString();require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
   try{
-   JSONObject found=one(db,"SELECT * FROM anchors WHERE version_id=? AND page=? AND rects=? AND original_text=? AND context=? AND char_start=? AND char_end=?",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd));
+   JSONObject found=one(db,"SELECT a.* FROM anchors a WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND NOT EXISTS(SELECT 1 FROM anchor_regions r WHERE r.anchor_id=a.anchor_id)",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd));
    if(found!=null){db.setTransactionSuccessful();return found;}
    String aid=id();db.insertOrThrow("anchors",null,values("anchor_id",aid,"version_id",versionId,"page",page,"rects",r,"original_text",original,"context",context,"char_start",charStart,"char_end",charEnd));
+   JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
+  }finally{db.endTransaction();}
+ }
+ /** Save a region and optional lasso geometry together, before exposing its stable source ID.
+  * Two shapes sharing their text and bounding rectangle must never collapse to one anchor. */
+ public synchronized JSONObject saveRegionAnchor(String versionId,int page,JSONArray rects,String original,String context,int charStart,int charEnd,JSONArray regionRect,JSONArray polygonOrNull)throws Exception{
+  getPage(versionId,page);JSONArray normalized=validateRects(rects);
+  JSONArray bounds=validateRects(new JSONArray().put(regionRect)).getJSONArray(0);String bound=bounds.toString();boolean foundRect=false;
+  for(int i=0;i<normalized.length();i++)if(normalized.getJSONArray(i).toString().equals(bound))foundRect=true;
+  require(foundRect,"Region must be part of source anchor, cannot invent coordinates");
+  String r=normalized.toString(),polygon=polygonOrNull==null?null:canonicalPolygon(bounds,polygonOrNull).toString();
+  require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   String sql="SELECT a.* FROM anchors a JOIN anchor_regions r ON r.anchor_id=a.anchor_id LEFT JOIN anchor_polygons p ON p.anchor_id=a.anchor_id WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND r.rect=? AND ";
+   JSONObject found=polygon==null?one(db,sql+"p.points IS NULL",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound):one(db,sql+"p.points=?",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound,polygon);
+   if(found!=null){db.setTransactionSuccessful();return found;}
+   String aid=id();db.insertOrThrow("anchors",null,values("anchor_id",aid,"version_id",versionId,"page",page,"rects",r,"original_text",original,"context",context,"char_start",charStart,"char_end",charEnd));
+   db.insertOrThrow("anchor_regions",null,values("anchor_id",aid,"rect",bound));
+   if(polygon!=null)db.insertOrThrow("anchor_polygons",null,values("anchor_id",aid,"points",polygon));
    JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
   }finally{db.endTransaction();}
  }

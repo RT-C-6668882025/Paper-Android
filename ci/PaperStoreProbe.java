@@ -84,6 +84,15 @@ public final class PaperStoreProbe {
    store.markRegionAnchor(second,rect(.6).getJSONArray(0));
    check(store.getRegionAnchor(second)!=null&&store.getRegionAnchor(first)==null,"explicit region type");
    JSONArray polygon=new JSONArray().put(new JSONArray().put(.22).put(.61)).put(new JSONArray().put(.37).put(.61)).put(new JSONArray().put(.25).put(.64));store.markRegionPolygon(second,polygon);check(store.getRegionPolygon(second).length()==3,"polygon source");
+   JSONArray region=rect(.6).getJSONArray(0);
+   JSONArray alternative=new JSONArray().put(new JSONArray().put(.22).put(.61)).put(new JSONArray().put(.37).put(.61)).put(new JSONArray().put(.35).put(.64));
+   String lassoA=store.saveRegionAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1,region,polygon).getString("anchor_id");
+   String lassoB=store.saveRegionAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1,region,alternative).getString("anchor_id");
+   String regionOnly=store.saveRegionAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1,region,null).getString("anchor_id");
+   String wordOnly=store.saveAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1).getString("anchor_id");
+   check(new java.util.HashSet<String>(java.util.Arrays.asList(lassoA,lassoB,regionOnly,wordOnly)).size()==4,"same bbox/disjoint lasso identities");
+   check(lassoA.equals(store.saveRegionAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1,region,polygon).getString("anchor_id"))&&wordOnly.equals(store.saveAnchor(vid,0,rect(.6),"reluctant","lasso",-1,-1).getString("anchor_id")),"lasso/plain exact replay");
+   check(!store.getRegionPolygon(lassoA).toString().equals(store.getRegionPolygon(lassoB).toString())&&store.getRegionPolygon(regionOnly)==null&&store.getRegionAnchor(wordOnly)==null,"separate immutable polygon and rectangular/word source types");
    PaperStoreArchive.ensureKnowledge(store.getWritableDatabase());
    JSONArray ink=new JSONArray().put(new JSONObject().put("annotation_id","stroke1").put("mode","PEN").put("color",0xff000000).put("width",.004).put("vector",new JSONArray().put(new JSONArray().put(.22).put(.61).put(.8))).put("anchor_id",second).put("block_id",bid).put("needs_review",false));
    store.getWritableDatabase().execSQL("INSERT INTO paper_ink(version_id,page,revision,strokes,undo_log,redo_log,updated_at) VALUES (?,?,?,?,?,?,?)",new Object[]{vid,0,2,ink.toString(),new JSONArray().put(ink.toString()).toString(),"[]",System.currentTimeMillis()});
@@ -108,9 +117,10 @@ public final class PaperStoreProbe {
    check("done".equals(store.getWorkspaceOperation(vid,"export-1").getString("state")),"terminal receipt");
    JSONObject tv=store.importSource(ws,"probe://text","fixture.txt","text/plain",2,new ByteArrayInputStream("reluctant\nreluctant".getBytes(java.nio.charset.StandardCharsets.UTF_8)));String textVersion=tv.getString("version_id");check(store.openRendition(textVersion)==null,"new rendition absent");
    JSONObject rendition=store.saveRendition(textVersion,store.openOriginal(vid));check(rendition.getString("sha256").equals(ver.getString("sha256"))&&store.openRendition(textVersion).length()==ver.getLong("byte_count"),"immutable PDF surrogate");
-   boolean renditionConflict=false;try{store.saveRendition(textVersion,store.openOriginal(changed.getString("version_id")));}catch(IOException e){renditionConflict=true;}check(renditionConflict,"no surrogate overwrite");
+   boolean renditionConflict=false;try{store.saveRendition(textVersion,store.openOriginal(changed.getString("version_id")));}catch(IOException e){renditionConflict=true;}check(renditionConflict&&store.openRendition(textVersion).length()==rendition.getLong("byte_count"),"no surrogate overwrite");
    File backup=File.createTempFile("paper-archive-",".zip",c.getCacheDir());check(backup.delete(),"backup path");
    File malicious=File.createTempFile("paper-unsafe-",".zip",c.getCacheDir());
+   File corrupted=File.createTempFile("paper-corrupt-",".zip",c.getCacheDir());
    String destination="restored_"+UUID.randomUUID();
    File sourceComposer=new File(new File(c.getFilesDir(),"composer"),ws),targetComposer=new File(new File(c.getFilesDir(),"composer"),destination),doc=new File(sourceComposer,"testdoc");
    File assets=new File(doc,"assets");check(assets.mkdirs(),"composer fixture");
@@ -125,6 +135,8 @@ public final class PaperStoreProbe {
     check(store.getVersion(rvid).getString("sha256").equals(ver.getString("sha256"))&&store.openOriginal(rvid).length()==ver.getLong("byte_count"),"restored source digest/size");
     check(store.getBlock(rbid).getString("text").equals("reluctant")&&store.getHistory(rbid).length()==3&&store.getSources(rbid).getJSONObject(0).getString("anchor_id").equals(ranchor),"restored correction/history/source");
     check(store.getRegionAnchor(ranchor)!=null&&store.getRegionPolygon(ranchor).length()==3,"region survives backup");
+    JSONObject anchorMap=restored.getJSONObject("anchor_id_map");String restoredA=anchorMap.getString(lassoA),restoredB=anchorMap.getString(lassoB);
+    check(!restoredA.equals(restoredB)&&store.getRegionPolygon(restoredA).toString().equals(store.getRegionPolygon(lassoA).toString())&&store.getRegionPolygon(restoredB).toString().equals(store.getRegionPolygon(lassoB).toString()),"backup restores same-bbox distinct polygons");
     JSONArray restoredLayout=store.getPageLayout(rvid,1);String rp=restored.getJSONObject("layout_id_map").getString(paragraph),rf=restored.getJSONObject("fragment_id_map").getString(fragment);check(restoredLayout.length()==3&&restoredLayout.getJSONObject(0).getString("layout_id").equals(rp)&&restoredLayout.getJSONObject(1).getString("parent_id").equals(rp)&&restoredLayout.getJSONObject(0).getJSONArray("child_word_ids").getString(0).equals(rf),"layout graph remapped");
     try(android.database.Cursor cursor=store.getReadableDatabase().rawQuery("SELECT strokes,undo_log FROM paper_ink WHERE version_id=? AND page=0",new String[]{rvid})){check(cursor.moveToFirst(),"ink row restored");JSONObject stroke=new JSONArray(cursor.getString(0)).getJSONObject(0);check(stroke.getString("anchor_id").equals(ranchor)&&stroke.getString("block_id").equals(rbid),"ink references remapped");JSONObject oldStroke=new JSONArray(new JSONArray(cursor.getString(1)).getString(0)).getJSONObject(0);check(oldStroke.getString("anchor_id").equals(ranchor),"ink undo references remapped");}
     File restoredDoc=new File(targetComposer,"testdoc");JSONObject restoredState;try(InputStream in=new FileInputStream(new File(restoredDoc,"head.json"))){restoredState=new JSONObject(new String(PaperStoreArchive.limited(in,4096),java.nio.charset.StandardCharsets.UTF_8));}
@@ -134,7 +146,9 @@ public final class PaperStoreProbe {
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(malicious))){z.putNextEntry(new java.util.zip.ZipEntry("../escape"));z.write(0);z.closeEntry();}
     boolean unsafe=false;try{store.restoreWorkspace(malicious,"unsafe");}catch(IOException e){unsafe=true;}
     check(unsafe&&store.listVersions("unsafe").length()==0,"reject Zip traversal");
-   }finally{backup.delete();malicious.delete();PaperStoreArchive.deleteDir(sourceComposer);PaperStoreArchive.deleteDir(targetComposer);}
+    try(java.util.zip.ZipFile src=new java.util.zip.ZipFile(backup);java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new FileOutputStream(corrupted))){java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=src.entries();boolean changedBytes=false;while(entries.hasMoreElements()){java.util.zip.ZipEntry entry=entries.nextElement();out.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));try(InputStream in=src.getInputStream(entry)){byte[] data=PaperStoreArchive.limited(in,1024*1024);if(!changedBytes&&entry.getName().startsWith("originals/")){check(data.length>0,"nonempty original");data[0]^=1;changedBytes=true;}out.write(data);}out.closeEntry();}check(changedBytes,"mutated source bytes");}
+    boolean badHash=false;try{store.restoreWorkspace(corrupted,"corrupt_probe");}catch(IOException e){badHash=e.getMessage().contains("checksum");}check(badHash&&store.listVersions("corrupt_probe").length()==0,"restore rejects same-length tampered source and leaves DB untouched");
+   }finally{backup.delete();malicious.delete();corrupted.delete();PaperStoreArchive.deleteDir(sourceComposer);PaperStoreArchive.deleteDir(targetComposer);}
    System.out.println("PaperStoreProbe: import/dedup/version, anchors/corrections/transactions/replay/reopen, geometry/job, workspace isolation PASS");
   }finally{store.close();c.deleteDatabase(dbName);original.delete();}
  }
