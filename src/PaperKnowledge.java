@@ -119,7 +119,7 @@ final class PaperKnowledge {
    group.getJSONArray("versions").put(new JSONObject().put("version_id",version).put("sha256",v.getString("sha256")).put("name",v.getString("name")).put("page_count",v.getInt("page_count")).put("excerpts",rows));
   }
   for(JSONObject group:groups.values())docs.put(group);
-  JSONArray notes=read("SELECT b.block_id,b.text,b.revision,b.parent_id,b.position,coalesce(p.value,'未归档') AS folder FROM blocks b LEFT JOIN knowledge_props p ON p.block_id=b.block_id AND p.name='folder' WHERE b.workspace_id=? AND b.status='confirmed' AND NOT EXISTS(SELECT 1 FROM block_anchors ba WHERE ba.block_id=b.block_id) ORDER BY folder,b.position,b.created_at",workspace);
+  JSONArray notes=read("SELECT b.block_id,b.text,b.revision,b.parent_id,b.position,coalesce(p.value,'未归档') AS folder FROM blocks b LEFT JOIN knowledge_props p ON p.block_id=b.block_id AND p.name='folder' WHERE b.workspace_id=? AND b.status='confirmed' AND (p.value IS NOT NULL OR NOT EXISTS(SELECT 1 FROM block_anchors ba WHERE ba.block_id=b.block_id)) ORDER BY folder,b.position,b.created_at",workspace);
   return new JSONObject().put("documents",docs).put("notes",notes);
  }
  void setFolder(String id,String folder)throws Exception{
