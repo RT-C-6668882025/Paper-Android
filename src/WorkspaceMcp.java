@@ -152,6 +152,9 @@ final class WorkspaceMcp implements AutoCloseable {
   boolean png=b.length>=8&&(b[0]&255)==137&&b[1]==80&&b[2]==78&&b[3]==71&&b[4]==13&&b[5]==10&&b[6]==26&&b[7]==10;
   boolean jpg=b.length>=3&&(b[0]&255)==255&&(b[1]&255)==216&&(b[2]&255)==255;
   if(u.mime.equals("image/png")?!png:!jpg)throw new IllegalArgumentException("image signature");
+  android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;
+  android.graphics.BitmapFactory.decodeByteArray(b,0,b.length,options);
+  if(options.outWidth<1||options.outHeight<1||options.outWidth>8192||options.outHeight>8192||((long)options.outWidth*options.outHeight)>32000000L||!u.mime.equals(options.outMimeType))throw new IllegalArgumentException("invalid image dimensions or type");
   a.put("attachment_id",UUID.randomUUID().toString());a.put("base64",Base64.encodeToString(b,Base64.NO_WRAP));a.put("mime_type",u.mime);a.put("sha256",u.sha);a.put("total_bytes",u.size);
   JSONObject result=backend.call("finish_upload",a);
   if(revoked)throw new SecurityException("grant revoked");

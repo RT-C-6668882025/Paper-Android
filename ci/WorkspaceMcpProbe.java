@@ -16,7 +16,7 @@ final class WorkspaceMcpProbe {
    if(name.equals("recognize"))return Mcp.obj("job_id","job-1");
    if(name.equals("get_job"))return Mcp.obj("state","done");
    if(name.equals("change_status"))return receipts.get(a.getString("operation_id"));
-   if(name.equals("finish_upload")){byte[] b=Base64.decode(a.getString("base64"),Base64.NO_WRAP);check(b.length==1100000);writes[0]++;JSONObject result=Mcp.obj("state","pending","operation_id",a.getString("operation_id"));receipts.put(a.getString("operation_id"),result);return result;}
+   if(name.equals("finish_upload")){byte[] b=Base64.decode(a.getString("base64"),Base64.NO_WRAP);check(b.length>1048576);writes[0]++;JSONObject result=Mcp.obj("state","pending","operation_id",a.getString("operation_id"));receipts.put(a.getString("operation_id"),result);return result;}
    return Mcp.obj("limit",a.optInt("limit"));
   }};
   WorkspaceMcp ws=new WorkspaceMcp(bk,"workspace-1","doc-1",true);
@@ -24,10 +24,12 @@ final class WorkspaceMcpProbe {
   check(ws.call("search",Mcp.obj("query","x")).getInt("limit")==25);
   rejected(()->ws.call("get_job",Mcp.obj("job_id","job-2")));
   ws.call("recognize",Mcp.obj()); check(ws.call("get_job",Mcp.obj("job_id","job-1")).getString("state").equals("done"));
-  byte[] data=new byte[1100000];new Random(4).nextBytes(data);data[0]=(byte)255;data[1]=(byte)216;data[2]=(byte)255;
+  android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(768,768,android.graphics.Bitmap.Config.ARGB_8888);
+  int[] pixels=new int[768*768];Random random=new Random(4);for(int i=0;i<pixels.length;i++)pixels[i]=0xff000000|random.nextInt(0x1000000);bitmap.setPixels(pixels,0,768,0,0,768,768);
+  java.io.ByteArrayOutputStream stream=new java.io.ByteArrayOutputStream();check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream));bitmap.recycle();byte[] data=stream.toByteArray();check(data.length>1048576);
   StringBuilder sha=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(data))sha.append(String.format(Locale.ROOT,"%02x",b&255));
   for(int offset=0;offset<data.length;offset+=262144){
-   byte[] chunk=Arrays.copyOfRange(data,offset,Math.min(data.length,offset+262144)); JSONObject a=Mcp.obj("upload_id","u1","offset",offset,"total_bytes",data.length,"sha256",sha.toString(),"mime_type","image/jpeg","data",Base64.encodeToString(chunk,Base64.NO_WRAP));
+   byte[] chunk=Arrays.copyOfRange(data,offset,Math.min(data.length,offset+262144)); JSONObject a=Mcp.obj("upload_id","u1","offset",offset,"total_bytes",data.length,"sha256",sha.toString(),"mime_type","image/png","data",Base64.encodeToString(chunk,Base64.NO_WRAP));
    check(ws.call("put_chunk",a).getInt("next_offset")==offset+chunk.length);
    check(ws.call("put_chunk",a).getInt("next_offset")==offset+chunk.length);
   }
