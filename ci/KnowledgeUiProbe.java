@@ -1,6 +1,7 @@
 package studio.paper.workspace;
 import android.app.*;
 import android.content.Intent;
+import android.content.DialogInterface;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
