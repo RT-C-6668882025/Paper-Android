@@ -16,7 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.*;
 import org.json.*;
-import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.pdmodel.*;
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font;
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 
 /** Reflow workspace. Original/source version references are stored as metadata and never rewritten. */
 final class PaperEditor {
@@ -328,45 +332,88 @@ final class PaperEditor {
    out.putNextEntry(new java.util.zip.ZipEntry(name));try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}out.closeEntry();
   }
  }
+ /** Use full Unicode CID font encoding for every visible glyph. PDFBox emits ToUnicode when subsetting,
+  * avoiding Skia PdfDocument's missing CJK text map on Android 10/16. Layout and PDF share one font.
+  */
  static final class Renderer implements AutoCloseable{
-  final PdfDocument pdf=new PdfDocument();PdfDocument.Page page;Canvas canvas;int count;float y;
+  final PDDocument pdf=new PDDocument();PDPageContentStream stream;PDType0Font unicode;
+  final HashMap<Integer,Float> widths=new HashMap<>();
   static final int WIDTH=595,HEIGHT=842,MARGIN=42,INNER=WIDTH-MARGIN*2;
-  Renderer(){next();}
-  void next(){if(page!=null)pdf.finishPage(page);page=pdf.startPage(new PdfDocument.PageInfo.Builder(WIDTH,HEIGHT,++count).create());canvas=page.getCanvas();y=MARGIN;}
-  TextPaint paint(float size,boolean bold){TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLACK);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));return p;}
-  StaticLayout layout(String text,int width,TextPaint p){return StaticLayout.Builder.obtain(text,0,text.length(),p,width).setIncludePad(false).setLineSpacing(3,1).build();}
-  void text(String text,float size,boolean bold){
-   if(text.isEmpty()){y+=10;return;}
-   StaticLayout l=layout(text,INNER,paint(size,bold));int start=0;
-   while(start<l.getLineCount()){
-    if(y+size+5>HEIGHT-MARGIN)next();
-    int end=start+1;while(end<l.getLineCount()&&y+l.getLineBottom(end)-l.getLineTop(start)<=HEIGHT-MARGIN)end++;
-    int top=l.getLineTop(start),bottom=l.getLineBottom(end-1);
-    canvas.save();canvas.clipRect(MARGIN,y,WIDTH-MARGIN,y+bottom-top);canvas.translate(MARGIN,y-top);l.draw(canvas);canvas.restore();
-    y+=bottom-top;start=end;if(start<l.getLineCount())next();
+  float y;
+  Renderer()throws IOException{try{next();}catch(IOException e){pdf.close();throw e;}}
+  PDType0Font font()throws IOException{
+   if(unicode==null)try(InputStream in=PDFBoxResourceLoader.getStream("fonts/PaperSansSC-Regular.ttf")){unicode=PDType0Font.load(pdf,in,true);}
+   return unicode;
+  }
+  void next()throws IOException{
+   if(stream!=null){stream.close();stream=null;}
+   PDPage page=new PDPage(new PDRectangle(WIDTH,HEIGHT));pdf.addPage(page);
+   stream=new PDPageContentStream(pdf,page);y=MARGIN;
+  }
+  float width(int cp)throws IOException{
+   Float known=widths.get(cp);if(known!=null)return known;
+   try{float w=font().getStringWidth(new String(Character.toChars(cp)))/1000f;widths.put(cp,w);return w;}
+   catch(IllegalArgumentException e){throw new IOException("当前字体缺字 U+"+Integer.toHexString(cp).toUpperCase(Locale.ROOT),e);}
+  }
+  List<String> wrap(String raw,float limit,float size)throws IOException{
+   String text=raw.replace("\t","    ");ArrayList<String> out=new ArrayList<>();if(text.isEmpty()){out.add("");return out;}
+   int start=0;
+   while(start<text.length()){
+    int pos=start,whitespace=-1;float advance=0;
+    while(pos<text.length()){
+     int cp=text.codePointAt(pos);int end=pos+Character.charCount(cp);
+     if(Character.isISOControl(cp))throw new IOException("文本含不支持的控制字符");
+     float next=advance+size*width(cp);if(next>limit&&pos>start)break;
+     advance=next;pos=end;if(Character.isWhitespace(cp))whitespace=pos;
+    }
+    if(pos<text.length()&&whitespace>start)pos=whitespace;
+    if(pos==start)throw new IOException("无法分页文字");
+    out.add(text.substring(start,pos));start=pos;
+   }return out;
+  }
+  void line(String value,float x,float top,float size)throws IOException{
+   if(value.isEmpty())return;
+   stream.beginText();try{
+    stream.setFont(font(),size);stream.setNonStrokingColor(0,0,0);stream.newLineAtOffset(x,HEIGHT-top-size);
+    stream.showText(value);
+   }catch(IllegalArgumentException e){throw new IOException("文字无法完整编码",e);}finally{stream.endText();}
+  }
+  void text(String text,float size,boolean bold)throws IOException{
+   float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();y+=10;return;}
+   for(String piece:wrap(text,INNER,size)){
+    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);y+=step;
    }y+=6;
   }
-  void image(Bitmap b){
+  void image(Bitmap b)throws IOException{
    float scale=Math.min((float)INNER/b.getWidth(),(HEIGHT-2*MARGIN-12f)/b.getHeight());
    float w=b.getWidth()*scale,h=b.getHeight()*scale;if(y+h>HEIGHT-MARGIN)next();
-   canvas.drawBitmap(b,null,new RectF(MARGIN,y,MARGIN+w,y+h),new Paint(3));y+=h+8;
+   stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);y+=h+8;
   }
-  void table(String row){
+  void table(String row)throws IOException{
    String cleaned=row.trim();if(cleaned.startsWith("|"))cleaned=cleaned.substring(1);if(cleaned.endsWith("|"))cleaned=cleaned.substring(0,cleaned.length()-1);
-   String[] cells=cleaned.split("\\|",-1); if(cells.length>12){text(row,12,false);return;}
+   String[] cells=cleaned.split("\\|",-1);if(cells.length>12){text(row,12,false);return;}
    boolean divider=true;for(String c:cells)if(!c.trim().matches(":?-{2,}:?"))divider=false;if(divider)return;
-   int width=INNER/cells.length; StaticLayout[] ls=new StaticLayout[cells.length];int h=18;
-   for(int i=0;i<cells.length;i++){ls[i]=layout(cells[i].trim(),Math.max(1,width-8),paint(11,false));h=Math.max(h,ls[i].getHeight()+8);}
-   if(h>HEIGHT-2*MARGIN){text(row,12,false);return;}if(y+h>HEIGHT-MARGIN)next();
-   Paint border=new Paint();border.setColor(Color.LTGRAY);border.setStyle(Paint.Style.STROKE);
-   for(int i=0;i<cells.length;i++){float x=MARGIN+i*width;canvas.drawRect(x,y,x+width,y+h,border);canvas.save();canvas.translate(x+4,y+4);ls[i].draw(canvas);canvas.restore();}y+=h;
+   float cellWidth=(float)INNER/cells.length,size=11,step=16;
+   List<List<String>> all=new ArrayList<>();int count=1;
+   for(String cell:cells){List<String> lines=wrap(cell.trim(),Math.max(1,cellWidth-8),size);all.add(lines);count=Math.max(count,lines.size());}
+   int start=0;
+   while(start<count){
+    if(y+step+8>HEIGHT-MARGIN)next();
+    int n=Math.min(count-start,Math.max(1,(int)((HEIGHT-MARGIN-y-8)/step)));float h=n*step+8;
+    for(int col=0;col<cells.length;col++){
+     float x=MARGIN+col*cellWidth;stream.setStrokingColor(205,205,205);stream.setLineWidth(.5f);stream.addRect(x,HEIGHT-y-h,cellWidth,h);stream.stroke();
+     List<String> lines=all.get(col);for(int k=0;k<n&&start+k<lines.size();k++)line(lines.get(start+k),x+4,y+4+k*step,size);
+    }
+    y+=h;start+=n;if(start<count)next();
+   }
   }
   void finish(File dest)throws IOException{
-   if(page!=null){pdf.finishPage(page);page=null;}
+   if(stream!=null){stream.close();stream=null;}
    AtomicFile a=new AtomicFile(dest);FileOutputStream out=null;
-   try{out=a.startWrite();pdf.writeTo(out);a.finishWrite(out);}catch(IOException e){if(out!=null)a.failWrite(out);throw e;}
+   try{out=a.startWrite();pdf.save(out);a.finishWrite(out);}catch(IOException e){if(out!=null)a.failWrite(out);throw e;}
+   catch(RuntimeException e){if(out!=null)a.failWrite(out);throw e;}
   }
-  public void close(){if(page!=null)pdf.finishPage(page);pdf.close();}
+  public void close()throws IOException{try{if(stream!=null)stream.close();}finally{pdf.close();}}
  }
  static void render(String md,File assets,File dest)throws IOException{
   try(Renderer r=new Renderer()){
