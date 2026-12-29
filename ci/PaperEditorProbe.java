@@ -117,6 +117,17 @@ final class PaperEditorProbe {
   try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(cropZip.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)if(entry.getName().equals("assets/"+attached.getName())){ByteArrayOutputStream data=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=zip.read(buffer))!=-1)data.write(buffer,0,n);require(java.util.Arrays.equals(data.toByteArray(),java.nio.file.Files.readAllBytes(attached.toPath())),"exported crop bytes");imageInZip=true;}}
   require(imageInZip,"ZIP includes crop");
   require(java.util.Arrays.equals(originalBytes,java.nio.file.Files.readAllBytes(store.openOriginal(vid).toPath())),"source bytes immutable");
+  JSONArray triangle=new JSONArray().put(new JSONArray().put(.07).put(.07)).put(new JSONArray().put(.43).put(.07)).put(new JSONArray().put(.07).put(.43));
+  store.markRegionPolygon(regionId,triangle);
+  PaperEditor.Document lasso=PaperEditor.Document.fromStore(root,store,"w","lasso",new JSONArray().put(regionBid));
+  JSONObject lassoBlock=lasso.get().getJSONArray("blocks").getJSONObject(1);
+  require(lassoBlock.getJSONObject("source_crop").getJSONArray("polygon").length()==3,"polygon provenance retained");
+  java.util.regex.Matcher maskRef=PaperEditor.IMAGE.matcher(lassoBlock.getString("text"));require(maskRef.matches(),"lasso attachment link");
+  Bitmap mask=android.graphics.BitmapFactory.decodeFile(new File(lasso.assets,maskRef.group(2)).getPath());
+  require(mask!=null,"lasso crop decoded");
+  int inside=mask.getPixel(mask.getWidth()*3/4,mask.getHeight()/4),outside=mask.getPixel(mask.getWidth()/10,mask.getHeight()*9/10);mask.recycle();
+  require(android.graphics.Color.red(inside)>200&&android.graphics.Color.green(inside)<50,"rotated polygon interior keeps source pixels");
+  require(android.graphics.Color.red(outside)>245&&android.graphics.Color.green(outside)>245&&android.graphics.Color.blue(outside)>245,"polygon excludes exterior");
   // Image-only selection has no text; derive a single actual image block from the rendering surrogate.
   Bitmap rawImage=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);rawImage.eraseColor(0xff00ff00);
   ByteArrayOutputStream imageBytes=new ByteArrayOutputStream();rawImage.compress(Bitmap.CompressFormat.PNG,100,imageBytes);rawImage.recycle();
