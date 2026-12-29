@@ -73,6 +73,10 @@ final class PaperRecognitionBatch {
   }
   return false;
  }
+ private static PdfRenderer openRenderer(File source)throws IOException{
+  ParcelFileDescriptor fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY);
+  try{return new PdfRenderer(fd);}catch(IOException|RuntimeException error){fd.close();throw error;}
+ }
  private static Bitmap render(PdfRenderer.Page page){
   float factor=Math.min(2f,PaperImage.MAX_SIDE/(float)Math.max(page.getWidth(),page.getHeight()));
   int width=Math.max(1,Math.round(page.getWidth()*factor)),height=Math.max(1,Math.round(page.getHeight()*factor));
@@ -108,10 +112,21 @@ final class PaperRecognitionBatch {
   if("complete".equals(state)||"cancelled".equals(state)){result.state=state;return result;}
   result.state="running";
   if(!"running".equals(state))store.updateJob(jobId,result.nextPage,result.nextPage,"running",result.json().toString());
-  File source=store.openOriginal(versionId);control.worker=Thread.currentThread();
+  if(!"running".equals(control.requested())){
+   result.state=control.requested();store.updateJob(jobId,result.nextPage,result.nextPage,result.state,result.json().toString());return result;
+  }
+  File source=store.openRendition(versionId);
+  if(source==null){
+   if(!"application/pdf".equals(store.getVersion(versionId).getString("mime"))){
+    result.state="failed";store.updateJob(jobId,result.nextPage,result.nextPage,"failed",result.json().put("failure","missing PDF rendition").toString());
+    throw new IOException("Missing managed PDF rendition for non-PDF original");
+   }
+   source=store.openOriginal(versionId);
+  }
+  control.worker=Thread.currentThread();
   long started=SystemClock.elapsedRealtime(),prior=result.elapsedMs;
-  try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(source,ParcelFileDescriptor.MODE_READ_ONLY);
-      PdfRenderer renderer=new PdfRenderer(fd);PDDocument doc=PDDocument.load(source)){
+  // PdfRenderer takes ownership of its descriptor; only renderer is closed.
+  try(PdfRenderer renderer=openRenderer(source);PDDocument doc=PDDocument.load(source)){
    if(renderer.getPageCount()!=result.total||doc.getNumberOfPages()!=result.total)throw new IOException("page count mismatch");
    while(result.nextPage<result.total&&"running".equals(control.requested())){
     int current=result.nextPage;long start=SystemClock.elapsedRealtime();
