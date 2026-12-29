@@ -25,9 +25,15 @@ final class PaperVisualEditProbe {
    PDPage page=new PDPage(PDRectangle.LETTER);pdf.addPage(page);
    try(PDPageContentStream out=new PDPageContentStream(pdf,page)){
     draw(out,"Header kept outside selection",60,730,PDType1Font.COURIER);
+    // Partition by the 19 non-whitespace glyphs. A separating space is part of the
+    // following fragment, never an independently counted whitespace-only operand.
+    ArrayList<Integer> ends=new ArrayList<>();ends.add(0);
+    for(int j=0;j<ORIGINAL.length();j++)if(!Character.isWhitespace(ORIGINAL.charAt(j)))ends.add(j+1);
+    require(ends.size()==20,"19 drawable letters");
     for(int i=0;i<runs;i++){
-     int first=ORIGINAL.length()*i/runs,last=ORIGINAL.length()*(i+1)/runs;
-     draw(out,ORIGINAL.substring(first,last),60+7.2f*first,680,mixedFont&&i==runs-1?PDType1Font.COURIER_BOLD:PDType1Font.COURIER);
+     int first=ends.get(19*i/runs),last=ends.get(19*(i+1)/runs);
+     String fragment=ORIGINAL.substring(first,last);require(!fragment.trim().isEmpty(),"nonempty drawing fragment "+i);
+     draw(out,fragment,60+7.2f*first,680,mixedFont&&i==runs-1?PDType1Font.COURIER_BOLD:PDType1Font.COURIER);
     }
     draw(out,NEIGHBOR,60,640,PDType1Font.COURIER);
     out.setStrokingColor(17,90,150);out.setLineWidth(2);out.addRect(54,630,320,21);out.stroke();
@@ -49,7 +55,7 @@ final class PaperVisualEditProbe {
   for(int count:new int[]{1,5,19}){
    File source=new File(root,count+"-source.pdf");fixture(source,count,false);
    byte[] immutable=Files.readAllBytes(source.toPath());
-   require(Engine.text(source,0,-1,null,null).size()==count+2,"actual PDF "+count+" drawing runs + two neighbors");
+   List<String> rawRuns=Engine.text(source,0,-1,null,null);require(rawRuns.size()==count+2,"actual PDF "+count+" drawing runs + two neighbors");StringBuilder rawSentence=new StringBuilder();for(String run:rawRuns.subList(1,count+1)){require(!run.trim().isEmpty(),"actual nonempty run");rawSentence.append(run);}require(ORIGINAL.equals(rawSentence.toString()),"raw fragments preserve spaces exactly");
    Board.Hit group=visual(source,ORIGINAL);require(group.runIds.size()==count,"visual group covers every drawing run "+count);require(group.value.split(" ").length==5,"exact five-word line "+count);
    List<PaperRecognition.Word> words=PaperRecognition.read(source,0,null,false).select(group.r);ArrayList<String> selectedWords=new ArrayList<>();for(PaperRecognition.Word word:words)selectedWords.add(word.text);require(selectedWords.equals(Arrays.asList("I","want","to","learn","English")),"five individually selectable recognized words: "+selectedWords+" / runs "+count);
    if(firstBounds==null)firstBounds=new android.graphics.RectF(group.r);else require(Math.abs(firstBounds.left-group.r.left)<.001&&Math.abs(firstBounds.right-group.r.right)<.001&&Math.abs(firstBounds.top-group.r.top)<.001,"visual grouping same geometry "+count);
