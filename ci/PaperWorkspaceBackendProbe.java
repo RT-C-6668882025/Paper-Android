@@ -54,7 +54,13 @@ final class PaperWorkspaceBackendProbe {
    JSONObject job=b.call("recognize",args(w,version));String jid=job.getString("job_id");
    for(int i=0;i<100&&!"complete".equals(b.call("get_job",args(w,version,"job_id",jid)).getString("state"));i++)Thread.sleep(20);
    check("complete".equals(b.call("get_job",args(w,version,"job_id",jid)).getString("state")));
-   check(b.call("get_selection",args(w,version)).getJSONArray("items").length()==1);
+   JSONObject selection=b.call("get_selection",args(w,version));check(selection.getJSONArray("items").length()==1);
+   String fid=selection.getJSONArray("items").getJSONObject(0).getString("fragment_id");JSONObject proposal=args(w,version,"operation_id","selectionop","expected_revision",selection.getLong("revision"),"candidate_ids",new JSONArray().put(fid));
+   check(b.call("propose_selection",proposal).getString("state").equals("pending"));confirmation[0].run();
+   for(int i=0;i<100&&!b.call("change_status",args(w,version,"operation_id","selectionop")).getString("state").equals("applied");i++)Thread.sleep(20);
+   check(b.call("change_status",args(w,version,"operation_id","selectionop")).getString("state").equals("applied"));
+   check(s.listBlocks(w,false).length()==2);b.revoke();b=new PaperWorkspaceBackend(s,w,version,host);
+   check(b.call("propose_selection",proposal).getString("state").equals("applied"));check(s.listBlocks(w,false).length()==2);
   }finally{if(b!=null)b.revoke();s.close();c.deleteDatabase(db);}
  }
 }

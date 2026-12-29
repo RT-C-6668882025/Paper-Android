@@ -13,7 +13,8 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   JSONArray selectedIds()throws Exception;
   void confirm(String operationId,String title,JSONObject safePreview,Runnable approve,Runnable reject)throws Exception;
   JSONObject recognizePage(String versionId,int page)throws Exception;
-  JSONObject approveSelection(JSONObject args)throws Exception;
+  // Optional UI refresh after backend committed the selected drafts. No extra writes.
+  default JSONObject approveSelection(JSONObject result)throws Exception{return result;}
   JSONObject approveAttachment(JSONObject args)throws Exception;
   JSONObject approveExport(JSONObject args)throws Exception;
   default void revoked(){}
@@ -180,6 +181,25 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    JSONObject result=new JSONObject(c.getString(2));return safeBlock(result,4096);
   }
  }
+ private String selectionSignature(JSONObject a)throws Exception{return new JSONArray().put("selection").put(version).put(a.getLong("expected_revision")).put(a.getJSONArray("candidate_ids")).put(a.optString("reason","")).toString();}
+ private JSONObject durableSelection(JSONObject a)throws Exception{
+  String op=a.getString("operation_id");try(android.database.Cursor c=store.getReadableDatabase().rawQuery("SELECT block_id,signature,result FROM operations WHERE operation_id=?",new String[]{op})){
+   if(!c.moveToFirst())return null;block(c.getString(0));if(!selectionSignature(a).equals(c.getString(1)))throw new IllegalArgumentException("operation ID reused");
+   JSONObject out=new JSONObject(c.getString(2));JSONArray rows=out.getJSONArray("blocks");for(int i=0;i<rows.length();i++)block(rows.getJSONObject(i).getString("block_id"));return out;
+  }
+ }
+ private JSONObject applySelection(JSONObject a)throws Exception{
+  synchronized(store){android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();try{
+   active();JSONObject replay=durableSelection(a);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   long rev=selectionRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("state","conflict","current_revision",rev);
+   JSONArray ids=a.getJSONArray("candidate_ids"),rows=new JSONArray();Set<String> seen=new LinkedHashSet<>();for(int i=0;i<ids.length();i++)if(!seen.add(ids.getString(i)))throw new IllegalArgumentException("duplicate fragment");
+   Map<String,JSONObject> fs=findFragments(seen);for(String id:seen){JSONObject f=fs.get(id);String original=f.getString("original_text");
+    JSONObject anchor=store.saveAnchor(version,f.getInt("page"),new JSONArray(f.getString("rects")),original,"",-1,-1);
+    JSONObject draft=store.createDraft(workspace,"agent",original,new JSONArray().put(anchor.getString("anchor_id")));rows.put(safeBlock(draft,4096));}
+   if(rows.length()==0)throw new IllegalArgumentException("empty selection");JSONObject result=Mcp.obj("blocks",rows);
+   android.content.ContentValues record=new android.content.ContentValues();record.put("operation_id",a.getString("operation_id"));record.put("block_id",rows.getJSONObject(0).getString("block_id"));record.put("signature",selectionSignature(a));record.put("result",result.toString());record.put("updated_at",System.currentTimeMillis());db.insertOrThrow("operations",null,record);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}}
+ }
  private JSONObject proposal(String name,JSONObject a)throws Exception{
   final String op=a.getString("operation_id");final JSONObject preview=new JSONObject(a.toString());preview.remove("base64");
   if(name.equals("propose_patch")){
@@ -189,6 +209,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    preview.put("current",clip(b.getString("text"),4096));preview.put("text",clip(a.getString("text"),64000));
   }
   if(name.equals("propose_selection")){
+   JSONObject prior=durableSelection(a);if(prior!=null){receipt(op,"applied",prior);return status(op);}
    long revision=selectionRevision();if(revision!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",revision);
    JSONArray ids=a.getJSONArray("candidate_ids");if(ids.length()==0)throw new IllegalArgumentException("empty selection");Set<String> seen=new LinkedHashSet<>();for(int i=0;i<ids.length();i++)if(!seen.add(ids.getString(i)))throw new IllegalArgumentException("duplicate fragment");
    Map<String,JSONObject> f=findFragments(seen);JSONArray items=new JSONArray();for(String id:seen)items.put(safeFragment(f.get(id)));preview.put("candidates",items);
@@ -207,7 +228,8 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
        if("conflict".equals(result.optString("result"))){receipt(op,"conflict",safeBlock(result.getJSONObject("current"),4096));return;}
        result=safeBlock(result,4096);break;
       case "propose_selection":
-       Set<String> ids=new HashSet<>();JSONArray candidates=a.getJSONArray("candidate_ids");for(int i=0;i<candidates.length();i++)ids.add(candidates.getString(i));findFragments(ids);if(selectionRevision()!=a.getLong("expected_revision")){receipt(op,"conflict",Mcp.obj("current_revision",selectionRevision()));return;}result=host.approveSelection(a);break;
+       Set<String> ids=new HashSet<>();JSONArray candidates=a.getJSONArray("candidate_ids");for(int i=0;i<candidates.length();i++)ids.add(candidates.getString(i));findFragments(ids);result=applySelection(a);if("conflict".equals(result.optString("state"))){receipt(op,"conflict",result);return;}
+       try{host.approveSelection(result);}catch(Exception ignored){}break;
       case "finish_upload":result=host.approveAttachment(a);break;
       case "export_document":result=host.approveExport(a);break;
       default:throw new IllegalArgumentException("unsupported proposal");
