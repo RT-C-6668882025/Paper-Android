@@ -97,27 +97,27 @@ final class PaperSync {
  }
  /** Only fully hash-verified publications count. Same-revision different content is visible conflict. */
  static JSONObject inspect(Folder folder,String documentId)throws Exception{
-  Map<String,Entry> items=map(folder);ArrayList<JSONObject> valid=new ArrayList<>();JSONArray broken=new JSONArray();
+  Map<String,Entry> items=map(folder);ArrayList<JSONObject> valid=new ArrayList<>();JSONArray broken=new JSONArray(),external=new JSONArray();
   for(Entry e:items.values())if(e.name.endsWith("-publication.json")){
    try{
     JSONObject m;try(InputStream in=folder.read(e)){m=new JSONObject(new String(readBounded(in,128*1024),StandardCharsets.UTF_8));}
     if(m.getInt("format")!=1||!documentId.equals(m.getString("document_id"))||m.getLong("revision")<0)throw new IOException("清单不匹配");
     String prefix=e.name.substring(0,e.name.length()-"-publication.json".length());safe(prefix);
     if(!prefix.matches("paper-r[0-9]+-[a-f0-9]{32}"))throw new IOException("同步清单名称错误");
-    JSONObject files=m.getJSONObject("files");for(String kind:new String[]{"pdf","md","bundle"}){
+    JSONObject files=m.getJSONObject("files");boolean editedMd=false;for(String kind:new String[]{"pdf","md","bundle"}){
      JSONObject x=files.getJSONObject(kind);String name=x.getString("name");
      if(!name.equals(prefix+(kind.equals("bundle")?".zip":"."+kind)))throw new IOException("清单文件名错误");
-     Entry file=items.get(name);if(file==null||!mdSha(folder,file).equals(x.getString("sha256")))throw new IOException("同步文件校验失败 "+kind);
+     Entry file=items.get(name);if(file==null)throw new IOException("同步文件缺失 "+kind);String actual=mdSha(folder,file);if(!actual.equals(x.getString("sha256"))){if(kind.equals("md")){editedMd=true;}else throw new IOException("同步文件校验失败 "+kind);}
     }
     // The state hash must agree with the state inside the validated bundle.
     String bundleName=files.getJSONObject("bundle").getString("name");String stateHash=null;
     try(ZipInputStream zip=new ZipInputStream(folder.read(items.get(bundleName)))){ZipEntry z;while((z=zip.getNextEntry())!=null){if(z.getName().equals("state.json")){stateHash=sha(readBounded(zip,16*1024*1024));break;}}}
     if(stateHash==null||!stateHash.equals(m.getString("state_sha256")))throw new IOException("版本元数据校验失败");
-    m.put("manifest",e.name);valid.add(m);
+    m.put("manifest",e.name);if(editedMd){external.put(m);broken.put(e.name);}else valid.add(m);
    }catch(SecurityException e1){throw e1;}catch(Exception invalid){broken.put(e.name);}
   }
   valid.sort((a,b)->Long.compare(b.optLong("revision"),a.optLong("revision")));
-  JSONObject result=new JSONObject().put("state",valid.isEmpty()?"empty":"complete").put("incomplete_manifests",broken);
+  JSONObject result=new JSONObject().put("state",valid.isEmpty()?"empty":"complete").put("incomplete_manifests",broken).put("external_edits",external);
   if(valid.isEmpty())return result.put("revision",-1);
   JSONObject newest=valid.get(0);for(JSONObject candidate:valid)if(candidate.optLong("revision")==newest.optLong("revision")&&!candidate.optString("state_sha256").equals(newest.getString("state_sha256")))return result.put("state","conflict").put("revision",newest.getLong("revision")).put("manifest",newest).put("other",candidate);
   return result.put("revision",newest.getLong("revision")).put("manifest",newest);
@@ -134,6 +134,17 @@ final class PaperSync {
   try(Snapshot snap=new Snapshot(d)){
    JSONObject remote=inspect(folder,d.id);
    if("conflict".equals(remote.getString("state")))return state(d,"conflict",d.revision(),published,"远端同版本存在不同内容，不覆盖",remote.optJSONObject("manifest"));
+   JSONArray external=remote.getJSONArray("external_edits");
+   if(external.length()>0){
+    Map<String,Entry> items=map(folder);
+    for(int i=0;i<external.length();i++){
+     JSONObject m=external.getJSONObject(i);String name=m.getJSONObject("files").getJSONObject("md").getString("name");
+     String incoming;try(InputStream in=folder.read(items.get(name))){incoming=PaperEditor.readMarkdown(in);}
+     JSONArray existing=d.listConflicts();boolean found=false;for(int j=0;j<existing.length();j++){JSONObject e=existing.getJSONObject(j);if(e.getLong("base_revision")==m.getLong("revision")&&e.getString("markdown").equals(incoming)){found=true;break;}}
+     if(!found)d.saveConflict(m.getLong("revision"),d.revision(),incoming);
+    }
+    return state(d,"conflict",d.revision(),published,"检测到远端 Markdown 外部修改，冲突副本已保留，不覆盖",remote.optJSONObject("manifest"));
+   }
    long previous=remote.getLong("revision");if(previous>=0){
     JSONObject base=remote.getJSONObject("manifest");long rev=snap.revision;
     File localBase=new File(new File(d.versions,Long.toString(previous)),"state.json");
@@ -153,7 +164,7 @@ final class PaperSync {
    }
    // Recheck before publishing the manifest; competing publishers never overwrite.
    JSONObject now=inspect(folder,d.id);
-   if(!now.getString("state").equals(remote.getString("state"))||now.optLong("revision")!=previous
+   if(now.getJSONArray("external_edits").length()>0||!now.getString("state").equals(remote.getString("state"))||now.optLong("revision")!=previous
       ||previous>=0&&!now.getJSONObject("manifest").getString("state_sha256").equals(remote.getJSONObject("manifest").getString("state_sha256")))
     return state(d,"conflict",d.revision(),published,"同步期间远端改变；本次未发布",now.optJSONObject("manifest"));
    JSONObject manifest=new JSONObject().put("format",1).put("document_id",d.id).put("revision",snap.revision).put("state_sha256",snap.stateHash).put("files",files).put("previous_revision",previous).put("published_at",System.currentTimeMillis());
