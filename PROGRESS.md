@@ -100,3 +100,6 @@
 - #21 API36 实际独立回归获得 `PAPER_OFFLINE_NETWORK_OK`、`PAPER_TABLET_REVIEW_OK`、`PAPER_UI_APPEARANCE_OK`。中文 PDF 断言已越过，随后编辑器图像探针失败：旋转裁剪图分页到下一页，原检查误固定第 1 页。改为读取同稳定块布局实际页号来验证 XObject、中心原图颜色像素与来源引用。整套测试仍须通过，实体设备未验证。
 - #22 依赖审计实际解析 70 个运行时模块/71 个构件，六项必要通知检查通过；33 个 Google 上游通知未独立打包，BC/Guava 文本署名及 POM 查询需补救。已加入构建前按真实坐标命名空间原样打包通知、构建后字节校验，以及固定 BC/Guava 原始文本、POM 查询修复；法律/分发门禁仍需实际审核。
 - #21/#22 实际 Android 矩阵继续，不发布未验收 APK。
+
+- 11:32：[#21 Android 10](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52438801004/job/162218227371) 实际断网强制停止/重启后来源回跳通过，100 页混合讲义处理通过（10 个扫描页，88,187 ms，首页 9,455 ms，采样 Java heap 63,075,536 B / Native heap 61,200,840 B / PSS 146,021 KB）。Android 10/13 实际本机 MCP 大图、长任务、重复回执与撤销通过。整轮主探针仍有旧四项失败，不能计整体验收完成。
+- [#23](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) APK、网关、依赖审计成功；验证 APK 71,239,903 B，SHA-256 `85c12de2e8d34ab647d778c8a2843b2b6bd619418dc8c264fe2abaa2dfe7fb44`。实际 [依赖审计](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/artifacts/18111736948) 返回 mechanical_checks_passed、issues=[]、manual_review=[]，9/9 必要通知资产校验通过，70 模块/71 构件、95 网关依赖；仍须遵守 SDK 条款，非法律认证。#22 与 #23 三版本矩阵正运行。
