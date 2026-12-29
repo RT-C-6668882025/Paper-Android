@@ -176,6 +176,20 @@ final class PaperSync {
    return state(d,d.revision()==snap.revision?"complete":"pending",d.revision(),snap.revision,"版本已校验并发布",verified.getJSONObject("manifest"));
   }catch(Exception e){return state(d,"failed",d.revision(),published,"同步未完成："+e.getClass().getSimpleName(),null);}
  }
+ /** Download the last complete verified bundle for user recovery/export; never overwrite local document. */
+ static File recoverBundle(Context c,Uri tree,PaperEditor.Document d)throws Exception{
+  SafFolder folder=SafFolder.open(c,tree,d.id,false);if(folder==null)throw new IOException("工作区没有可恢复版本");return recoverBundle(folder,d);
+ }
+ static File recoverBundle(Folder folder,PaperEditor.Document d)throws Exception{
+  JSONObject status=inspect(folder,d.id);if(!"complete".equals(status.getString("state")))throw new IOException("无唯一可恢复版本");
+  JSONObject m=status.getJSONObject("manifest"),bundle=m.getJSONObject("files").getJSONObject("bundle");
+  Entry e=map(folder).get(bundle.getString("name"));if(e==null)throw new IOException("版本文件已经移动");
+  File temp=File.createTempFile("paper-recovery-r"+m.getLong("revision")+"-",".zip",d.directory);boolean ok=false;
+  try{try(InputStream in=folder.read(e);OutputStream out=new FileOutputStream(temp)){copy(in,out);}
+   if(!sha(temp).equals(bundle.getString("sha256")))throw new IOException("恢复文件校验失败");
+   ok=true;return temp;
+  }finally{if(!ok)temp.delete();}
+ }
  /** Explicitly selected external Markdown; revision-aware import does not overwrite local drafts. */
  static JSONObject importMarkdown(Context context,Uri uri,PaperEditor.Document d,long base)throws Exception{
   try(InputStream in=context.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("不能读取外部 Markdown");return d.importExternal(base,PaperEditor.readMarkdown(in));}
