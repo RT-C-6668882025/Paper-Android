@@ -71,3 +71,5 @@
 - [#19](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52436440571) 编译及网关通过，0.5.0/5、包名、min29/target33、启动 Activity 校验通过。验证 APK 70,443,728 字节，SHA-256 `c7ca31cbf3fe656db2f6ed238c9240b790a63b56743b80253019f75c0c0c5d1e`，非正式签名包。Android 29/33/36 实际矩阵进行中。
 - 集成 T04 同版本 MD/PDF、稳定块内笔迹与重排、可读来源引用和恢复探针；T05 格式/加密/重复导入、SQLite FULL、备份验证与故障恢复；T06 实际 HTTP/OAuth、超过 1MiB PNG 和 25 秒任务、回执与撤销测试；P2 原件版本树、目录、多来源和真实知识 UI 探针。未宣称 Android、实际云盘或 Muse 通过。
 - 新一轮独立 CI；不覆盖上一轮矩阵证据，不发版。
+
+- 11:02：[#20](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52437049245) 实际 Gradle 编译、网关、版本元数据和中文字体校验通过；无正式签名 APK 70,476,496 字节，SHA-256 `c8463e8b75622f2211b3ebe9ae52c5a7333f58df083710d16ad00dcd68346782`。第二轮 Android 29/33/36 矩阵已启动。尚未确认应用测试结果、真机或发布签名。
