@@ -10,15 +10,15 @@
 
 | ID | 范围 | 负责人/分支 | 状态 | 提交 | 测试/证据 | 遗留问题 |
 |---|---|---|---|---|---|---|
-| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 构建与三版本模拟器 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 正式同签名升级、实体设备未验收 |
+| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 实际三版本完整 CI PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 正式签名包单独全新安装验收中 |
 | A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 识别/图像探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实试卷 OCR 和自动手写准确率未验证 |
 | A03 | 文档布局与可重排编辑 | paper/p1-editor | 编辑器与视觉连续编辑 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 复杂外部排版和实体输入法未验证 |
 | A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 存储/恢复/故障探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 SAF 撤权、物理盘满、云盘未验证 |
-| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 本机与网关实际 HTTP PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 Muse 和外部服务未联调 |
+| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 未授权 HTTP 拒绝、模型与网关 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 实际 Muse 仍待真机联调 |
 | P0-01 | 工作区与导入 | paper/p0-store + integration | 导入、存储和故障探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实际云盘提供方权限未验证 |
 | P0-02 | 文字层与 OCR | paper/p0-recognition | 实际合成识别探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 劣化扫描可能误读；复杂手写/合并格人工回退 |
-| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 识别、选择、平板 UI 探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实际触笔和真实试卷 |
-| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 识别定位、校对、两页实际重启 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 八页整链重启独立加强中 |
+| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 跨页、旋转与八页实际触控 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 实体触笔与真实试卷未验证 |
+| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 八页重启/精确二次来源实际 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 实体设备与原始试卷待验证 |
 | P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 模型实际本机 HTTP、MCP、草稿 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实模型地址和 Muse 未联调 |
 | P1-01 | 段落连续编辑 | paper/p1-editor + integration | 视觉 1/5/19、编辑探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体输入法/组合文本未验证 |
 | P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 安全替换、原件不变探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 复杂排版、字体缺失采用可重排副本 |
@@ -31,14 +31,14 @@
 | P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 复习/附件/WordTok 数据映射 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 WordTok 远端未联调 |
 | P2-06 | 全文检索与上下文 | paper/p2-knowledge | 全文、授权上下文/检索 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 可选语义检索未宣称完成 |
 | T01 | 1/5/19 绘制片段 | integration | 真实视觉 1/5/19 连续编辑 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体 IME |
-| T02 | 八页重复词及旋转，重启原位高亮 | integration | 8 页几何识别、2 页实际重启 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 完整 8 页重复提交/回跳加强中 |
+| T02 | 八页重复词及旋转，重启原位高亮 | integration | 8 页真实触控、重复2次、确认、重启像素 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 真实实体设备未验证 |
 | T03 | 混合页、CJK、双栏、表格与手写 | integration | 合成实际识别 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实试卷、劣化样本误读、手写需人工核对 |
 | T04 | 两页插入、MD/PDF、笔迹和恢复 | integration | 同版本、两页插入、来源/墨迹恢复 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实材料复杂版式 |
 | T05 | 断网、撤权、原件移动/替换、空间与冲突 | integration | 断网、确定性故障注入 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 SAF 撤权/物理磁盘/云盘 |
-| T06 | 本机与远程 MCP、安全传输与回执 | integration | 实际本机与网关 HTTP PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 Muse/WordTok 外部客户端 |
-| T07 | P2 与 100 页混合讲义 | integration | P2 模块和 100 页实际离线 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实大语料设备性能 |
-| T08 | Android 10 / 13 / 16、手机/平板 | integration | Android 10/13/16 全模拟器 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 手机、平板实体设备和正式签名升级未验证 |
-| R | 验证签名连续性与正式 Release | integration | 待签名与实体资源 | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 同签名密钥未找到；未发版 |
+| T06 | 本机与远程 MCP、安全传输与回执 | integration | 真实本机/网关 HTTP、401 分片、长任务 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 真实 Muse/WordTok 客户端 |
+| T07 | P2 与 100 页混合讲义 | integration | P2 模块/100 页离线 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 实体设备性能未验证 |
+| T08 | Android 10 / 13 / 16、手机/平板 | integration | Android 10/13/16 完整回归 PASS | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 实体手机/平板及真实云盘未验证 |
+| R | 验证签名连续性与正式 Release | integration | 新签名 APK 与私有草稿已生成 | a51a71d2 | [#26 实测 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155) | 签名安装校验/实体设备与真实客户端未验收 |
 
 ## 发布门禁
 - T01–T08 逐项验收，不能将桌面/模拟数据当作 Android 实测。
@@ -129,3 +129,9 @@
 ### 第十二轮（#26，仅八页测试同步修复）
 - #24 API29 实际主模块覆盖安装与断网均通过，100 页独立批量也通过；新八页重启 seed 提前读取数据库失败。实际旧两页探针会等待手势确认，此测试遗漏 GestureDetector 单击确认等待。改为等待真实触摸产生的持久化记录后再验证并提交两次，重启截图前等真实 Board 布局。不改产品代码或跳过输入。
 - #25 实际 HTTP 拒绝边界修复候选正在构建；本轮同步补齐测试，继续三版本完整回归，与 #25 生产代码相同。新正式签名已准备但暂未发版。
+
+### 12:48 最新候选完整 CI 全绿
+- [#26 精确构建及三 Android 模拟器共五个任务全部成功](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52448645155)，代码 `a51a71d2709dd97583ac6afb993611b8bacfdef1`。
+- T02 实际 8/8 页面触控选择、重复提交两次、修订保存；强制停止进程后实际 8/8 页准确来源锚点，仅第二处绿色像素验证通过。Android 10 100 页实际批处理、断网均通过；API36 平板、真实阅读像素与主要触控控件通过。无真机/实际外部服务冒充。
+- 新签名 APK 71,246,619 B，SHA-256 `107da81cc2ceb6162e0cb6a17cd66125fb56b6a7c198f192c00a0aae16b80093`，离线 apksigner/zipalign、包名版本校验及原始 APK 全 640 项解压 SHA 完全一致，原无签名候选 SHA `a48b5fe84b2cd10daf441202be73bfdfd1884e86450219c3e4b6fce9a1c1ffca`。
+- [GitHub 私有发布草稿](https://github.com/RT-C-6668882025/Paper-Android/releases/edit/untagged-11ba522c4b41b786e631) 已保存，尚未公开。独立 CI 从草稿下载实际资产、核对签名与已验收内容并全新安装，新签名不能覆盖 0.4.0。实体手机/平板及真实云盘/Muse 仍需实际资源验收。
