@@ -40,6 +40,7 @@ final class PaperSyncProbe {
   cloud.failAfter=2;
   require(PaperSync.sync(cloud,d).getString("state").equals("failed"),"partial writes fail");
   require(PaperSync.inspect(cloud,d.id).getLong("revision")==0,"prior complete unaffected");
+  File recovery=PaperSync.recoverBundle(cloud,d);try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new FileInputStream(recovery))){java.util.zip.ZipEntry item;boolean recovered=false;while((item=zip.getNextEntry())!=null)if(item.getName().equals("document.md")){require(new String(PaperSync.readBounded(zip,1024),StandardCharsets.UTF_8).equals("initial"),"recovered previous real bundle");recovered=true;}require(recovered,"previous bundle has Markdown");}finally{recovery.delete();}
   require(PaperSync.readStatus(d).getString("state").equals("failed"),"durable failed state");
   cloud.failAfter=3;
   require(PaperSync.sync(cloud,d).getString("state").equals("failed"),"partial manifest fails");
