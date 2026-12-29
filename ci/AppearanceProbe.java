@@ -6,6 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.TextView;
@@ -23,11 +25,66 @@ final class AppearanceProbe {
  }
  static void screenshot(Probe p,String label)throws Exception{
   p.waitForIdleSync();Bitmap actual=p.getUiAutomation().takeScreenshot();if(actual==null)throw new AssertionError("screen screenshot unavailable");
+  screenshot(label,actual);
+ }
+ /** Publish the precise frame that passed validation, not a later unverified capture. */
+ static void screenshot(String label,Bitmap actual)throws Exception{
   float scale=Math.min(1,640f/Math.max(actual.getWidth(),actual.getHeight()));
   Bitmap sm=Bitmap.createScaledBitmap(actual,Math.max(1,Math.round(actual.getWidth()*scale)),Math.max(1,Math.round(actual.getHeight()*scale)),true);
   ByteArrayOutputStream out=new ByteArrayOutputStream();sm.compress(Bitmap.CompressFormat.JPEG,84,out);
   String data=android.util.Base64.encodeToString(out.toByteArray(),2);for(int i=0;i<data.length();i+=2400)android.util.Log.i("PaperShot",label+"="+data.substring(i,Math.min(i+2400,data.length())));
   if(sm!=actual)sm.recycle();actual.recycle();
+ }
+ static void target(Home h,View v,String label){
+  Rect shown=new Rect();
+  if(!v.isShown()||!v.getGlobalVisibleRect(shown)||shown.width()<h.dp(48)||shown.height()<h.dp(48)
+     ||shown.width()!=v.getWidth()||shown.height()!=v.getHeight())
+   throw new AssertionError("control clipped or below 48dp: "+label+" "+shown+" actual "+v.getWidth()+"x"+v.getHeight());
+ }
+ static void controls(Home h,ViewGroup group,int expected,String name){
+  int count=0;
+  for(int i=0;i<group.getChildCount();i++){View v=group.getChildAt(i);
+   if(!v.isClickable())continue;
+   String label=v.getContentDescription()==null?"":v.getContentDescription().toString();
+   if(label.isEmpty()&&v instanceof TextView)label=((TextView)v).getText().toString();
+   if(label.isEmpty())throw new AssertionError("unnamed "+name+" control "+i);
+   target(h,v,name+" "+label);count++;
+  }
+  if(count!=expected)throw new AssertionError("missing "+name+" primary controls: "+count+" expected "+expected);
+ }
+ static Bitmap renderedFrame(Probe p,Home h)throws Exception{
+  // Do not modify/dismiss the real toast; allow Android to clear its transient overlay.
+  Thread.sleep(4500);
+  AtomicReference<Bitmap> verified=new AtomicReference<>();
+  IntegrationProbe.await(p,()->{
+   AtomicReference<Rect> bounds=new AtomicReference<>();
+   p.runOnMainSync(()->{
+    if(h.board==null||!h.board.isShown()||h.board.page.isEmpty())return;
+    int[] loc=new int[2];h.board.getLocationOnScreen(loc);
+    Rect b=new Rect(Math.round(loc[0]+h.board.page.left),Math.round(loc[1]+h.board.page.top),
+      Math.round(loc[0]+h.board.page.right),Math.round(loc[1]+h.board.page.bottom));
+    b.inset(Math.max(1,b.width()/40),Math.max(1,b.height()/40));
+    bounds.set(b);
+   });
+   Rect b=bounds.get();if(b==null)return false;
+   Bitmap frame=p.getUiAutomation().takeScreenshot();if(frame==null)return false;
+   if(b.left<0||b.top<0||b.right>frame.getWidth()||b.bottom>frame.getHeight()||b.width()<h.dp(80)||b.height()<h.dp(120)){frame.recycle();return false;}
+   // This fixture is white paper with ten lines of real dark text. Sample only the
+   // observed Board.page interior, ignoring border/shadow and surrounding chrome.
+   long white=0,dark=0,total=(long)b.width()*b.height();int textRows=0;
+   int[] row=new int[b.width()];
+   for(int y=b.top;y<b.bottom;y++){frame.getPixels(row,0,row.length,b.left,y,row.length,1);int rowDark=0;
+    for(int c:row){int r=(c>>16)&255,g=(c>>8)&255,blue=c&255;
+     if(r>=235&&g>=235&&blue>=235)white++;
+     if(r<170&&g<170&&blue<190){dark++;rowDark++;}
+    }
+    if(rowDark>=Math.max(4,row.length/100))textRows++;
+   }
+   if(white*100<total*65||dark*1000<total||textRows<10){frame.recycle();return false;}
+   android.util.Log.i("PaperProbe","PAPER_READER_PIXELS_OK bounds="+b+" white="+white+" dark="+dark+" total="+total+" rows="+textRows);
+   verified.set(frame);return true;
+  },"displayed document white paper and dark text");
+  return verified.get();
  }
  static void run(Probe p,Context ctx)throws Exception{
   File f=File.createTempFile("paper-appearance-",".pdf",ctx.getCacheDir());p.sample(f);
@@ -40,12 +97,19 @@ final class AppearanceProbe {
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&!h.busy,"dark document");
    p.runOnMainSync(()->{
     if(h.board.getContentDescription()==null||h.board.getContentDescription().length()==0)throw new AssertionError("reading surface name");
-    for(int i=0;i<h.footer.getChildCount();i++){android.view.View v=h.footer.getChildAt(i);
-     if(v.getMinimumHeight()<h.dp(48)||v.getContentDescription()==null||v.getContentDescription().length()==0)throw new AssertionError("toolbar touch/name "+i);
-    }
     if(h.board.getHeight()<=h.dp(120))throw new AssertionError("document viewport obscured");
    });
-   screenshot(p,"DARK_LARGE_READER");
+   Bitmap reader=renderedFrame(p,h);
+   try{
+    p.runOnMainSync(()->{
+     controls(h,h.header,5,"header");
+     controls(h,h.footer,5,"annotation footer");
+     controls(h,(ViewGroup)h.pageBar,4,"page navigation");
+     controls(h,(ViewGroup)h.recognitionRow,3,"recognition");
+     android.util.Log.i("PaperProbe","PAPER_READER_CONTROLS_OK");
+    });
+   }catch(Throwable e){reader.recycle();throw e;}
+   screenshot("DARK_LARGE_READER",reader);
    AtomicReference<String> accepted=new AtomicReference<>();
    p.runOnMainSync(()->h.input("English",accepted::set));
    IntegrationProbe.await(p,()->find(p,"",true)!=null,"visible editor");
