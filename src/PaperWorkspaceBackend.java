@@ -238,7 +238,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
  private JSONObject applyExternal(String name,JSONObject a)throws Exception{
   String op=a.getString("operation_id"),sig=externalSignature(name,a);
   synchronized(store){
-   active();JSONObject prior=persisted(name,a);if(prior!=null)return prior;
+   active();if(store.getOperation(op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");JSONObject prior=persisted(name,a);if(prior!=null)return prior;
    long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
    JSONObject claim=store.beginWorkspaceOperation(version,op,sig);
    if(claim.optBoolean("replayed")||!"applying".equals(claim.getString("state")))return externalReceipt(claim);
@@ -275,9 +275,11 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
  private JSONObject proposal(String name,JSONObject a)throws Exception{
   final String op=a.getString("operation_id");final JSONObject preview=new JSONObject(a.toString());preview.remove("base64");
   if(external(name)){
+   if(store.getOperation(op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");
    JSONObject prior=persisted(name,a);if(prior!=null){synchronized(receipts){receipts.put(op,prior);}return prior;}
    long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
   }
+  if(!external(name)&&store.getWorkspaceOperation(version,op)!=null)throw new IllegalArgumentException("operation ID belongs to another action");
   if(name.equals("propose_patch")){
    JSONObject prior=durablePatch(a);if(prior!=null){receipt(op,"applied",prior);return status(op);}
    JSONObject b=block(a.getString("block_id"));
