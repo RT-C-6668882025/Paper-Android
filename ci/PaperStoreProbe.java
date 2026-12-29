@@ -11,6 +11,62 @@ import java.util.UUID;
 public final class PaperStoreProbe {
  private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
  private static JSONArray rect(double y)throws JSONException{return new JSONArray().put(new JSONArray().put(.2).put(y).put(.4).put(y+.05));}
+ static void testFaults(Context c,File fixture)throws Exception{
+  String dbName="paper-fault-"+UUID.randomUUID()+".db",ws="fault_"+UUID.randomUUID();
+  PaperStore store=new PaperStore(c,dbName);File copied=File.createTempFile("paper-moving-original-",".pdf",c.getCacheDir()),moved=new File(copied.getPath()+".moved"),encrypted=File.createTempFile("paper-encrypted-",".pdf",c.getCacheDir());
+  try{
+   try(InputStream in=new FileInputStream(fixture);OutputStream out=new FileOutputStream(copied)){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+   JSONObject initial=store.importSource(ws,"file:"+copied.getPath(),"source.pdf","application/pdf",2,copied);String vid=initial.getString("version_id");
+   check(copied.renameTo(moved),"external original moved");boolean absent=false;
+   try{store.importSource(ws,"file:"+copied.getPath(),"source.pdf","application/pdf",2,copied);}catch(FileNotFoundException e){absent=PaperStore.userError(e).contains("移动");}
+   check(absent&&store.openOriginal(vid).length()==initial.getLong("byte_count"),"external move does not lose managed original");
+   byte[] replacement="different local file".getBytes(java.nio.charset.StandardCharsets.UTF_8);try(OutputStream out=new FileOutputStream(copied)){out.write(replacement);}
+   boolean invalidPdf=false;try{store.importSource(ws,"file:"+copied.getPath(),"source.pdf","application/pdf",2,copied);}catch(PaperStore.SourceFailure e){invalidPdf=e.code.equals("CORRUPT_PDF");}
+   check(invalidPdf&&store.listVersions(ws).length()==1&&store.openOriginal(vid).length()==initial.getLong("byte_count"),"corrupt same-name replacement rejected");
+   try(PDDocument pdf=new PDDocument()){
+    pdf.addPage(new PDPage());
+    com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy policy=new com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy("test-owner","test-user",new com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission());policy.setEncryptionKeyLength(128);
+    pdf.protect(policy);pdf.save(encrypted);
+   }
+   boolean locked=false;try{store.importSource(ws,"probe://encrypted","locked.pdf","application/pdf",1,encrypted);}catch(PaperStore.SourceFailure e){locked=e.code.equals("ENCRYPTED")&&PaperStore.userError(e).contains("加密");}
+   check(locked&&store.listVersions(ws).length()==1,"real encrypted PDF refused with explicit reason");
+   boolean invalidEncoding=false;try{store.importSource(ws,"probe://encoding","encoding.txt","text/plain",1,new ByteArrayInputStream(new byte[]{(byte)0xc3,0x28}));}catch(PaperStore.SourceFailure e){invalidEncoding="TEXT_ENCODING".equals(e.code);}
+   check(invalidEncoding&&store.listVersions(ws).length()==1,"invalid UTF-8 rejected");
+   for(String step:new String[]{"copy","fsync","publish","before_commit"}){
+    byte[] payload=("fault-stage-"+step).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    final String where=step;store.setImportFault(s->{if(where.equals(s))throw new IOException("test injected ENOSPC",new android.system.ErrnoException("write",android.system.OsConstants.ENOSPC));});boolean failed=false;
+    try{store.importSource(ws,"probe://"+step,step+".txt","text/plain",1,new ByteArrayInputStream(payload));}catch(IOException e){failed=PaperStore.userError(e).contains("空间不足");}
+    finally{store.setImportFault(null);}
+    check(failed&&store.listVersions(ws).length()==1,"ENOSPC rollback at "+step);
+   }
+   // A partial input stream stands in for an external provider which fails mid-read.
+   boolean interrupted=false;
+   try{
+    store.importSource(ws,"probe://interrupt","interrupted.txt","text/plain",1,new InputStream(){int call;public int read()throws IOException{if(call++==0){return 'A';}throw new InterruptedIOException("cancel after partial copy");}public int read(byte[] b,int off,int len)throws IOException{if(call++==0){b[off]='A';return 1;}throw new InterruptedIOException("cancel after partial copy");}});
+   }catch(InterruptedIOException e){interrupted=PaperStore.userError(e).contains("中断");}
+   check(interrupted&&store.listVersions(ws).length()==1,"partial copy canceled, no version row");
+   boolean denied=false;
+   try{
+    store.importSource(ws,"probe://revoke","revoked.txt","text/plain",1,new InputStream(){int call;public int read(){if(call++==0)return 'B';throw new SecurityException("provider access revoked");}public int read(byte[] b,int off,int len){if(call++==0){b[off]='B';return 1;}throw new SecurityException("provider access revoked");}});
+   }catch(PaperStore.SourceFailure e){denied="SOURCE_REVOKED".equals(e.code)&&PaperStore.userError(e).contains("撤回");}
+   check(denied&&store.listVersions(ws).length()==1,"simulated provider revoked mid-read, no version row");
+   // Real SQLite engine hard page limit: a new multi-megabyte BLOB-equivalent text write must hit SQLITE_FULL.
+   android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();long pages,max;
+   try(android.database.Cursor q=db.rawQuery("PRAGMA page_count",null)){check(q.moveToFirst(),"page count");pages=q.getLong(0);}
+   try(android.database.Cursor q=db.rawQuery("PRAGMA max_page_count",null)){check(q.moveToFirst(),"page limit");max=q.getLong(0);}
+   try(android.database.Cursor q=db.rawQuery("PRAGMA max_page_count="+pages,null)){check(q.moveToFirst()&&q.getLong(0)==pages,"apply SQLite full limit");}
+   boolean full=false;
+   try{char[] huge=new char[4*1024*1024];java.util.Arrays.fill(huge,'x');store.createDraft(ws,"probe",new String(huge),new JSONArray());}
+   catch(android.database.sqlite.SQLiteFullException e){full=PaperStore.userError(e).contains("空间不足");}
+   finally{try(android.database.Cursor q=db.rawQuery("PRAGMA max_page_count="+max,null)){check(q.moveToFirst(),"restore SQLite limit");}}
+   check(full&&store.listBlocks(ws,false).length()==0&&store.listVersions(ws).length()==1,"real SQLite full rolled back");
+   store.close();store=new PaperStore(c,dbName);
+   check(store.openOriginal(vid).length()==initial.getLong("byte_count")&&store.listVersions(ws).length()==1,"restart retains old complete source after all faults");
+   JSONObject retry=store.importSource(ws,"probe://before_commit","before_commit.txt","text/plain",1,new ByteArrayInputStream("fault-stage-before_commit".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+   check(store.listVersions(ws).length()==2&&retry.getLong("byte_count")>0,"retry after interrupted publish succeeds once");
+   System.out.println("PaperStoreFaultProbe: real SQLITE_FULL, encrypted PDF, corrupted replacement, move/reopen, invalid text; injected ENOSPC at four boundaries, partial read cancel/revoke, rollback/retry PASS");
+  }finally{store.close();c.deleteDatabase(dbName);copied.delete();moved.delete();encrypted.delete();}
+ }
  public static void run(Context c)throws Exception {
   String dbName="paper-store-probe-"+UUID.randomUUID()+".db",ws="probe_"+UUID.randomUUID();
   File original=File.createTempFile("paper-fixture-",".pdf",c.getCacheDir());
@@ -23,6 +79,7 @@ public final class PaperStoreProbe {
    }
    pdf.save(original);
   }
+  testFaults(c,original);
   PaperStore store=new PaperStore(c,dbName);
   try{
    JSONObject ver=store.importSource(ws,"probe://sheet","fixture.pdf","application/pdf",2,original);
@@ -128,7 +185,11 @@ public final class PaperStoreProbe {
    try(FileOutputStream out=new FileOutputStream(new File(doc,"head.json"))){out.write(state.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
    try(FileOutputStream out=new FileOutputStream(new File(assets,"test.png"))){out.write(new byte[]{1,2,3});}
    try{
+    store.setImportFault(step->{if("archive_before_publish".equals(step))throw new InterruptedIOException("injected backup cancellation after zip sync");});boolean backupInterrupted=false;try{store.exportWorkspace(ws,backup);}catch(InterruptedIOException e){backupInterrupted=true;}finally{store.setImportFault(null);}
+    check(backupInterrupted&&!backup.exists()&&store.openOriginal(vid).length()==ver.getLong("byte_count"),"failed archive publish leaves old source");
     JSONObject summary=store.exportWorkspace(ws,backup);check(summary.getInt("originals")==3&&backup.isFile(),"source workspace export");
+    store.setImportFault(step->{if("restore_before_commit".equals(step))throw new InterruptedIOException("injected restore failure after composer publication");});boolean restoreInterrupted=false;try{store.restoreWorkspace(backup,destination);}catch(InterruptedIOException e){restoreInterrupted=true;}finally{store.setImportFault(null);}
+    check(restoreInterrupted&&store.listVersions(destination).length()==0&&!targetComposer.exists(),"restore rollback includes scoped composer directory");
     JSONObject restored=store.restoreWorkspace(backup,destination);String rvid=restored.getJSONObject("version_id_map").getString(vid),ranchor=restored.getJSONObject("anchor_id_map").getString(second),rbid=restored.getJSONObject("block_id_map").getString(bid);
     check(!vid.equals(rvid)&&!second.equals(ranchor),"restore remaps IDs");
     String restoredTextVersion=restored.getJSONObject("version_id_map").getString(textVersion);check(store.openOriginal(restoredTextVersion).length()==tv.getLong("byte_count")&&store.openRendition(restoredTextVersion).length()==rendition.getLong("byte_count"),"original and rendition restored separately");
