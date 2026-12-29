@@ -103,3 +103,6 @@
 
 - 11:32：[#21 Android 10](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52438801004/job/162218227371) 实际断网强制停止/重启后来源回跳通过，100 页混合讲义处理通过（10 个扫描页，88,187 ms，首页 9,455 ms，采样 Java heap 63,075,536 B / Native heap 61,200,840 B / PSS 146,021 KB）。Android 10/13 实际本机 MCP 大图、长任务、重复回执与撤销通过。整轮主探针仍有旧四项失败，不能计整体验收完成。
 - [#23](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) APK、网关、依赖审计成功；验证 APK 71,239,903 B，SHA-256 `85c12de2e8d34ab647d778c8a2843b2b6bd619418dc8c264fe2abaa2dfe7fb44`。实际 [依赖审计](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/artifacts/18111736948) 返回 mechanical_checks_passed、issues=[]、manual_review=[]，9/9 必要通知资产校验通过，70 模块/71 构件、95 网关依赖；仍须遵守 SDK 条款，非法律认证。#22 与 #23 三版本矩阵正运行。
+
+- 11:35：[#22 API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/job/162220950302) 及 [API33](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/job/162220950276) 实际覆盖安装/断网均通过 store、knowledge、knowledge-ui、visual-edit (1/5/19)、模型 API 与工作区 MCP 探针；完整应用测试仍因旧裁剪页断言失败（#23 修复）。不是实际外部模型或 Muse 联调。API36 独立平板/外观测试再次通过。
+- [T03 实测表](ci/T03-MEASURED.md) 记录 API36 覆盖安装/断网两次实际识别数据：混合三种层各两个目标词，旋转表格完整单元格，复杂合并格不猜测，低质量照片仍可能高置信误读，必须支持人工校对。
