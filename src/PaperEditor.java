@@ -483,10 +483,13 @@ final class PaperEditor {
      }).show();
     }catch(Exception e){header.setText(e.getMessage());}
    }));
-   row3.addView(button(h,"导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP"};String[] choices={"pdf","md","bundle"};
-    new AlertDialog.Builder(h).setTitle("选择导出格式").setItems(labels,(x,k)->{try{
+   row3.addView(button(h,"导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP","同步到授权工作区","同步状态 / 检查"};String[] choices={"pdf","md","bundle","sync","sync-status"};
+    new AlertDialog.Builder(h).setTitle("导出与同步").setItems(labels,(x,k)->{try{
+      if("sync-status".equals(choices[k])){export.export(d,"sync-status");return;}
       if(!edit.getText().toString().equals(d.markdown())){JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");}
-      export.export(d,choices[k]);
+      if("sync".equals(choices[k])){
+       new AlertDialog.Builder(h).setTitle("同步已保存版本").setMessage("只同步当前讲义及其附件到授权工作区。若失败可重试；若冲突则保留双方版本，不自动覆盖，先查看冲突后选择处理。").setNegativeButton("取消",null).setPositiveButton("同步",(q,z)->export.export(d,"sync")).show();
+      }else export.export(d,choices[k]);
     }catch(Exception e){header.setText("导出失败："+e.getMessage());}}).show();
    }));shell.addView(row3);
    dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
