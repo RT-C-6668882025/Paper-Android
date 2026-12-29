@@ -44,12 +44,19 @@ public class Home extends Chrome {
   TextView sub=label("选择本机或云盘文件夹，\n导入会保留受管副本，占用本机空间。",15);sub.setGravity(Gravity.CENTER);sub.setTextColor(gray());panel.addView(sub,-1,-2);gap(panel,14);
   TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
  }
+ TextView buildLabel;
  void home(){
   tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
   LinearLayout top=box(0);TextView head=label(root==null?"纸页":prefs.getString("name"+root,"工作区"),31);truncate(head);cell(top,head);
+  try{
+   android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
+   buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
+   buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
+   top.addView(buildLabel);
+  }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);TextView open=action("打开 PDF / 图文",()->pick(2));cell(bar,open);
@@ -330,7 +337,7 @@ public class Home extends Chrome {
   selectionPreview.setGravity(Gravity.CENTER_VERTICAL);selectionPreview.setMaxWidth(dp(280));selectionPreview.setPadding(0,0,dp(8),0);
   nav.addView(selectionPreview,new LinearLayout.LayoutParams(0,dp(48),1));
   tools(l);
-  LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);intake.bar();
+  LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;narrow(l,recognitionBar,520,8);intake.bar();
   work.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
     float s=2400f/Math.max(p.getWidth(),p.getHeight());

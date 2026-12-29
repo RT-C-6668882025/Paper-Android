@@ -92,6 +92,9 @@ final class AppearanceProbe {
   AccessibilityServiceInfo info=p.getUiAutomation().getServiceInfo();info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;p.getUiAutomation().setServiceInfo(info);
   try{
    IntegrationProbe.await(p,()->h.dark()&&h.getResources().getConfiguration().fontScale>=1.3f,"dark large-text configuration");
+   android.content.pm.PackageInfo pkg=h.getPackageManager().getPackageInfo(h.getPackageName(),0);
+   String identity="v"+pkg.versionName+" · "+pkg.getLongVersionCode();
+   IntegrationProbe.await(p,()->h.buildLabel!=null&&h.buildLabel.isShown()&&identity.contentEquals(h.buildLabel.getText())&&h.buildLabel.getWidth()>0,"home build identity");
    screenshot(p,"DARK_LARGE_HOME");
    p.runOnMainSync(()->h.open(Uri.fromFile(f)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&!h.busy,"dark document");
