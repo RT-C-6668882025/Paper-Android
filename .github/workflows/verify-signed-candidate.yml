@@ -7,7 +7,60 @@ permissions:
   contents: read
   actions: read
 jobs:
+  draft_asset:
+    # Private drafts require push visibility; this isolated job makes GET requests only.
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and authenticate the exact private draft asset (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: 'a51a71d2709dd97583ac6afb993611b8bacfdef1'
+          SIGNED_SHA256: '107da81cc2ceb6162e0cb6a17cd66125fb56b6a7c198f192c00a0aae16b80093'
+        run: |
+          set -euo pipefail
+          repo=${GITHUB_REPOSITORY:?}
+          test "$repo" = RT-C-6668882025/Paper-Android
+          mkdir -p release-verification/signed
+          # Draft tags may not exist yet. Select the sole actual matching draft from the authenticated release list.
+          gh api "repos/$repo/releases?per_page=100" > release-verification/releases.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          releases=json.load(open("release-verification/releases.json"))
+          items=[x for x in releases if x.get("draft") is True and x.get("tag_name")=="v0.5.0"]
+          print("Visible matching drafts:",len(items),"visible draft count:",sum(x.get("draft") is True for x in releases))
+          assert len(items)==1,"Expected exactly one private v0.5.0 draft; do not publish"
+          item=items[0]
+          assert item["target_commitish"] in (os.environ["TESTED_SHA"],"release-target-v0.5.0-a51a71d"),"Draft target must be the exact tested SHA or pinned release target"
+          assets=item.get("assets",[])
+          assert len(assets)==1 and assets[0].get("name")=="Paper-0.5.0.apk" and assets[0].get("state")=="uploaded","Expected exactly one complete signed APK"
+          asset=assets[0]
+          assert asset.get("size")==71246619,"Draft asset byte size must match offline-signed APK"
+          digest=asset.get("digest")
+          if digest:
+              assert digest=="sha256:"+os.environ["SIGNED_SHA256"],"GitHub asset digest mismatch"
+          Path("release-verification/asset-id.txt").write_text(str(int(asset["id"])))
+          Path("release-verification/draft.json").write_text(json.dumps({"id":item["id"],"tag_name":item["tag_name"],"draft":True,"target_commitish":item["target_commitish"],"asset_id":asset["id"],"asset_size":asset["size"],"asset_digest":digest}))
+          PY
+          test "$(gh api "repos/$repo/git/ref/heads/release-target-v0.5.0-a51a71d" --jq '.object.sha')" = "$TESTED_SHA"
+          gh api "repos/$repo/releases/assets/$(cat release-verification/asset-id.txt)" -H "Accept: application/octet-stream" > release-verification/signed/Paper-0.5.0.apk
+          printf '%s  %s\n' "$SIGNED_SHA256" release-verification/signed/Paper-0.5.0.apk | sha256sum -c -
+          echo PAPER_PRIVATE_DRAFT_ASSET_OK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-draft-bytes
+          path: |
+            release-verification/draft.json
+            release-verification/signed/Paper-0.5.0.apk
   verify:
+    needs: draft_asset
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -23,6 +76,10 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-draft-bytes
+          path: release-verification
       - name: Check tested ref, approved new signer, historical signer and exact signed payload
         env:
           GH_TOKEN: ${{ github.token }}

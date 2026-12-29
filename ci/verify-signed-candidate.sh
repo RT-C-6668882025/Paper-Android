@@ -31,24 +31,16 @@ gh run download "$TESTED_RUN" --repo "$repo" --name unsigned-validation-build --
 unsigned=release-verification/unsigned/aligned.apk
 # The offline signer uploads only the resulting signed APK into a private draft.
 # No private signing material, password, or auth token ever enters this job.
-# Draft tags may not exist yet. Select the sole actual matching draft from the authenticated release list.
-gh api "repos/$repo/releases?per_page=100" > release-verification/releases.json
+# The isolated draft-reader job downloaded the signed asset using draft read visibility.
+# No write-capable repository credential is used by this verifier/emulator job.
 python3 - <<'PY'
 import json, os
-from pathlib import Path
-items=[x for x in json.load(open("release-verification/releases.json")) if x.get("draft") is True and x.get("tag_name")=="v0.5.0"]
-assert len(items)==1,"Expected exactly one private v0.5.0 draft; do not publish"
-item=items[0]
-assert item["target_commitish"] in (os.environ["TESTED_SHA"],"release-target-v0.5.0-a51a71d"),"Draft target must be the exact tested SHA or pinned release target"
-assets=item.get("assets",[])
-assert len(assets)==1 and assets[0].get("name")=="Paper-0.5.0.apk" and assets[0].get("state")=="uploaded","Expected exactly one complete signed APK"
-asset=assets[0]
-assert asset.get("size")==71246619,"Draft asset byte size must match offline-signed APK"
-digest=asset.get("digest")
-if digest:
-    assert digest=="sha256:"+os.environ["SIGNED_SHA256"],"GitHub asset digest mismatch"
-Path("release-verification/asset-id.txt").write_text(str(int(asset["id"])))
-Path("release-verification/draft.json").write_text(json.dumps({"id":item["id"],"tag_name":item["tag_name"],"draft":True,"target_commitish":item["target_commitish"],"asset_id":asset["id"],"asset_size":asset["size"],"asset_digest":digest}))
+item=json.load(open("release-verification/draft.json"))
+assert item["draft"] is True and item["tag_name"]=="v0.5.0", "Expected exact private draft"
+assert item["target_commitish"] in (os.environ["TESTED_SHA"],"release-target-v0.5.0-a51a71d"), "Draft target changed"
+assert item["asset_size"]==71246619, "Draft asset size mismatch"
+if item.get("asset_digest"):
+    assert item["asset_digest"]=="sha256:"+os.environ["SIGNED_SHA256"], "Draft asset digest mismatch"
 PY
 # The dedicated release target branch is pinned to the exact tested commit, not just its name.
 test "$(gh api "repos/$repo/git/ref/heads/release-target-v0.5.0-a51a71d" --jq '.object.sha')" = "$TESTED_SHA"
@@ -56,7 +48,7 @@ test "$(gh api "repos/$repo/git/ref/heads/release-target-v0.5.0-a51a71d" --jq '.
 if git show-ref --verify --quiet refs/tags/v0.5.0; then
   test "$(git rev-parse 'refs/tags/v0.5.0^{commit}')" = "$TESTED_SHA"
 fi
-gh api "repos/$repo/releases/assets/$(cat release-verification/asset-id.txt)" -H "Accept: application/octet-stream" > release-verification/signed/Paper-0.5.0.apk
+test -s release-verification/signed/Paper-0.5.0.apk
 signed=release-verification/signed/Paper-0.5.0.apk
 printf '%s  %s\n' "$UNSIGNED_SHA256" "$unsigned" | sha256sum -c -
 printf '%s  %s\n' "$SIGNED_SHA256" "$signed" | sha256sum -c -
