@@ -132,7 +132,7 @@ final class PaperKnowledge {
  JSONArray history(String id)throws Exception{block(id);return read("SELECT rating,at,event_id FROM knowledge_review_log WHERE block_id=? ORDER BY at",id);}
  /** A fresh WordTok compose payload; no replacement or remote write is authorized. */
  JSONObject wordTokPayload(String name, List<String> ids,String operationId)throws Exception{
-  clean(name,240);clean(operationId,100);
+  clean(name,240);clean(operationId,100);if(!operationId.matches("[A-Za-z0-9_.:-]{1,100}"))throw new IllegalArgumentException("Invalid operation ID");
   LinkedHashSet<String> selected=new LinkedHashSet<>(ids);
   if(selected.isEmpty()||selected.size()>500)throw new IllegalArgumentException("请选择 1–500 张复习卡");
   JSONArray pages=new JSONArray(),entries=new JSONArray();
@@ -168,7 +168,7 @@ final class PaperKnowledge {
    JSONObject b=block(id);JSONArray a=sources(id),refs=new JSONArray();
    for(int i=0;i<a.length();i++)refs.put(a.getJSONObject(i).getString("anchor_id"));
    lines.put("");lineSources.put(new JSONArray());
-   for(String line:b.getString("text").split("\\\n",-1)){lines.put(line);lineSources.put(new JSONArray(refs.toString()));}
+   for(String line:b.getString("text").split("\n",-1)){lines.put(line);lineSources.put(new JSONArray(refs.toString()));}
    lines.put("> "+sourceLabel(id).replace("\n"," | "));lineSources.put(new JSONArray(refs.toString()));
   }
   StringBuilder md=new StringBuilder();for(int i=0;i<lines.length();i++){if(i>0)md.append('\n');md.append(lines.getString(i));}
