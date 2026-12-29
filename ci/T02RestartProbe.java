@@ -38,7 +38,7 @@ final class T02RestartProbe {
      try(PDPageContentStream out=new PDPageContentStream(doc,scan)){out.drawImage(LosslessFactory.createFromImage(doc,bitmap),0,0,400,500);}
     }finally{bitmap.recycle();}
    }
-   doc.save(f);
+   doc.getDocumentInformation().setTitle("T02-"+UUID.randomUUID());doc.save(f);
   }
  }
  static List<PaperRecognition.Word> targets(Home h,int page)throws Exception{
@@ -126,6 +126,8 @@ final class T02RestartProbe {
     android.util.Log.i("PaperProbe","T02_SEED page="+page+" kind="+(page%2==0?"native":"scan")+" rotation="+((page/2)*90)+" touch=PASS duplicate_retries=2 correction=PASS");
    }
    require(entries(h,ws,vid).length()==8,"T02 final count must be eight");
+   // Preserve the previous force-stop coverage for vector annotations, away from either word.
+   PaperInk.load(h.intake.store,vid,0).addStroke(PaperInk.Mode.PEN,Color.BLUE,.01f,Arrays.asList(new PaperInk.Sample(.8f,.05f,.4f),new PaperInk.Sample(.9f,.1f,1f)));
    JSONObject marker=new JSONObject().put("version_id",vid).put("workspace_id",ws).put("sha256",h.intake.store.getVersion(vid).getString("sha256")).put("expected",expected);
    try(FileOutputStream out=new FileOutputStream(new File(ctx.getFilesDir(),MARKER))){out.write(marker.toString().getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
   }finally{p.runOnMainSync(h::finish);p.waitForIdleSync();raw.delete();}
@@ -153,7 +155,7 @@ final class T02RestartProbe {
   try{
    require(expected.length()==8&&entries(h,ws,vid).length()==8,"after process restart expected exactly eight entries");
    require(m.getString("sha256").equals(h.intake.store.getVersion(vid).getString("sha256")),"source hash changed");
-   h.intake.store.openOriginal(vid);HashSet<String> ids=new HashSet<>();
+   h.intake.store.openOriginal(vid);require(PaperInk.load(h.intake.store,vid,0).strokes().size()==1,"vector annotation lost after process restart");HashSet<String> ids=new HashSet<>();
    for(int i=0;i<8;i++){
     JSONObject e=expected.getJSONObject(i);final int page=e.getInt("page"),rotation=e.getInt("rotation");
     JSONObject row=onlyPage(h,ws,vid,page);require(row!=null,"missing persisted entry page "+page);
