@@ -12,9 +12,9 @@ import com.tom_roush.pdfbox.text.PDFTextStripper;
 
 /** T01: identical visual sentence encoded as 1/5/19 independent PDF text runs. */
 final class PaperVisualEditProbe {
- static final String ORIGINAL="The quick brown fox jumps over a lazy dog.";
- static final String EDITED="The quick brown fox jumps over a calm dog.";
- static final String EDITED_AGAIN="The quick brown fox jumps over a tiny dog.";
+ static final String ORIGINAL="I want to learn English";
+ static final String EDITED="I need to learn English";
+ static final String EDITED_AGAIN="I wish to learn English";
  static final String NEIGHBOR="Neighbor content must remain unchanged.";
  static void require(boolean ok,String what){if(!ok)throw new AssertionError("PaperVisualEdit: "+what);}
  static void draw(PDPageContentStream out,String text,float x,float y,PDType1Font font)throws Exception{
@@ -50,7 +50,7 @@ final class PaperVisualEditProbe {
    File source=new File(root,count+"-source.pdf");fixture(source,count,false);
    byte[] immutable=Files.readAllBytes(source.toPath());
    require(Engine.text(source,0,-1,null,null).size()==count+2,"actual PDF "+count+" drawing runs + two neighbors");
-   Board.Hit group=visual(source,ORIGINAL);require(group.runIds.size()==count,"visual group covers every drawing run "+count);
+   Board.Hit group=visual(source,ORIGINAL);require(group.runIds.size()==count,"visual group covers every drawing run "+count);require(group.value.split(" ").length==5,"exact five-word line "+count);
    if(firstBounds==null)firstBounds=new android.graphics.RectF(group.r);else require(Math.abs(firstBounds.left-group.r.left)<.001&&Math.abs(firstBounds.right-group.r.right)<.001&&Math.abs(firstBounds.top-group.r.top)<.001,"visual grouping same geometry "+count);
    require(extracted(source).contains(ORIGINAL),"source real extracted sentence "+count);
    File candidate=new File(root,count+"-edit.pdf");
