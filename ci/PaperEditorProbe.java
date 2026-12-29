@@ -29,11 +29,12 @@ final class PaperEditorProbe {
   JSONArray blocks=restarted.get().getJSONArray("blocks");JSONObject line=blocks.getJSONObject(2);
   require(lineId.equals(line.getString("block_id")),"stable line ID after insert");
   require(line.getJSONArray("sources").getString(0).equals("test-source-anchor"),"source after edit");
+  JSONArray layout=restarted.get().getJSONArray("layout");boolean linkedLine=false;for(int i=0;i<layout.length();i++){JSONObject loc=layout.getJSONObject(i);if(loc.getString("block_id").equals(lineId)){JSONArray bb=loc.getJSONArray("rect");require(loc.getInt("page")==0&&bb.getDouble(0)>=0&&bb.getDouble(1)>=0&&bb.getDouble(2)<=1&&bb.getDouble(3)<=1&&bb.getDouble(0)<bb.getDouble(2)&&bb.getDouble(1)<bb.getDouble(3),"linked paragraph position");linkedLine=true;}}require(linkedLine,"PDF layout points to stable Markdown block");
   try(PDDocument doc=PDDocument.load(restarted.currentPdf())){
     require(doc.getNumberOfPages()>1,"PDF multi-page");
     String extracted=new PDFTextStripper().getText(doc);
     require(extracted.contains("I want to learn English"),"English PDF text layer");
-    require(extracted.contains("非谓语动词"),"Chinese PDF text layer");
+    require(extracted.contains("非谓语动词"),"Chinese PDF text layer");require(extracted.indexOf("非谓语动词")==extracted.lastIndexOf("非谓语动词"),"Chinese text not duplicated");
     require(extracted.contains("Page content line 149"),"tail content retained");
   }
   restarted.saveDraft(2,"草稿");
@@ -132,6 +133,7 @@ final class PaperEditorProbe {
   Bitmap rawImage=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);rawImage.eraseColor(0xff00ff00);
   ByteArrayOutputStream imageBytes=new ByteArrayOutputStream();rawImage.compress(Bitmap.CompressFormat.PNG,100,imageBytes);rawImage.recycle();
   JSONObject pngVersion=store.importSource("w","synthetic://image","image.png","image/png",1,new ByteArrayInputStream(imageBytes.toByteArray()));
+  File fixed=PaperSourceView.pdf(context,store.openOriginal(pngVersion.getString("version_id")),"image/png");try{store.saveRendition(pngVersion.getString("version_id"),fixed);}finally{fixed.delete();}
   JSONObject empty=store.saveAnchor(pngVersion.getString("version_id"),0,new JSONArray().put(region),"","",-1,-1);
   JSONObject emptyBlock=store.createDraft("w","human","",new JSONArray().put(empty.getString("anchor_id")));
   store.confirmBlock(emptyBlock.getString("block_id"),emptyBlock.getLong("revision"),UUID.randomUUID().toString());
@@ -147,6 +149,7 @@ final class PaperEditorProbe {
   require(Engine.text(candidate,0,-1,null,null).get(0).equals("world"),"preview content");
   File overflow=new File(root,"overflow.pdf");try{PaperPdfEdit.preview(original,0,0,"hello","a long replacement phrase that will overflow the selected original region",new android.graphics.RectF(.05f,.08f,.12f,.16f),overflow);throw new AssertionError("overflow accepted");}catch(IOException expected){}
   require(!overflow.exists(),"no failed output");
+  File literal=new File(root,"literal.pdf");PaperEditor.renderLiteral("# 中文原文\n- **不要改写**",literal);try(PDDocument lit=PDDocument.load(literal)){String txt=new PDFTextStripper().getText(lit);require(txt.contains("# 中文原文")&&txt.contains("- **不要改写**"),"literal TXT/MD source not reformatted");}
   android.util.Log.i("PaperEditorProbe","P1 renderer/history/draft/export assertions passed");
  }
 }
