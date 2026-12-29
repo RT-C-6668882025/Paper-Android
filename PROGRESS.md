@@ -52,3 +52,8 @@
 - A01 实际 #14 Android 29/36 覆盖升级与干净断网启动均通过；API33 因 runner userdata 磁盘空间不足未启动，非 App 功能失败；已取消该失败运行并改为 1536M。下一轮 API29 使用 AOSP 无 GMS，33/36 使用 Google APIs。
 - 已集成实图区域转讲义（含 Markdown/PDF/ZIP）、复杂 OCR 几何层、原件/知识备份与新工作区恢复、附件与导出的持久化回执、向量批注 PDF 导出；新增实际 Home 识别/跨两页/校对/回跳 instrumentation。均待第二轮 Android 验收。
 - 当前源代码尚未完全满足手册，尤其完整讲义资产备份、移动后笔迹定位、复杂手写、真实平板/本机和实际 Muse 联调、签名连续性。持续推进，不发布。
+
+### 第三轮准备（cb7fff68 / 250bdbd1）
+- [#15 API29](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52433299653/job/162200148647) 与 [API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52433299653/job/162200148614) 均启动成功，仪器测试失败原因一致：`PaperEditor: Chinese PDF text layer`。该问题是正式发布阻断项，不降低断言；编辑器正改为可嵌入 Unicode 中文字体的 PDFBox 真文字渲染。其他模块未出现在该次探针失败汇总中，不等于全部 T01–T08 通过。
+- [#16](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52434026629) 第二轮 APK、网关通过；API29 AOSP、33/36 模拟器进行中。尚未验收第二轮新功能。
+- 第三轮代码已集成完整工作区备份/恢复（讲义资产、原件、知识记录、笔迹历史和 ID 映射）、多边形来源元数据、MCP 跨会话持久化回执。新增断网网络状态断言、先 seed 后 force-stop 再 verify 的实际 UI 来源回跳测试、批注 PDF 快照测试。待修复 CJK 后合并新云盘同步和布局持久化，再统一重新构建。
