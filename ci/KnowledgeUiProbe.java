@@ -111,7 +111,7 @@ final class KnowledgeUiProbe {
    main(ins,()->{next.show();click(next.body,"来源文档树 / 笔记目录");click(next.rows,"▸ second.txt");String hash=secondVersion.getString("sha256");click(next.rows,"▸ second.txt · 1页 · "+hash.substring(0,12));click(next.rows,"跳转原件 · 第 1 页 · "+ref2);});
    check(aid2.equals(opened.get().getString("anchor_id")),"version tree exact source navigation");
    // Editor gets the two original excerpt IDs, not flattened Markdown without anchors.
-   main(ins,()->{next.show();next.selection.clear();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();ViewGroup row2=(ViewGroup)find(next.rows,ref2).getParent();((CheckBox)row2.getChildAt(3)).performClick();click(next.body,"所选内容 → 复习讲义");value(next,"UI handoff");});
+   main(ins,()->{next.mode="table";next.show();next.selection.clear();ViewGroup row=(ViewGroup)find(next.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();ViewGroup row2=(ViewGroup)find(next.rows,ref2).getParent();((CheckBox)row2.getChildAt(3)).performClick();click(next.body,"所选内容 → 复习讲义");value(next,"UI handoff");});
    PaperEditor.Document document=handed.get();check(document!=null,"editor created");
    check(document.currentPdf().length()>0&&document.currentMd().length()>0,"PDF and Markdown generated");
    JSONArray blocks=document.get().getJSONArray("blocks");boolean hasA=false,hasB=false;
