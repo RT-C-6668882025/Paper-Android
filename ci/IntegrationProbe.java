@@ -31,7 +31,15 @@ final class IntegrationProbe {
    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLACK);p.setTextSize(60);p.setTypeface(Typeface.DEFAULT_BOLD);
    c.drawText("reluctant",155,340,p);c.drawText("中英试卷",155,620,p);c.drawText("reluctant",155,1120,p);
    try(PDPageContentStream s=new PDPageContentStream(doc,scan)){s.drawImage(LosslessFactory.createFromImage(doc,b),0,0,scan.getMediaBox().getWidth(),scan.getMediaBox().getHeight());}
-   b.recycle();doc.save(f);
+   b.recycle();
+   PDPage vocab=new PDPage(new com.tom_roush.pdfbox.pdmodel.common.PDRectangle(800,600));doc.addPage(vocab);
+   Bitmap v=Bitmap.createBitmap(1600,1200,Bitmap.Config.ARGB_8888);Canvas vc=new Canvas(v);vc.drawColor(Color.WHITE);
+   Paint vp=new Paint(Paint.ANTI_ALIAS_FLAG);vp.setColor(Color.BLACK);vp.setTextSize(48);vp.setTypeface(Typeface.DEFAULT_BOLD);
+   String[] left={"21. reluctant 不情愿","22. look after 照顾","23. giveup 放弃"};
+   String[] right={"24. reluctant 不情愿","25. come across 偶遇","26. take off 起飞"};
+   for(int i=0;i<3;i++){vc.drawText(left[i],75,240+i*280,vp);vc.drawText(right[i],875,240+i*280,vp);}
+   try(PDPageContentStream st=new PDPageContentStream(doc,vocab)){st.drawImage(LosslessFactory.createFromImage(doc,v),0,0,800,600);}
+   v.recycle();doc.save(f);
   }
  }
  static PaperRecognition.Word target(Home h){
@@ -70,6 +78,46 @@ final class IntegrationProbe {
   for(int i=0;i<root.getChildCount();i++){AccessibilityNodeInfo found=find(root.getChild(i),label,edit);if(found!=null)return found;}return null;
  }
  static Home activity(Probe p,Context ctx){return (Home)p.startActivitySync(new Intent(ctx,Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));}
+ static JSONObject vocabProbe(Probe p,Home h)throws Exception{
+  p.runOnMainSync(()->h.turn(1));
+  await(p,()->h.page==2&&h.intake.recognizedPage==2&&h.intake.recognized!=null&&h.pageText.data==h.intake.recognized,"bilingual scanned two-column page");
+  String out=h.pageText.text();
+  android.util.Log.i("PaperFulltextQA","actual OCR output: "+out.replace("\n"," | "));
+  int prev=-1;
+  for(int num=21;num<=26;num++){int offset=out.indexOf(num+".");if(offset<0||offset<=prev)throw new AssertionError("two-column reading order expected 21 to 26: "+out);prev=offset;}
+  List<PaperRecognition.Word> words=new ArrayList<>();
+  for(PaperRecognition.Word w:h.intake.recognized.words)if("reluctant".equalsIgnoreCase(w.text))words.add(w);
+  words.sort(Comparator.comparingDouble(w->w.rect.centerX()));
+  if(words.size()!=2)throw new AssertionError("expected repeated word across columns: "+out);
+  PaperRecognition.Word right=words.get(1);
+  int rightLine=h.pageText.index.get(right.id);
+  p.runOnMainSync(()->{
+   Board b=h.board;b.layoutPage();RectF d=h.intake.display(right.rect);
+   float x=b.page.left+d.centerX()*b.page.width(),y=b.page.top+d.centerY()*b.page.height();
+   p.event(b,MotionEvent.ACTION_DOWN,x,y);p.event(b,MotionEvent.ACTION_UP,x,y);
+  });
+  await(p,()->!h.intake.span.isEmpty(),"right repeated occurrence selected");
+  if(!h.intake.span.get(0).id.equals(right.id)||h.pageText.field.getText().getSpanStart(h.pageText.tint)!=h.pageText.field.getText().getSpanStart(h.pageText.marks.get(rightLine)))throw new AssertionError("original to exact repeated line");
+  p.snap(h,"QA_VOCAB_ORIGINAL_TO_TEXT");
+  int leftLine=h.pageText.index.get(words.get(0).id);
+  p.runOnMainSync(()->{
+   int at=h.pageText.field.getText().getSpanStart(h.pageText.marks.get(leftLine))+4;
+   h.pageText.field.requestFocus();h.pageText.field.setSelection(at);h.pageText.field.performClick();
+  });
+  if(h.pageText.focusLine!=leftLine||!h.intake.span.isEmpty())throw new AssertionError("text to exact repeated original line");
+  p.snap(h,"QA_VOCAB_TEXT_TO_ORIGINAL");
+  String fused=PageText.clean("23.giveup放弃");
+  if(!fused.equals("23. giveup 放弃"))throw new AssertionError("unexpected spacing behavior in exact candidate: "+fused);
+  android.util.Log.i("PaperFulltextQA","automatic fused-token splitting unsupported: "+fused);
+  String corrected=out.replace("giveup","give up")+"\n人工校对 QA-052";
+  p.runOnMainSync(()->{h.pageText.field.setText(corrected);h.pageText.save();});
+  await(p,()->!h.pageText.writing,"vocabulary note persisted");
+  JSONObject note=blockForPage(h,2);
+  if(note==null||!"confirmed".equals(note.getString("status"))||!corrected.equals(note.getString("text"))||!out.equals(note.getString("original_text")))throw new AssertionError("full text correction and original mismatch");
+  JSONObject anchor=h.intake.store.getSources(note.getString("block_id")).getJSONObject(0);
+  if(anchor.getInt("page")!=2||!h.intake.versionId.equals(anchor.getString("version_id")))throw new AssertionError("vocabulary note source anchor");
+  return new JSONObject().put("anchor",anchor).put("id",note.getString("block_id")).put("before",out).put("after",corrected);
+ }
  static JSONObject seed(Probe p,Context ctx)throws Exception{
   File raw=File.createTempFile("paper-t02-ui-",".pdf",ctx.getCacheDir());fixture(raw);
   Home h=activity(p,ctx);
@@ -127,7 +175,8 @@ final class IntegrationProbe {
   ink.addStroke(PaperInk.Mode.PEN,Color.BLUE,.01f,Arrays.asList(new PaperInk.Sample(.2f,.1f,.4f),new PaperInk.Sample(.65f,.14f,1f)));
   File original=h.intake.store.openOriginal(vid),export=PaperAnnotationExport.snapshot(ctx,h.intake.store,vid,original);
   try{if(export.equals(original)||Engine.layers(export,0).length()<1||Engine.text(export,0,-1,null,null).stream().noneMatch(x->x.contains("reluctant")))throw new AssertionError("ink snapshot or searchable source lost");h.intake.store.openOriginal(vid);}finally{if(!export.equals(original))export.delete();}
-  JSONObject marker=new JSONObject().put("vid",vid).put("sha",sha).put("block_id",id).put("anchor0",anchor0).put("anchor1",anchor1).put("first",PaperIntake.rect(first)).put("second",PaperIntake.rect(second));
+  JSONObject vocab=vocabProbe(p,h);
+  JSONObject marker=new JSONObject().put("vocab",vocab).put("vid",vid).put("sha",sha).put("block_id",id).put("anchor0",anchor0).put("anchor1",anchor1).put("first",PaperIntake.rect(first)).put("second",PaperIntake.rect(second));
   p.runOnMainSync(h::finish);p.waitForIdleSync();raw.delete();
   return marker;
  }
@@ -166,6 +215,14 @@ final class IntegrationProbe {
    await(p,()->reopened.page==0&&reopened.pageText.data!=null,"back to first");
    p.runOnMainSync(()->reopened.turn(1));
    await(p,()->reopened.page==1&&reopened.pageText.text().endsWith(check),"retained correction");
+   JSONObject v=m.getJSONObject("vocab");
+   p.runOnMainSync(()->{try{reopened.openSourceAnchor(v.getJSONObject("anchor"));}catch(Exception ex){throw new RuntimeException(ex);}});
+   await(p,()->reopened.page==2&&reopened.preview!=null&&!reopened.intake.highlight.isEmpty(),"full page vocabulary original return after process restart");
+   JSONObject saved=reopened.intake.store.getBlock(v.getString("id"));
+   if(!saved.getString("text").equals(v.getString("after"))||!saved.getString("original_text").equals(v.getString("before")))throw new AssertionError("full-page edit lost after process restart");
+   p.runOnMainSync(()->{if(!reopened.intake.enabled)reopened.intake.toggle();});
+   await(p,()->reopened.pageText.text().equals(v.getString("after")),"full-page editable text survives restart");
+   p.snap(reopened,"QA_VOCAB_RESTART");
   }finally{p.runOnMainSync(reopened::finish);}
  }
  static void run(Probe p,Context ctx)throws Exception{verify(p,ctx,seed(p,ctx));}
