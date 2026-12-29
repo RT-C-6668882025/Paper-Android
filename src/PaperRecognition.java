@@ -30,20 +30,39 @@ final class PaperRecognition {
   final RectF rect;
   final float confidence;
   final int order;
+  final List<PointF> polygon;
   Word(String id,String text,String engine,RectF rect,float confidence,int order){
+   this(id,text,engine,rect,confidence,order,Arrays.asList(new PointF(rect.left,rect.top),new PointF(rect.right,rect.top),new PointF(rect.right,rect.bottom),new PointF(rect.left,rect.bottom)));
+  }
+  Word(String id,String text,String engine,RectF rect,float confidence,int order,List<PointF> points){
    this.id=id; this.text=text; this.engine=engine; this.rect=new RectF(rect);
    this.confidence=confidence; this.order=order;
+   ArrayList<PointF> copied=new ArrayList<>();for(PointF point:points)copied.add(new PointF(point.x,point.y));
+   polygon=Collections.unmodifiableList(copied);
   }
+  boolean needsReview(){return confidence>=0&&confidence<.65f;}
  }
  static final class Page {
   final int index,rotation;
   final float cropX,cropY,cropWidth,cropHeight;
   final List<Word> words;
   final List<String> warnings;
+  final List<PaperLayout.Group> lines,paragraphs;
+  final List<PaperLayout.Table> tables;
   Page(int page,int rotation,float x,float y,float w,float h,List<Word> words,List<String> warnings){
    this.index=page; this.rotation=rotation; cropX=x; cropY=y; cropWidth=w; cropHeight=h;
    this.words=Collections.unmodifiableList(new ArrayList<>(words));
    this.warnings=Collections.unmodifiableList(new ArrayList<>(warnings));
+   PaperLayout.Analysis layout=PaperLayout.analyze(words,null,rotation);
+   lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
+  }
+  Page(int page,int rotation,float x,float y,float w,float h,PaperLayout.Analysis layout,List<String> warnings){
+   this.index=page;this.rotation=rotation;cropX=x;cropY=y;cropWidth=w;cropHeight=h;
+   List<Word> ordered=new ArrayList<>();
+   for(Word word:layout.readingOrder)ordered.add(new Word(word.id,word.text,word.engine,word.rect,word.confidence,ordered.size(),word.polygon));
+   words=Collections.unmodifiableList(ordered);lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
+   ArrayList<String> all=new ArrayList<>(warnings);all.addAll(layout.warnings);
+   this.warnings=Collections.unmodifiableList(all);
   }
   /** Coordinates are relative to the unrotated crop box, top-left origin. */
   Word hit(float x,float y){
@@ -186,18 +205,23 @@ final class PaperRecognition {
   }
   return prev[y.length()]<=1;
  }
- private static void merge(List<Word> into,List<Word> from){
+ private static void merge(List<Word> into,List<Word> from){merge(into,from,null);}
+ private static void merge(List<Word> into,List<Word> from,List<String> warnings){
   for(Word candidate:from) {
-   boolean duplicate=false;
+   boolean duplicate=false;float covered=0;
    for(Word existing:into){
     float o=overlap(existing.rect,candidate.rect);
+    float i=Math.max(0,Math.min(existing.rect.right,candidate.rect.right)-Math.max(existing.rect.left,candidate.rect.left))*Math.max(0,Math.min(existing.rect.bottom,candidate.rect.bottom)-Math.max(existing.rect.top,candidate.rect.top));
+    covered+=i/Math.max(1e-8f,area(candidate.rect));
     if((o>.3f&&mostlySame(existing.text,candidate.text))||
         // A conflicting OCR candidate occupying the same word region is not a second word.
         (o>.7f&&existing.rect.contains(candidate.rect.centerX(),candidate.rect.centerY())&&
                    candidate.rect.contains(existing.rect.centerX(),existing.rect.centerY()))){
+     if(warnings!=null&&!mostlySame(existing.text,candidate.text))warnings.add("原文文字层与 OCR 位置重叠但文字不同，请人工校对: "+existing.id);
      duplicate=true;break;
     }
    }
+   if(!duplicate&&covered>.8f){if(warnings!=null)warnings.add("文字层已覆盖 OCR 区域，可能分词方式不同，请核对原图");duplicate=true;}
    if(!duplicate)into.add(candidate);
   }
  }
@@ -213,18 +237,29 @@ final class PaperRecognition {
    for(Text.TextBlock block:result.getTextBlocks())for(Text.Line line:block.getLines())for(Text.Element e:line.getElements()){
     // Use model-provided symbol regions for Han where possible; do not guess equal-width boxes.
     if(!e.getSymbols().isEmpty()&&han(e.getText().isEmpty()?0:e.getText().codePointAt(0))){
-     for(Text.Symbol s:e.getSymbols())addOcr(out,s.getText(),s.getBoundingBox(),s.getConfidence(),rotated,page,rotation,extraRotation,name);
-    }else addOcr(out,e.getText(),e.getBoundingBox(),e.getConfidence(),rotated,page,rotation,extraRotation,name);
+     for(Text.Symbol s:e.getSymbols())addOcr(out,s.getText(),s.getBoundingBox(),s.getCornerPoints(),s.getConfidence(),rotated,page,rotation,extraRotation,name);
+    }else addOcr(out,e.getText(),e.getBoundingBox(),e.getCornerPoints(),e.getConfidence(),rotated,page,rotation,extraRotation,name);
    }
    return out;
   }finally{if(rotated!=bmp)rotated.recycle();}
  }
- private static void addOcr(List<Word> out,String text,Rect bounds,float conf,Bitmap bmp,int page,int rotation,int extraRotation,String name){
+ private static void addOcr(List<Word> out,String text,Rect bounds,android.graphics.Point[] corners,float conf,Bitmap bmp,int page,int rotation,int extraRotation,String name){
   if(bounds==null)return;
   float w=bmp.getWidth(),h=bmp.getHeight();
   RectF r=new RectF(bounds.left/w,bounds.top/h,bounds.right/w,bounds.bottom/h);
   r=toCanonical(toCanonical(r,extraRotation),rotation);
-  Word value=make(page,text,name,r,conf,out.size());if(value!=null)out.add(value);
+  Word value=make(page,text,name,r,conf,out.size());
+  if(value==null)return;
+  if(corners!=null&&corners.length>=3){
+   ArrayList<PointF> polygon=new ArrayList<>();
+   for(android.graphics.Point corner:corners){
+    RectF p=new RectF(corner.x/w,corner.y/h,corner.x/w,corner.y/h);
+    p=toCanonical(toCanonical(p,extraRotation),rotation);
+    polygon.add(new PointF(Math.max(0,Math.min(1,p.left)),Math.max(0,Math.min(1,p.top))));
+   }
+   value=new Word(value.id,value.text,value.engine,value.rect,value.confidence,value.order,polygon);
+  }
+  out.add(value);
  }
  private static double quality(List<Word> list){
   double score=0;
@@ -271,15 +306,13 @@ final class PaperRecognition {
      if(score>bestScore){bestScore=score;best=candidate;}
     }
    }finally{latin.close();chinese.close();}
-   merge(result,best);
+   merge(result,best,warnings);
   }
   if(result.isEmpty())warnings.add("未识别到文字；可框选原图并人工校对");
-  // Reading-order: detect a substantial central gutter, then group columns independently.
-  // Full-width headings or no consistent gutter use row order.
-  sortReadingOrder(result);
-  List<Word> ordered=new ArrayList<>();
-  for(Word v:result)ordered.add(new Word(v.id,v.text,v.engine,v.rect,v.confidence,ordered.size()));
-  return new Page(index,rotation,x,y,w,h,ordered,warnings);
+  int low=0;for(Word v:result)if(v.needsReview())low++;
+  if(low>0)warnings.add(low+" 个 OCR 词置信度较低，请对照原图校对");
+  PaperLayout.Analysis layout=PaperLayout.analyze(result,rendered,rotation);
+  return new Page(index,rotation,x,y,w,h,layout,warnings);
  }
  private static void sortReadingOrder(List<Word> words){
   ArrayList<Word> left=new ArrayList<>(),right=new ArrayList<>(),middle=new ArrayList<>();
