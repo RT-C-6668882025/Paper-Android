@@ -93,6 +93,39 @@ final class PaperEditor {
     throw new IOException("内容块不存在");
    }
   }
+  /** Resolve derivative source references against the authoritative PaperStore, not a copied source table. */
+  JSONArray getSources(PaperStore store,String blockId)throws Exception{
+   JSONObject state=get();JSONArray blocks=state.getJSONArray("blocks");String workspace=state.optString("workspace_id","");JSONArray out=new JSONArray();
+   for(int i=0;i<blocks.length();i++){
+    JSONObject b=blocks.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
+    JSONArray ids=b.getJSONArray("sources");for(int j=0;j<ids.length();j++){
+     String key=ids.getString(j);JSONObject anchor=store.getAnchor(key);
+     if(anchor==null){out.put(new JSONObject().put("anchor_id",key).put("status","missing"));continue;}
+     JSONObject version=store.getVersion(anchor.getString("version_id"));
+     if(version==null||(!workspace.isEmpty()&&!workspace.equals(version.getString("workspace_id"))))throw new IOException("来源不属于当前工作区");
+     out.put(new JSONObject(anchor.toString()).put("version",version));
+    }return out;
+   }throw new IOException("内容块不存在");
+  }
+  /** Apply an AI edit with expected revision and operation ID; receipts are part of same head commit. */
+  JSONObject applyPatch(long expected,String operationId,String blockId,String text)throws Exception{
+   requireId(operationId);if(text.indexOf('\n')>=0)throw new IOException("单块修改不允许换行");
+   synchronized(PaperEditor.class){
+    JSONObject state=get();JSONObject receipts=state.optJSONObject("receipts");if(receipts==null)receipts=new JSONObject();
+    JSONObject old=receipts.optJSONObject(operationId);
+    if(old!=null){if(old.getLong("expected_revision")!=expected||!blockId.equals(old.getString("block_id"))||!text.equals(old.getString("text")))throw new IOException("重复操作 ID 对应不同请求");return copy(old).put("replayed",true);}
+    long rev=state.getLong("revision");
+    if(rev!=expected)return new JSONObject().put("status","conflict").put("revision",rev);
+    JSONArray arr=state.getJSONArray("blocks");for(int i=0;i<arr.length();i++){
+     JSONObject b=arr.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
+     b.put("text",text);if(b.getJSONArray("annotations").length()>0)b.put("annotations_need_review",true);
+     if(b.getJSONArray("sources").length()>0)b.put("source_scope","derived");
+     JSONObject receipt=new JSONObject().put("expected_revision",expected).put("revision",rev+1).put("block_id",blockId).put("text",text).put("status","applied");
+     receipts.put(operationId,receipt);state.put("receipts",receipts).put("revision",rev+1);
+     publish(state);return receipt;
+    }throw new IOException("内容块不存在");
+   }
+  }
   JSONObject importExternal(long base,String incoming)throws Exception{
    synchronized(PaperEditor.class){
     JSONObject current=get();long rev=current.getLong("revision");
@@ -173,7 +206,7 @@ final class PaperEditor {
   JSONObject restore(long expected,long old)throws Exception{
    synchronized(PaperEditor.class){
     if(revision()!=expected)throw new Conflict();
-    JSONObject state=read(new File(new File(versions,Long.toString(old)),"state.json"));state.put("revision",expected+1);
+    JSONObject state=read(new File(new File(versions,Long.toString(old)),"state.json"));JSONObject receipts=get().optJSONObject("receipts");if(receipts!=null)state.put("receipts",receipts);state.put("revision",expected+1);
     publish(state);new AtomicFile(draft).delete();return state;
    }
   }
