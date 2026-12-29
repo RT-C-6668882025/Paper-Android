@@ -57,11 +57,12 @@ public final class PaperStoreProbe {
    try(android.database.Cursor q=db.rawQuery("PRAGMA max_page_count="+pages,null)){check(q.moveToFirst()&&q.getLong(0)==pages,"apply SQLite full limit");}
    boolean full=false;
    try{char[] huge=new char[4*1024*1024];java.util.Arrays.fill(huge,'x');store.createDraft(ws,"probe",new String(huge),new JSONArray());}
-   catch(android.database.sqlite.SQLiteFullException e){full=PaperStore.userError(e).contains("空间不足");}
+   catch(android.database.sqlite.SQLiteFullException e){full=PaperStore.userError(e).contains("空间不足");System.out.println("PaperStoreFaultProbe real "+e.getClass().getSimpleName()+" suppressed cleanup errors="+e.getSuppressed().length);}
    finally{try(android.database.Cursor q=db.rawQuery("PRAGMA max_page_count="+max,null)){check(q.moveToFirst(),"restore SQLite limit");}}
-   check(full&&store.listBlocks(ws,false).length()==0&&store.listVersions(ws).length()==1,"real SQLite full rolled back");
+   check(full&&!db.inTransaction()&&store.listBlocks(ws,false).length()==0&&store.listVersions(ws).length()==1,"real SQLite full rolled back and session released");
+   JSONObject healthy=store.createDraft(ws,"probe","healthy after page quota reset",new JSONArray());check(healthy.getLong("revision")==1&&store.listBlocks(ws,false).length()==1,"DB remains writable after SQLite full rollback");
    store.close();store=new PaperStore(c,dbName);
-   check(store.openOriginal(vid).length()==initial.getLong("byte_count")&&store.listVersions(ws).length()==1,"restart retains old complete source after all faults");
+   check(store.openOriginal(vid).length()==initial.getLong("byte_count")&&store.listVersions(ws).length()==1&&store.listBlocks(ws,false).length()==1,"restart retains old complete source and later healthy draft after all faults");
    JSONObject retry=store.importSource(ws,"probe://before_commit","before_commit.txt","text/plain",1,new ByteArrayInputStream("fault-stage-before_commit".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
    check(store.listVersions(ws).length()==2&&retry.getLong("byte_count")>0,"retry after interrupted publish succeeds once");
    System.out.println("PaperStoreFaultProbe: real SQLITE_FULL, encrypted PDF, corrupted replacement, move/reopen, invalid text; injected ENOSPC at four boundaries, partial read cancel/revoke, rollback/retry PASS");
