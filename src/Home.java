@@ -58,7 +58,7 @@ public class Home extends Chrome {
    buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
-  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.5.4",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
+  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.6.0-preview",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);TextView open=action("打开",()->pick(2));cell(bar,open);cell(bar,action("资料",this::managedList));
   TextView add=action("＋ 新建",()->popup("新建",new String[]{"空白 PDF","Markdown 讲义","打开已有讲义"},i->{if(i==0)create();else if(i==1)openComposer("新讲义","");else composerLibrary();}));primary(add);cell(bar,add);
@@ -777,13 +777,19 @@ public class Home extends Chrome {
  File composerRoot(){return composerRoot(intake.workspace());}
  File composerRoot(String workspace){return new File(new File(getFilesDir(),"composer"),workspace);}
  private void openComposer(String name,String md){PaperEditor.openWithExports(this,composerRoot(),UUID.randomUUID().toString(),name,md,()->{},this::exportComposer,this::showComposerSources);}
+ void pdfActions(PaperEditor.Document doc){
+  popup("已保存 PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","返回原件"},i->{
+   if(i==2)PaperEditor.openDocument(this,doc,()->{},this::exportComposer,this::showComposerSources);
+   else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);
+  });
+ }
  private void composerLibrary(){PaperEditor.openLibrary(this,composerRoot(),()->{},this::exportComposer,this::showComposerSources);}
- private void showComposerSources(PaperEditor.Document doc,String blockId){
+ void showComposerSources(PaperEditor.Document doc,String blockId){
   try{org.json.JSONArray a=doc.getSources(intake.store,blockId);if(a.length()==0){msg("该行没有来源");return;}String[] labels=new String[a.length()];for(int i=0;i<labels.length;i++){org.json.JSONObject o=a.getJSONObject(i);labels[i]=(o.optJSONObject("version")==null?o.optString("name","原件"):o.optJSONObject("version").optString("name","原件"))+" · 第 "+(o.optInt("page",-1)+1)+" 页";}
-   new AlertDialog.Builder(this).setTitle("选择来源").setItems(labels,(d,i)->openSourceAnchor(a.optJSONObject(i))).show();
+   if(a.length()==1&&a.getJSONObject(0).has("version_id")){openSourceAnchor(a.getJSONObject(0));return;}new AlertDialog.Builder(this).setTitle("选择来源").setItems(labels,(d,i)->openSourceAnchor(a.optJSONObject(i))).show();
   }catch(Exception e){msg("来源不可用");}
  }
- private void exportComposer(PaperEditor.Document doc,String kind){
+ void exportComposer(PaperEditor.Document doc,String kind){
   if("sync".equals(kind)||"sync-status".equals(kind)){
    Uri dest=root;String saved=prefs.getString("paper_sync_tree:"+doc.id,"");if(!saved.isEmpty())dest=Uri.parse(saved);
    if(dest==null){if("sync-status".equals(kind)){try{showSyncResult(PaperSync.readStatus(doc));}catch(Exception e){msg("尚未建立同步");}return;}

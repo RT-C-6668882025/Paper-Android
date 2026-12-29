@@ -79,6 +79,15 @@ final class IntegrationProbe {
   if(!h.intake.enabled)throw new AssertionError("intake did not enable");
   await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("native recognition: "+h.intake.recognitionFailure);return h.intake.recognizedPage==0&&h.intake.recognized!=null;},"native recognition");
   await(p,()->h.pageText!=null&&h.pageText.isShown()&&h.pageText.field.getHeight()>0&&h.pageText.text().contains("reluctant"),"inline full text");
+  {
+   PaperRecognition.Page snap=h.pageText.data;
+   String line=snap.lines.get(0).text;
+   PaperEditor.Document result=PaperEditor.Document.fromRecognition(h.composerRoot(),h.intake.store,h.intake.workspaceId,h.intake.versionId,0,"OCR to PDF test",line,snap,new int[]{0},new int[]{line.length()});
+   String block=result.get().getJSONArray("blocks").getJSONObject(0).getString("block_id");
+   if(result.currentPdf().length()==0||result.getSources(h.intake.store,block).length()!=1)throw new AssertionError("missing PDF or source");
+   result.updateAnchoredBlock(result.revision(),block,"corrected phrase");
+   if(!result.markdown().contains("corrected phrase")||result.getSources(h.intake.store,block).getJSONObject(0).getInt("page")!=0)throw new AssertionError("edit lost source");
+  }
   if(!"24. give up 放弃".equals(PageText.clean("24.give up放弃")))throw new AssertionError("numbered bilingual formatting");
   p.snap(h,"FULLTEXT");
   PaperRecognition.Word pressed=target(h);

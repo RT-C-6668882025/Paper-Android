@@ -61,7 +61,7 @@ final class PageText extends LinearLayout {
   commands=h.box(0);addView(commands,-1,h.dp(48));
   command("复制全文",()->{if(valid()){h.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("纸页",text()));h.msg("已复制全文");}});
   command("分享",()->{if(valid())h.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text()),"分享全文"));});
-  command("写入笔记",this::save);
+  command("写入笔记",this::save);command("生成 PDF",this::generatePdf);
  }
  void command(String name,Runnable job){TextView t=h.action(name,job);t.setPadding(0,0,0,0);t.setTextSize(14);h.cell(commands,t);}
  String text(){return field.getText().toString();}
@@ -130,6 +130,29 @@ final class PageText extends LinearLayout {
   if(getVisibility()!=VISIBLE||data==null||focusLine<0||focusLine>=data.lines.size())return;
   RectF r=h.intake.display(data.lines.get(focusLine).rect);
   p.setColor(0x50438aff);c.drawRect(r.left*b.W(),r.top*b.H(),r.right*b.W(),r.bottom*b.H(),p);
+ }
+ void generatePdf(){
+  if(writing||!valid())return;
+  if(data!=h.intake.recognized||!field.isEnabled()){h.msg("请等待当前页面识别完成");return;}
+  String ws=h.intake.workspaceId,vid=h.intake.versionId,value=text();
+  int token=h.version,pg=h.page;
+  String title=h.title+" · 第 "+(pg+1)+" 页";
+  PaperRecognition.Page snapshot=data;
+  int[] starts=new int[marks.size()],ends=new int[marks.size()];
+  Editable edit=field.getText();
+  for(int i=0;i<marks.size();i++){starts[i]=edit.getSpanStart(marks.get(i));ends[i]=edit.getSpanEnd(marks.get(i));}
+  writing=true;h.msg("正在排版当前页…");
+  h.work.execute(()->{
+   try{
+    PaperEditor.Document d=PaperEditor.Document.fromRecognition(h.composerRoot(ws),h.intake.store,ws,vid,pg,title,value,snapshot,starts,ends);
+    h.runOnUiThread(()->{
+     writing=false;
+     if(h.version!=token||h.pageText!=this||data!=snapshot||!text().equals(value)){h.msg("已保存生成时的版本，可在已有讲义中打开");return;}
+     try{PaperEditor.previewLinked(h,d,0,null);}
+     catch(Exception e){h.msg("已生成，预览失败："+e.getMessage());h.pdfActions(d);}
+    });
+   }catch(Exception e){h.runOnUiThread(()->{writing=false;h.msg("未生成，识别文字已保留："+e.getMessage());});}
+  });
  }
  void save(){
   if(writing||!valid())return;

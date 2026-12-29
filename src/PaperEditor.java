@@ -58,6 +58,30 @@ final class PaperEditor {
   /** Construct a derived document from confirmed store blocks with immutable source references.
    * The store remains authoritative for the source/excerpt text; editing this document changes derivatives only.
    */
+  static Document fromRecognition(File root,PaperStore store,String ws,String vid,int pg,String title,String value,PaperRecognition.Page page,int[] starts,int[] ends)throws Exception{
+   JSONObject version=store.getVersion(vid);
+   if(version==null||!ws.equals(version.getString("workspace_id")))throw new IOException("原件工作区已变更");
+   Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
+   JSONArray blocks=new JSONArray();JSONObject sources=new JSONObject();
+   int offset=0;
+   for(String line:value.split("\n",-1)){
+    int end=offset+line.length();
+    JSONObject item=block(line);JSONArray refs=item.getJSONArray("sources");
+    for(int j=0;j<starts.length;j++){
+     if(starts[j]<0||ends[j]<=starts[j]||ends[j]<=offset||starts[j]>=end||line.trim().isEmpty())continue;
+     PaperLayout.Group g=page.lines.get(j);
+     JSONArray rects=new JSONArray().put(PaperIntake.rect(g.rect));
+     JSONObject a=store.saveAnchor(vid,pg,rects,g.text,g.text,-1,-1);
+     String id=a.getString("anchor_id");refs.put(id);
+     sources.put(id,new JSONObject(a.toString()).put("rects",rects).put("name",version.optString("name",title)).put("sha256",version.getString("sha256")));
+    }
+    if(refs.length()>0)item.put("source_scope","derived");
+    blocks.put(item);offset=end+1;
+   }
+   JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1).put("blocks",blocks).put("source_map",sources).put("recognition_version",vid).put("recognition_page",pg);
+   synchronized(PaperEditor.class){d.publish(state);}
+   return d;
+  }
   static Document fromStore(File root,PaperStore store,String workspaceId,String title,JSONArray excerptIds)throws Exception{
    if(excerptIds==null||excerptIds.length()==0)throw new IOException("没有已确认摘录");
    Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
@@ -272,7 +296,7 @@ final class PaperEditor {
     boolean ambiguous=changed&&!textChanged&&(oldCounts.getOrDefault(next[j],0)>1||newCounts.getOrDefault(next[j],0)>1);
     if(textChanged||ambiguous){
      if(x.optJSONArray("annotations")!=null&&x.getJSONArray("annotations").length()>0)x.put("annotations_need_review",true);
-     if(x.optJSONArray("sources")!=null&&x.getJSONArray("sources").length()>0){x.put("source_scope","derived");if(ambiguous)x.put("sources_need_review",true);}
+     if(x.optJSONArray("sources")!=null&&x.getJSONArray("sources").length()>0){x.put("source_scope","derived");if(ambiguous||textChanged)x.put("sources_need_review",true);}
     }
     x.put("text",next[j]);out.put(x);
    }return out;
@@ -725,15 +749,19 @@ final class PaperEditor {
     JSONObject selected=null;for(int i=0;i<blocks.length();i++)if(hit.equals(blocks.getJSONObject(i).getString("block_id")))selected=blocks.getJSONObject(i);
     if(selected==null)throw new IOException("内容块已丢失");String id=hit;final JSONObject inkRegion=hitRegion;final JSONObject chosenBlock=selected;
     EditText value=new EditText(h);value.setSingleLine(false);value.setText(selected.getString("text"));
-    new AlertDialog.Builder(h).setTitle("编辑此段落（更新同一份 Markdown）").setView(value).setNegativeButton("取消",null).setNeutralButton("手写批注",(q,z)->{try{showInkDialog(h,d,expected,id,inkRegion,chosenBlock,bitmap,updated->{callback.edited(updated);dialog[0].dismiss();try{previewLinked(h,d,page,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}}).setPositiveButton("保存",(q,z)->{
-     try{JSONObject edited=d.updateAnchoredBlock(expected,id,value.getText().toString());callback.edited(edited);dialog[0].dismiss();previewLinked(h,d,page,callback);}
+    final AlertDialog[] activeEdit={null};LinearLayout editor=h.box(1);editor.addView(value,-1,-2);
+    if(callback==null&&selected.getJSONArray("sources").length()>0){
+     editor.addView(h.action("查看原文位置",()->{if(activeEdit[0]!=null)activeEdit[0].dismiss();dialog[0].dismiss();h.showComposerSources(d,id);}));
+    }
+    activeEdit[0]=new AlertDialog.Builder(h).setTitle("修改这一行").setView(editor).setNegativeButton("取消",null).setNeutralButton("手写批注",(q,z)->{try{showInkDialog(h,d,expected,id,inkRegion,chosenBlock,bitmap,updated->{if(callback!=null)callback.edited(updated);dialog[0].dismiss();try{previewLinked(h,d,page,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}}).setPositiveButton("保存",(q,z)->{
+     try{JSONObject edited=d.updateAnchoredBlock(expected,id,value.getText().toString());if(callback!=null)callback.edited(edited);dialog[0].dismiss();previewLinked(h,d,page,callback);}
      catch(Exception e){Toast.makeText(h,"未保存："+e.getMessage(),Toast.LENGTH_LONG).show();}
     }).show();
    }catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
    return true;
   });
   ScrollView sc=new ScrollView(h);sc.addView(image);
-  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton("返回 Markdown",null);
+  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton(callback==null?"导出与编辑":"返回 Markdown",(q,z)->{if(callback==null)h.pdfActions(d);});
   if(page>0)builder.setNegativeButton("上一页",(q,z)->{try{previewLinked(h,d,page-1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   if(page+1<count)builder.setPositiveButton("下一页",(q,z)->{try{previewLinked(h,d,page+1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   dialog[0]=builder.create();dialog[0].setOnDismissListener(q->{image.setImageDrawable(null);bitmap.recycle();});dialog[0].show();
