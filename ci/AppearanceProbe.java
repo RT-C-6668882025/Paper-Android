@@ -105,7 +105,9 @@ final class AppearanceProbe {
      controls(h,h.header,5,"header");
      controls(h,h.footer,5,"annotation footer");
      controls(h,(ViewGroup)h.pageBar,4,"page navigation");
-     controls(h,(ViewGroup)h.recognitionRow,3,"recognition");
+     controls(h,(ViewGroup)h.recognitionRow,2,"recognition");
+     ViewGroup dockRow=(ViewGroup)h.recognitionRow;
+     if(!"识别".contentEquals(((TextView)dockRow.getChildAt(0)).getText())||!"手写笔迹".contentEquals(((TextView)dockRow.getChildAt(1)).getText()))throw new AssertionError("wrong reader actions");
      android.util.Log.i("PaperProbe","PAPER_READER_CONTROLS_OK");
     });
    }catch(Throwable e){reader.recycle();throw e;}
