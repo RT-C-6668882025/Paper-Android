@@ -68,7 +68,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   String original=f.getString("original_text");
   JSONArray allRects=new JSONArray(f.getString("rects")),rects=new JSONArray();for(int i=0;i<Math.min(128,allRects.length());i++)rects.put(allRects.get(i));
   JSONObject item=Mcp.obj("fragment_id",f.getString("fragment_id"),"version_id",version,"page",f.getInt("page"),"rects",rects,"original_text",clip(original,4096),"confidence",f.opt("confidence"),"reading_order",f.getInt("reading_order"),"engine",f.getString("engine"),"engine_version",f.getString("engine_version"),"truncated",original.length()>4096||allRects.length()>128);
-  if(f.has("layout_kind"))item.put("layout_kind",f.getString("layout_kind")).put("quality",f.optString("quality")).put("fallback",f.optString("fallback"));return item;
+  if(f.has("layout_kind")){JSONArray all=f.getJSONArray("child_word_ids"),children=new JSONArray();for(int i=0;i<Math.min(128,all.length());i++)children.put(all.get(i));item.put("layout_kind",f.getString("layout_kind")).put("quality",f.optString("quality")).put("fallback",f.optString("fallback")).put("child_word_ids",children).put("child_words_truncated",all.length()>128);}return item;
  }
  private int start(JSONObject a)throws Exception{
   String c=a.optString("cursor","");if(c.isEmpty())return 0;
@@ -100,7 +100,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   if(!id.matches("[a-zA-Z0-9_-]{1,128}"))return null;
   JSONArray rects=g.getJSONArray("rects");String text=g.getString("raw_text");
   if(rects.length()==0||text.trim().isEmpty())return null;
-  return Mcp.obj("fragment_id",id,"page",g.getInt("page"),"rects",rects.toString(),"original_text",text,"confidence",JSONObject.NULL,"reading_order",g.getInt("reading_order"),"engine","layout","engine_version","1","layout_kind",kind,"quality",clip(g.optString("quality"),256),"fallback",clip(g.optString("fallback"),512));
+  return Mcp.obj("fragment_id",id,"page",g.getInt("page"),"rects",rects.toString(),"original_text",text,"confidence",JSONObject.NULL,"reading_order",g.getInt("reading_order"),"engine","layout","engine_version","1","layout_kind",kind,"quality",clip(g.optString("quality"),256),"fallback",clip(g.optString("fallback"),512),"child_word_ids",g.getJSONArray("child_word_ids"));
  }
  private Map<String,JSONObject> findFragments(Set<String> wanted)throws Exception{
   Map<String,JSONObject> out=new HashMap<>();int pages=store.getVersion(version).getInt("page_count");
@@ -130,7 +130,9 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    active();JSONArray rows=view.equals("layout")?store.getPageLayout(version,p):store.listFragments(version,p);for(int i=0;i<rows.length();i++){
     JSONObject f=view.equals("layout")?selectableLayout(rows.getJSONObject(i)):rows.getJSONObject(i);if(f==null)continue;if(index++<from)continue;
     if(items.length()>=limit){more=true;break outer;}
-    JSONObject safe=safeFragment(f);safe.put("selected",chosen.contains(f.getString("fragment_id")));items.put(safe);
+    JSONObject safe=safeFragment(f);boolean isSelected=chosen.contains(f.getString("fragment_id"));JSONArray children=f.optJSONArray("child_word_ids");
+    if(children!=null&&children.length()>0){isSelected=true;for(int child=0;child<children.length();child++)if(!chosen.contains(children.getString(child))){isSelected=false;break;}}
+    safe.put("selected",isSelected);items.put(safe);
    }
   }
   if(index<from)throw new IllegalArgumentException("cursor");
