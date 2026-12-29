@@ -58,7 +58,12 @@ app.post('/consent',rateLimit({windowMs:60000,limit:12}),express.urlencoded({ext
  if(g.state)url.searchParams.set('state',g.state)
  res.redirect(303,url.href)
 })
-let waiter=null,job=null
+let waiter=null,job=null,session=null,lastSeen=0
+function invalidate(){tokens.clear();tickets.clear();codes.clear()}
+function heartbeat(){return Date.now()-lastSeen<35000}
+function sessionOf(body){const id=body?.session||'legacy';return typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)?id:null}
+function validDevice(req,res){const id=sessionOf(req.body);if(!id||id!==session){res.sendStatus(409);return false}lastSeen=Date.now();return true}
+setInterval(()=>{if(session&&!heartbeat()){clear('device disconnected');invalidate();session=null}},5000).unref()
 function deliver(){
  if(!waiter||!job||job.sent)return
  job.sent=true;waiter.json({job:job.id,request:job.request});waiter=null
@@ -68,13 +73,23 @@ function clear(reason){
  if(waiter){waiter.json({});waiter=null}
 }
 app.use('/device',(req,res,next)=>equal(req.headers.authorization,'Bearer '+DEVICE_KEY)?next():res.sendStatus(401),express.json({limit:'6mb'}))
-app.post('/device/hello',(req,res)=>{clear('new session');res.json({})})
+app.post('/device/hello',(req,res)=>{
+ const id=sessionOf(req.body);if(!id)return res.sendStatus(400)
+ if(session&&session!==id){clear('new session');invalidate()}
+ session=id;lastSeen=Date.now();res.json({})
+})
+app.post('/device/revoke',(req,res)=>{
+ if(!validDevice(req,res))return
+ clear('device revoked');invalidate();session=null;lastSeen=0;res.json({})
+})
 app.post('/device/poll',(req,res)=>{
+ if(!validDevice(req,res))return
  if(waiter)waiter.json({})
  waiter=res;const t=setTimeout(()=>{if(waiter===res){waiter=null;res.json({})}},18000)
  res.on('close',()=>{clearTimeout(t);if(waiter===res)waiter=null});deliver()
 })
 app.post('/device/reply',(req,res)=>{
+ if(!validDevice(req,res))return
  if(job&&job.id===req.body.job){
   clearTimeout(job.timer)
   if(req.body.response==null)job.res.status(202).end();else job.res.json(req.body.response)
@@ -91,6 +106,7 @@ app.use('/mcp',(req,res,next)=>{
 })
 app.post('/mcp',express.json({limit:'1450kb'}),(req,res)=>{
  if(req.body?.jsonrpc!=='2.0'||typeof req.body.method!=='string')return res.sendStatus(400)
+ if(!session||!heartbeat())return res.status(503).json({error:'device offline'})
  if(job)return res.status(429).set('Retry-After','1').end()
  const id=random();job={id,res,request:req.body,timer:setTimeout(()=>clear('phone offline'),12000)}
  res.on('close',()=>{if(job?.id===id){clearTimeout(job.timer);job=null}})

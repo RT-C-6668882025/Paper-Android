@@ -1,0 +1,40 @@
+package studio.paper.workspace;
+import org.json.*;
+import java.util.*;
+import java.security.MessageDigest;
+import android.util.Base64;
+
+/** Call run() from an Android instrumentation test, never from release UI. */
+final class WorkspaceMcpProbe {
+ interface Op{void run()throws Exception;}
+ static void rejected(Op op)throws Exception{try{op.run();throw new AssertionError("not rejected");}catch(SecurityException|IllegalArgumentException expected){}}
+ static void check(boolean b){if(!b)throw new AssertionError();}
+ static void run()throws Exception{
+  final int[] writes={0}; final Map<String,JSONObject> receipts=new HashMap<>();
+  WorkspaceMcp.Backend bk=new WorkspaceMcp.Backend(){public JSONObject call(String name,JSONObject a)throws Exception{
+   check("workspace-1".equals(a.getString("workspace_id"))&&"doc-1".equals(a.getString("document_id")));
+   if(name.equals("recognize"))return Mcp.obj("job_id","job-1");
+   if(name.equals("get_job"))return Mcp.obj("state","done");
+   if(name.equals("change_status"))return receipts.get(a.getString("operation_id"));
+   if(name.equals("finish_upload")){byte[] b=Base64.decode(a.getString("base64"),Base64.NO_WRAP);check(b.length==1100000);writes[0]++;JSONObject result=Mcp.obj("state","pending","operation_id",a.getString("operation_id"));receipts.put(a.getString("operation_id"),result);return result;}
+   return Mcp.obj("limit",a.optInt("limit"));
+  }};
+  WorkspaceMcp ws=new WorkspaceMcp(bk,"workspace-1","doc-1",true);
+  rejected(()->ws.call("search",Mcp.obj("query","x","workspace_id","wrong")));
+  check(ws.call("search",Mcp.obj("query","x")).getInt("limit")==25);
+  rejected(()->ws.call("get_job",Mcp.obj("job_id","job-2")));
+  ws.call("recognize",Mcp.obj()); check(ws.call("get_job",Mcp.obj("job_id","job-1")).getString("state").equals("done"));
+  byte[] data=new byte[1100000];new Random(4).nextBytes(data);data[0]=(byte)255;data[1]=(byte)216;data[2]=(byte)255;
+  StringBuilder sha=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(data))sha.append(String.format(Locale.ROOT,"%02x",b&255));
+  for(int offset=0;offset<data.length;offset+=262144){
+   byte[] chunk=Arrays.copyOfRange(data,offset,Math.min(data.length,offset+262144)); JSONObject a=Mcp.obj("upload_id","u1","offset",offset,"total_bytes",data.length,"sha256",sha.toString(),"mime_type","image/jpeg","data",Base64.encodeToString(chunk,Base64.NO_WRAP));
+   check(ws.call("put_chunk",a).getInt("next_offset")==offset+chunk.length);
+   check(ws.call("put_chunk",a).getInt("next_offset")==offset+chunk.length);
+  }
+  JSONObject f=Mcp.obj("upload_id","u1","operation_id","op1","expected_revision",1);
+  ws.call("finish_upload",f);ws.call("finish_upload",f);check(writes[0]==1);ws.close();
+  rejected(()->ws.call("search",Mcp.obj("query","x")));
+  WorkspaceMcp ro=new WorkspaceMcp(bk,"workspace-1","doc-1",false);
+  check(!ro.recognizes("propose_patch"));rejected(()->ro.call("finish_upload",f));
+ }
+}
