@@ -41,7 +41,7 @@ final class PaperEditorProbe {
   restarted.save(2,"human latest");
   try{a.save(2,"stale AI");throw new AssertionError("stale write accepted");}catch(PaperEditor.Conflict expected){}
   require(restarted.markdown().equals("human latest"),"stale write not published");
-  require(restarted.draft().getString("markdown").equals("stale AI"),"conflict retained");
+  require(restarted.listConflicts().getJSONObject(0).getString("markdown").equals("stale AI"),"conflict retained");
   restarted.restore(3,2);
   require(restarted.revision()==4&&restarted.markdown().equals(md.toString()),"restored version allocated new revision");
   ByteArrayOutputStream bundle=new ByteArrayOutputStream();restarted.exportBundle(bundle);
