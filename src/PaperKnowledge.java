@@ -82,15 +82,21 @@ final class PaperKnowledge {
   // Keep the original as reference; both parts are independent derived siblings.
   db.beginTransaction();try{JSONArray out=new JSONArray().put(make(clean(text.substring(0,offset),200000),anchors,Collections.singletonList(id))).put(make(clean(text.substring(offset),200000),anchors,Collections.singletonList(id)));db.setTransactionSuccessful();return out;}finally{db.endTransaction();}
  }
+ /** Rebuild the derived full-text index from confirmed authoritative content; no content mutation. */
+ void rebuildIndex() {
+  db.beginTransaction();try{db.execSQL("DELETE FROM knowledge_fts");db.execSQL("INSERT INTO knowledge_fts(block_id,text) SELECT block_id,text FROM blocks WHERE status='confirmed'");db.setTransactionSuccessful();}finally{db.endTransaction();}
+ }
  JSONArray search(String query,String tag,int limit)throws Exception{
   limit=Math.min(MAX_RESULTS,Math.max(1,limit));query=query==null?"":query.trim();tag=tag==null?"":tag.trim();
-  // FTS match is an optimization: substring fallback covers Chinese characters and punctuation.
+  if(query.length()>1000||tag.length()>120)throw new IllegalArgumentException("搜索条件过长");
   String expr="\""+query.replace("\"","\"\"")+"\"";
-  String sql="SELECT DISTINCT b.block_id,b.text,b.revision,b.updated_at FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND (?='' OR instr(lower(b.text),lower(?))>0 OR b.block_id IN (SELECT block_id FROM knowledge_fts WHERE text MATCH ?)) AND (?='' OR EXISTS(SELECT 1 FROM knowledge_tags t WHERE t.block_id=b.block_id AND t.tag=?)) ORDER BY b.updated_at DESC LIMIT ?";
-  if(query.isEmpty())expr="\"_\"";
-  try{return read(sql,workspace,query,query,expr,tag,tag,String.valueOf(limit));}catch(android.database.sqlite.SQLiteException e){
-   // Punctuation-only terms not accepted by SQLite FTS lexer.
-   return read("SELECT b.block_id,b.text,b.revision,b.updated_at FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND instr(lower(b.text),lower(?))>0 AND (?='' OR EXISTS(SELECT 1 FROM knowledge_tags t WHERE t.block_id=b.block_id AND t.tag=?)) ORDER BY b.updated_at DESC LIMIT ?",workspace,query,tag,tag,String.valueOf(limit));
+  String base="SELECT DISTINCT b.block_id,b.text,b.revision,b.updated_at FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND (?='' OR instr(lower(b.text),lower(?))>0 OR EXISTS (SELECT 1 FROM knowledge_tags t WHERE t.block_id=b.block_id AND instr(lower(t.tag),lower(?))>0) OR EXISTS (SELECT 1 FROM knowledge_props p WHERE p.block_id=b.block_id AND (instr(lower(p.name),lower(?))>0 OR instr(lower(p.value),lower(?))>0)) OR EXISTS(SELECT 1 FROM block_anchors ba JOIN anchors a ON ba.anchor_id=a.anchor_id JOIN versions v ON v.version_id=a.version_id WHERE ba.block_id=b.block_id AND v.workspace_id=b.workspace_id AND (instr(lower(v.name),lower(?))>0 OR instr(lower(a.original_text),lower(?))>0 OR instr(lower(a.context),lower(?))>0))";
+  String tail=") AND (?='' OR EXISTS(SELECT 1 FROM knowledge_tags t WHERE t.block_id=b.block_id AND t.tag=?)) ORDER BY b.updated_at DESC LIMIT ?";
+  ArrayList<String> args=new ArrayList<>(Arrays.asList(workspace,query,query,query,query,query,query,query,query));
+  if(query.isEmpty()){args.add(tag);args.add(tag);args.add(String.valueOf(limit));return read(base+tail,args.toArray(new String[0]));}
+  ArrayList<String> fallback=new ArrayList<>(args);args.add(expr);args.add(tag);args.add(tag);args.add(String.valueOf(limit));
+  try{return read(base+" OR b.block_id IN (SELECT block_id FROM knowledge_fts WHERE text MATCH ?)"+tail,args.toArray(new String[0]));}catch(android.database.sqlite.SQLiteException e){
+   fallback.add(tag);fallback.add(tag);fallback.add(String.valueOf(limit));return read(base+tail,fallback.toArray(new String[0]));
   }
  }
  JSONArray view(String by)throws Exception{
