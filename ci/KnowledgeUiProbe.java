@@ -88,6 +88,7 @@ final class KnowledgeUiProbe {
    JSONObject round=k.wordTokPayload("UI test",Collections.singletonList(id),"ui-test-"+UUID.randomUUID());
    JSONArray wb=round.getJSONArray("pages").getJSONObject(0).getJSONArray("entries").getJSONObject(0).getJSONArray("blocks");
    check(wb.length()==3&&wb.getJSONObject(0).getString("text").equals("Meaning?")&&wb.getJSONObject(0).getBoolean("initially_visible")&&!wb.getJSONObject(1).getBoolean("initially_visible"),"WordTok pages/entries/blocks mapping");
+   JSONArray paste=k.wordTokImportCards("UI test",Collections.singletonList(id),"ui-paste-"+UUID.randomUUID());check(paste.length()==1&&paste.getJSONObject(0).getJSONArray("blocks").toString().equals(wb.toString()),"WordTok paste mapping preserves block IDs/text");
   }finally{main(ins,()->{closeDetail(u);if(u.entryDialog!=null)u.entryDialog.dismiss();if(u.reviewDialog!=null)u.reviewDialog.dismiss();if(u.dateDialog!=null)u.dateDialog.dismiss();if(u.dialog!=null)u.dialog.dismiss();});}
  }
 }
