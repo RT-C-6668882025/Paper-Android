@@ -156,7 +156,7 @@ final class PaperKnowledge {
  String sourceLabel(String id)throws Exception{
   JSONArray src=sources(id);if(src.length()==0)return "人工笔记 · Paper "+id;
   StringBuilder out=new StringBuilder("Paper "+id);
-  for(int i=0;i<src.length();i++){JSONObject a=src.getJSONObject(i);out.append("\\n").append(a.optString("name","原件")).append(" · p.").append(a.getInt("page")+1).append(" · ").append(a.getString("anchor_id"));}
+  for(int i=0;i<src.length();i++){JSONObject a=src.getJSONObject(i);out.append("\n").append(a.optString("name","原件")).append(" · p.").append(a.getInt("page")+1).append(" · ").append(a.getString("anchor_id"));}
   return out.toString();
  }
  /** Markdown handoff carries explicit origin IDs; the receiving editor attaches IDs to exact line blocks. */
@@ -168,10 +168,10 @@ final class PaperKnowledge {
    JSONObject b=block(id);JSONArray a=sources(id),refs=new JSONArray();
    for(int i=0;i<a.length();i++)refs.put(a.getJSONObject(i).getString("anchor_id"));
    lines.put("");lineSources.put(new JSONArray());
-   for(String line:b.getString("text").split("\\\\n",-1)){lines.put(line);lineSources.put(new JSONArray(refs.toString()));}
-   lines.put("> "+sourceLabel(id).replace("\\n"," | "));lineSources.put(new JSONArray(refs.toString()));
+   for(String line:b.getString("text").split("\\\n",-1)){lines.put(line);lineSources.put(new JSONArray(refs.toString()));}
+   lines.put("> "+sourceLabel(id).replace("\n"," | "));lineSources.put(new JSONArray(refs.toString()));
   }
-  StringBuilder md=new StringBuilder();for(int i=0;i<lines.length();i++){if(i>0)md.append('\\n');md.append(lines.getString(i));}
+  StringBuilder md=new StringBuilder();for(int i=0;i<lines.length();i++){if(i>0)md.append('\n');md.append(lines.getString(i));}
   return new JSONObject().put("title",title).put("markdown",md.toString()).put("line_sources",lineSources);
  }
  /** Metadata-only export. IDs/revisions bind the backup to PaperStore; body/originals require a workspace backup. */
