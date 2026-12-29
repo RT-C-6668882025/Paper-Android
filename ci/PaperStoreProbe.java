@@ -81,6 +81,32 @@ public final class PaperStoreProbe {
    check("applied".equals(store.moveBlock(right,left,0,child.getLong("revision"),"move-1").getString("result")),"move block");
    boolean cycle=false;try{store.moveBlock(left,right,0,parent.getLong("revision"),"cycle");}catch(IllegalArgumentException e){cycle=true;}
    check(cycle,"reject outline cycles");
+   store.markRegionAnchor(second,rect(.6).getJSONArray(0));
+   check(store.getRegionAnchor(second)!=null&&store.getRegionAnchor(first)==null,"explicit region type");
+   String fragment=store.listFragments(vid,1).getJSONObject(0).getString("fragment_id");
+   JSONObject selection=store.createDraftsForFragments(vid,new JSONArray().put(fragment),"agent","selection-1");
+   check(selection.getJSONArray("blocks").length()==1&&store.createDraftsForFragments(vid,new JSONArray().put(fragment),"agent","selection-1").getBoolean("replayed"),"durable fragment selection");
+   check(store.getOperation("selection-1")!=null,"operation lookup");
+   JSONObject op=store.beginWorkspaceOperation(vid,"export-1","sha");
+   check("applying".equals(op.getString("state"))&&!op.optBoolean("replayed"),"claim export");
+   check(store.beginWorkspaceOperation(vid,"export-1","sha").getBoolean("replayed"),"duplicate claim does not execute");
+   store.completeWorkspaceOperation(vid,"export-1","sha","done",new JSONObject().put("path","fixture"));
+   check("done".equals(store.getWorkspaceOperation(vid,"export-1").getString("state")),"terminal receipt");
+   File backup=File.createTempFile("paper-archive-",".zip",c.getCacheDir());check(backup.delete(),"backup path");
+   File malicious=File.createTempFile("paper-unsafe-",".zip",c.getCacheDir());
+   try{
+    JSONObject summary=store.exportWorkspace(ws,backup);check(summary.getInt("originals")==2&&backup.isFile(),"source workspace export");
+    JSONObject restored=store.restoreWorkspace(backup,"restored");String rvid=restored.getJSONObject("version_id_map").getString(vid),ranchor=restored.getJSONObject("anchor_id_map").getString(second),rbid=restored.getJSONObject("block_id_map").getString(bid);
+    check(!vid.equals(rvid)&&!second.equals(ranchor),"restore remaps IDs");
+    check(store.getVersion(rvid).getString("sha256").equals(ver.getString("sha256"))&&store.openOriginal(rvid).length()==ver.getLong("byte_count"),"restored source digest/size");
+    check(store.getBlock(rbid).getString("text").equals("reluctant")&&store.getHistory(rbid).length()==3&&store.getSources(rbid).getJSONObject(0).getString("anchor_id").equals(ranchor),"restored correction/history/source");
+    check(store.getRegionAnchor(ranchor)!=null,"region survives backup");
+    boolean occupied=false;try{store.restoreWorkspace(backup,"restored");}catch(IOException e){occupied=true;}
+    check(occupied&&store.listVersions("restored").length()==2,"conflict-safe restore");
+    try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(malicious))){z.putNextEntry(new java.util.zip.ZipEntry("../escape"));z.write(0);z.closeEntry();}
+    boolean unsafe=false;try{store.restoreWorkspace(malicious,"unsafe");}catch(IOException e){unsafe=true;}
+    check(unsafe&&store.listVersions("unsafe").length()==0,"reject Zip traversal");
+   }finally{backup.delete();malicious.delete();}
    System.out.println("PaperStoreProbe: import/dedup/version, anchors/corrections/transactions/replay/reopen, geometry/job, workspace isolation PASS");
   }finally{store.close();c.deleteDatabase(dbName);original.delete();}
  }
