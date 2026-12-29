@@ -69,6 +69,20 @@ final class IntegrationProbe {
   p.runOnMainSync(()->h.intake.toggle());
   if(!h.intake.enabled)throw new AssertionError("intake did not enable");
   await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("native recognition: "+h.intake.recognitionFailure);return h.intake.recognizedPage==0&&h.intake.recognized!=null;},"native recognition");
+  PaperRecognition.Word pressed=target(h);
+  float[] xy=new float[2];
+  p.runOnMainSync(()->{
+   Board b=h.board;b.layoutPage();RectF d=h.intake.display(pressed.rect);
+   xy[0]=b.page.left+d.centerX()*b.page.width();xy[1]=b.page.top+d.centerY()*b.page.height();
+   p.event(b,MotionEvent.ACTION_DOWN,xy[0],xy[1]);
+  });
+  Thread.sleep(android.view.ViewConfiguration.getLongPressTimeout()+300);
+  p.runOnMainSync(()->{
+   p.event(h.board,MotionEvent.ACTION_UP,xy[0],xy[1]);
+   if(h.intake.span.isEmpty()||h.footer.getVisibility()!=android.view.View.GONE)throw new AssertionError("long press did not enter focused selection");
+   ((android.view.ViewGroup)h.recognitionRow).getChildAt(0).performClick();
+   if(!h.intake.span.isEmpty())throw new AssertionError("selection did not cancel");
+  });
   RectF first=tapSecond(p,h);await(p,()->blockForPage(h,0)!=null,"native touch draft");
   p.runOnMainSync(()->h.turn(1));
   await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("rotated OCR: "+h.intake.recognitionFailure);return h.intake.recognizedPage==1&&h.intake.recognized!=null;},"rotated OCR");
