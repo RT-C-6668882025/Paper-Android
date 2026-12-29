@@ -5,9 +5,9 @@ set -euo pipefail
 [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_RUN" =~ ^[1-9][0-9]+$ && "$UNSIGNED_SHA256" =~ ^[0-9a-f]{64}$ && "$SIGNED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid pinned input" >&2; exit 1; }
 repo=${GITHUB_REPOSITORY:?}
 test "$repo" = RT-C-6668882025/Paper-Android
-# Refuse to validate code other than that actually tested (allow tracker-only notes).
+# Refuse runtime/build changes after the exact tested commit. Only public signer policy, verification and handoff docs may change.
 git cat-file -e "$TESTED_SHA^{commit}"
-git diff --exit-code "$TESTED_SHA" HEAD -- . ':!PROGRESS.md' ':!TRACKING.md'
+git diff --exit-code "$TESTED_SHA" HEAD -- . ':!PROGRESS.md' ':!TRACKING.md' ':!RELEASE-0.5.0.md' ':!ci/production-signer.sha256' ':!ci/verify-signed-candidate.sh' ':!.github/workflows/verify-signed-candidate.yml'
 gh api "repos/$repo/actions/runs/$TESTED_RUN" > tested-run.json
 gh api "repos/$repo/actions/runs/$TESTED_RUN/jobs?per_page=100" > tested-jobs.json
 python3 - <<'PY'
@@ -60,16 +60,18 @@ printf '%s  %s\n' b87b73d73cead2e7649b179bd8cc7e3edab69351926c0257a97da072f95602
 python3 - <<'PY'
 import re
 from pathlib import Path
-expected="c26d16f38b20ea081bdbece804c0b182dc96bad7ae7c2311e64561ab24a82b6f"
-for filename in ("signed-cert.txt","legacy-cert.txt"):
+legacy="c26d16f38b20ea081bdbece804c0b182dc96bad7ae7c2311e64561ab24a82b6f"
+expected=Path("ci/production-signer.sha256").read_text().strip()
+assert re.fullmatch(r"[0-9a-f]{64}",expected) and expected != legacy,"0.5.0 uses new production signer approved 2026-12-29"
+for filename, pin in (("signed-cert.txt",expected),("legacy-cert.txt",legacy)):
     s=Path("release-verification",filename).read_text()
     certs=re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})\s*$",s,re.M)
-    assert certs==[expected],(filename,certs)
-print("PAPER_SIGNER_CONTINUITY_OK")
+    assert certs==[pin],(filename,certs)
+print("PAPER_NEW_SIGNER_OK (clean install required; NOT a 0.4.0 overlay upgrade)")
 PY
 "$bt/aapt" dump badging "$signed" > release-verification/signed-badging.txt
 grep -F "package: name='studio.paper.workspace' versionCode='5' versionName='0.5.0'" release-verification/signed-badging.txt
 grep -Fx "sdkVersion:'29'" release-verification/signed-badging.txt
 grep -F "launchable-activity: name='studio.paper.workspace.Home'" release-verification/signed-badging.txt
 python3 ci/compare-apk-payload.py "$unsigned" "$signed" | tee release-verification/payload.txt
-printf 'Verified signed candidate against tested commit %s, run %s; draft unchanged. Actual production-key upgrade and physical/Muse acceptance remain release gates.\n' "$TESTED_SHA" "$TESTED_RUN"
+printf 'Verified signed candidate against tested commit %s, run %s; draft unchanged. Actual production-signed clean install and physical/Muse acceptance remain release gates; old-version overlay is not supported.\n' "$TESTED_SHA" "$TESTED_RUN"
