@@ -46,7 +46,8 @@ final class PaperKnowledgeUi {
   btn(body,"合并所选为摘录卡",()->prompt("标题","",s->{k.compose(s,new ArrayList<>(selection));selection.clear();refresh();}));
   btn(body,"所选内容 → 复习讲义",()->prompt("讲义标题","复习讲义",title->{JSONArray ids=new JSONArray(selection);if(editor!=null){dialog.dismiss();editor.open(title,ids);}else send(k.handoff(title,new ArrayList<>(selection)).getString("markdown"),"text/markdown");}));
   btn(body,"到期复习",()->review());
-  btn(body,"导出所选复习卡到 WordTok",()->prompt("词库名称","Paper 复习",name->{List<String> ids=new ArrayList<>(selection);if(ids.isEmpty()){JSONArray cards=k.reviewCards();for(int i=0;i<cards.length();i++)ids.add(cards.getJSONObject(i).getString("block_id"));}send(k.wordTokPayload(name,ids,UUID.randomUUID().toString()).toString(2),"application/json");}));
+  btn(body,"导出 WordTok 复习卡 · Agent MCP",()->prompt("词库名称","Paper 复习",name->{List<String> ids=new ArrayList<>(selection);if(ids.isEmpty()){JSONArray cards=k.reviewCards();for(int i=0;i<cards.length();i++)ids.add(cards.getJSONObject(i).getString("block_id"));}send(k.wordTokPayload(name,ids,UUID.randomUUID().toString()).toString(2),"application/json");}));
+  btn(body,"导出 WordTok 复习卡 · App 粘贴导入",()->{List<String> ids=new ArrayList<>(selection);if(ids.isEmpty()){JSONArray cards=k.reviewCards();for(int i=0;i<cards.length();i++)ids.add(cards.getJSONObject(i).getString("block_id"));}send(k.wordTokImportCards("Paper 复习",ids,UUID.randomUUID().toString()).toString(2),"text/plain");});
   btn(body,"导出知识元数据（不含原件）",()->send(k.backupMetadata().toString(2),"application/json"));
   btn(body,"恢复知识元数据",()->prompt("粘贴备份 JSON（仅恢复相同块版本；冲突拒绝）","",json->{k.restoreMetadata(new JSONObject(json));refresh();}));
   btn(body,"导出到期复习卡 CSV",()->{String data=k.exportCards(System.currentTimeMillis());Intent send=new Intent(Intent.ACTION_SEND);send.setType("text/csv");send.putExtra(Intent.EXTRA_TEXT,data);a.startActivity(Intent.createChooser(send,"导出复习卡"));});
