@@ -39,11 +39,6 @@ public class Home extends Chrome {
    if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);
   }catch(Exception ignored){}String last=u.getLastPathSegment();return last==null?"文档":last;
  }
- void welcome(LinearLayout panel){
-  TextView folder=label("选择工作区",20);folder.setGravity(Gravity.CENTER);panel.addView(folder,-1,-2);
-  TextView sub=label("选择本机或云盘文件夹，\n导入会保留受管副本，占用本机空间。",15);sub.setGravity(Gravity.CENTER);sub.setTextColor(gray());panel.addView(sub,-1,-2);gap(panel,14);
-  TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
- }
  TextView buildLabel;
  PageText pageText;
  void home(){
@@ -51,64 +46,53 @@ public class Home extends Chrome {
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
-  LinearLayout top=box(0);TextView head=label(root==null?"纸页":prefs.getString("name"+root,"工作区"),31);truncate(head);cell(top,head);
+  LinearLayout top=box(0);TextView head=label("纸页",31);truncate(head);cell(top,head);
   try{
    android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
    buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
    buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
-  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.6.2",new String[]{"备份 / 恢复","连接 AI"},i->{if(i==0)backupMenu();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
+  boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.3",legacy?new String[]{"备份 / 恢复","连接 AI","旧版及恢复数据"}:new String[]{"备份 / 恢复","连接 AI"},i->{if(i==0)backupMenu();else if(i==2)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);cell(bar,action("知识库",this::knowledge));
   TextView add=action("＋",()->popup("添加",new String[]{"打开文件","批量导入","新建空白 PDF","新建 Markdown 讲义"},i->{if(i==0)pick(2);else if(i==1)pickBatch();else if(i==2)create();else openComposer("新讲义","");}));
   add.setTextSize(24);add.setContentDescription("打开或新建");primary(add);bar.addView(add,dp(58),dp(50));
-  if(root==null){
-   LinearLayout panel=box(1);panel.setPadding(dp(20),dp(24),dp(20),dp(20));panel.setBackground(round(sheet(),24));welcome(panel);gap(list,20);list.addView(panel,-1,-2);return;
-  }
-  list.addView(label("正在读取文件…",14));Uri tree=root;
-  work.execute(()->{
-   try{
-    String id=DocumentsContract.getTreeDocumentId(tree);
-    String title=name(DocumentsContract.buildDocumentUriUsingTree(tree,id));
-    ArrayList<Entry> rows=new ArrayList<>();
-    try(Cursor c=cr.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,id),new String[]{"document_id","_display_name","mime_type","last_modified"},null,null,null)){
-     if(c==null)throw new IOException();
-     while(c.moveToNext()){
-      String n=c.getString(1);
-      if(n!=null&&!PaperSourceView.mime(c.getString(2),n).isEmpty())
-       rows.add(new Entry(DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),n,c.getLong(3)));
-     }
-    }
-    rows.sort((a,b)->Long.compare(b.time,a.time));
-    runOnUiThread(()->{
-     if(token!=version)return;head.setText(title);prefs.edit().putString("name"+tree,title).apply();
-     TextView sub=label(rows.size()+" 份图文 · 最近修改",14);sub.setTextColor(gray());list.removeAllViews();list.addView(sub);
-     if(rows.isEmpty())list.addView(label("还没有 PDF，点下方「新建」开始。",16));
-     LinearLayout group=box(1);group.setBackground(round(sheet(),20));list.addView(group,-1,-2);
-     for(Entry e:rows){
-      LinearLayout line=box(0);line.setPadding(dp(14),dp(9),dp(10),dp(9));touch(line,0,18);line.setOnClickListener(v->open(e.u));
-      TextView badge=label("PDF",11);badge.setTextColor(blue());badge.setBackground(round(tint(),9));badge.setPadding(0,0,0,0);badge.setGravity(Gravity.CENTER);line.addView(badge,dp(40),dp(50));
-      LinearLayout file=box(1);TextView name=label(e.n,16);truncate(name);name.setPadding(dp(12),0,0,0);file.addView(name);
-      TextView date=label(e.time>0?android.text.format.DateFormat.format("yyyy/M/d  HH:mm",e.time).toString():"PDF 文档",12);date.setTextColor(gray());date.setPadding(dp(12),dp(4),0,0);file.addView(date);cell(line,file);
-      TextView chevron=label("›",20);chevron.setTextColor(gray());line.addView(chevron);group.addView(line,-1,-2);
-     }
-    });
-   }catch(Exception e){runOnUiThread(()->{if(token==version){list.removeAllViews();list.addView(action("读取失败，重新授权文件夹",()->pick(1)));}});}
-  });
+  recentDocs();
  }
- static class Entry{Uri u;String n;long time;Entry(Uri u,String n,long time){this.u=u;this.n=n;this.time=time;}}
+ void recentDocs(){
+  if(current!=null||list==null)return;
+  int token=version;String ws=intake.workspace();File dir=composerRoot(ws);
+  work.execute(()->{try{
+   final org.json.JSONArray docs;synchronized(PaperEditor.class){docs=PaperEditor.Document.scan(dir,true);}
+   runOnUiThread(()->{if(token!=version||current!=null)return;
+    list.removeAllViews();SharedPreferences meta=getSharedPreferences("paper_library",MODE_PRIVATE);
+    int shown=0;
+    for(int i=0;i<docs.length()&&shown<12;i++){
+     org.json.JSONObject doc=docs.optJSONObject(i);String id=doc.optString("document_id"),key="organize:"+ws+":pdf-"+id+":";
+     if(meta.getBoolean(key+"trash",false))continue;
+     if(shown++==0)list.addView(label("最近编辑",18));
+     String title=meta.getString(key+"name",doc.optString("title","讲义"));
+     LinearLayout row=box(1);row.setPadding(dp(8),dp(16),dp(8),dp(12));TextView name=label(title,19);truncate(name);row.addView(name);
+     TextView status=label(doc.optBoolean("pending_review")?"待确认":PaperEditor.Document.libraryName(doc),14);status.setTextColor(gray());row.addView(status);
+     row.setOnClickListener(v->{try{PaperEditor.previewLinked(this,PaperEditor.Document.existing(dir,id),0,null);}catch(Exception error){msg("无法打开讲义");}});list.addView(row,-1,-2);
+    }
+    if(shown==0){TextView hint=label("点下方 ＋ 打开文件或新建讲义",16);hint.setGravity(Gravity.CENTER);hint.setTextColor(gray());list.addView(hint,-1,dp(160));}
+   });
+  }catch(Exception error){runOnUiThread(()->{if(token==version)msg("无法读取最近文档");});}});
+ }
  void spaces(){
   ArrayList<String> ids=new ArrayList<>(prefs.getStringSet("trees",Collections.emptySet()));
   ArrayList<String> names=new ArrayList<>();
   for(String id:ids)names.add(prefs.getString("name"+id,"文件夹")+" · "+Uri.parse(id).getAuthority());
   ArrayList<String> restored=new ArrayList<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));Collections.sort(restored);
-  names.add("本机默认工作区");for(String ws:restored)names.add("恢复工作区 "+ws.substring(0,8));names.add("＋ 选择其他文件夹");
-  popup("工作区",names.toArray(new String[0]),i->{
+  names.add("本机默认资料库");for(String ws:restored)names.add("恢复资料库 "+ws.substring(0,8));
+  popup("资料库",names.toArray(new String[0]),i->{
    if(i<ids.size()){prefs.edit().putString("root",ids.get(i)).apply();home();}
    else if(i==ids.size()){prefs.edit().remove("root").putString("managed_ws","local").apply();home();}
    else if(i<ids.size()+1+restored.size()){prefs.edit().remove("root").putString("managed_ws",restored.get(i-ids.size()-1)).apply();home();}
-   else pick(1);
+
   });
  }
  void pick(int code){
@@ -131,7 +115,7 @@ public class Home extends Chrome {
   }else if(code==2)open(u);else if(code==3)blank(u,null);
  }
  void backupMenu(){
-  new AlertDialog.Builder(this).setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源、知识库、讲义文件及笔迹。恢复创建独立本机工作区，不覆盖现有记录。")
+  new AlertDialog.Builder(this).setTitle("资料库备份与恢复").setMessage("保存原件、识别、来源、知识库、讲义文件及笔迹。恢复创建独立本机资料库，不覆盖现有记录。")
    .setPositiveButton("导出",(d,i)->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Paper-workspace.zip"),9))
    .setNeutralButton("恢复",(d,i)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"),10))
    .setNegativeButton("取消",null).show();
@@ -140,18 +124,18 @@ public class Home extends Chrome {
   String ws=intake.workspace();work.execute(()->{File archive=new File(getCacheDir(),"paper-backup-"+UUID.randomUUID()+".zip");try{
    intake.store.exportWorkspace(ws,archive);
    try(InputStream in=new FileInputStream(archive);OutputStream out=cr.openOutputStream(dest,"wt")){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
-   runOnUiThread(()->msg("工作区备份已导出"));
+   runOnUiThread(()->msg("资料库备份已导出"));
   }catch(Exception e){runOnUiThread(()->msg("备份失败："+PaperStore.userError(e)));}finally{archive.delete();}});
  }
  void restoreBackup(Uri src){
-  new AlertDialog.Builder(this).setTitle("恢复为新的独立工作区").setMessage("验证备份摘要后再恢复，不覆盖当前或其他工作区。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
+  new AlertDialog.Builder(this).setTitle("恢复为新的独立资料库").setMessage("验证备份摘要后再恢复，不覆盖当前或其他资料库。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
    String ws=UUID.randomUUID().toString();work.execute(()->{File archive=null;try{
     archive=File.createTempFile("paper-restore-",".zip",getCacheDir());
     try(InputStream in=cr.openInputStream(src);OutputStream out=new FileOutputStream(archive)){
      byte[] buf=new byte[65536];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;if(total>1024L*1024*1024)throw new IOException("备份过大");out.write(buf,0,n);}
     }
     intake.store.restoreWorkspace(archive,ws);
-    runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();msg("恢复成功，已切换到新工作区");});
+    runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();msg("恢复成功，已切换到新资料库");});
    }catch(Exception e){runOnUiThread(()->msg("恢复失败："+PaperStore.userError(e)));}finally{if(archive!=null)archive.delete();}});
   }).show();
  }
@@ -383,7 +367,7 @@ public class Home extends Chrome {
  }
  void open(Uri u){
   closeTabletReview();
-  intake.clearDocument();current=u;LinearLayout l=screen();int token=version;l.addView(action("‹ 工作区",this::home));l.addView(label("正在打开资料…",18));l.addView(label("导入会保留受管原件副本，占用本机空间。",14));
+  intake.clearDocument();current=u;LinearLayout l=screen();int token=version;l.addView(action("‹ 首页",this::home));l.addView(label("正在打开资料…",18));l.addView(label("导入会保留受管原件副本，占用本机空间。",14));
   work.execute(()->{
    try{
     File f=File.createTempFile("import",".pdf",getCacheDir());temps.add(f);
@@ -518,7 +502,7 @@ public class Home extends Chrome {
   preview=null;editing=false;hidden=false;busy=false;intake.pageChanged();
   LinearLayout l=screen(true);int token=version,index=page;File f=copy;
   header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
-  header.addView(glyph("back","返回工作区",false,this::leave));
+  header.addView(glyph("back","返回首页",false,this::leave));
   LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty)names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
