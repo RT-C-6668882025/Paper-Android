@@ -245,14 +245,15 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    if(name.equals("finish_upload"))a.put("attachment_id",UUID.nameUUIDFromBytes((version+":"+op).getBytes(StandardCharsets.UTF_8)).toString());
    android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();boolean attachment=name.equals("finish_upload");
    try{
-    if(attachment)db.beginTransaction();
+    // The export snapshot must be stable throughout generation as well as attachments.
+    db.beginTransaction();
     try{
-     active();if(documentRevision()!=a.getLong("expected_revision")){JSONObject row=store.completeWorkspaceOperation(version,op,sig,"cancelled",Mcp.obj("reason","revision conflict"));if(attachment)db.setTransactionSuccessful();return externalReceipt(row);}
+     active();if(documentRevision()!=a.getLong("expected_revision")){JSONObject row=store.completeWorkspaceOperation(version,op,sig,"cancelled",Mcp.obj("reason","revision conflict"));db.setTransactionSuccessful();return externalReceipt(row);}
      JSONObject result=attachment?host.approveAttachment(a):host.approveExport(a);
      active();JSONObject safe=safeExternalResult(name,result,a);
      JSONObject done=store.completeWorkspaceOperation(version,op,sig,"done",safe);
-     if(attachment)db.setTransactionSuccessful();return externalReceipt(done);
-    }finally{if(attachment)db.endTransaction();}
+     db.setTransactionSuccessful();return externalReceipt(done);
+    }finally{db.endTransaction();}
    }catch(Exception e){
     // External output can already exist if storage failed after writing. Retain claiming receipt
     // if finalization fails: never retry automatically after an ambiguous result.
