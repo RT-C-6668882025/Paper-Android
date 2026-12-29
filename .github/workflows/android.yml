@@ -9,6 +9,7 @@ on:
       - 'gateway/**'
       - 'README.md'
       - 'TRACKING.md'
+      - 'PROGRESS.md'
       - 'DEVELOPMENT.md'
 permissions:
   contents: read
