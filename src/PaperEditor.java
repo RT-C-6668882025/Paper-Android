@@ -116,6 +116,7 @@ final class PaperEditor {
     if(old!=null){if(old.getLong("expected_revision")!=expected||!blockId.equals(old.getString("block_id"))||!text.equals(old.getString("text")))throw new IOException("重复操作 ID 对应不同请求");return copy(old).put("replayed",true);}
     long rev=state.getLong("revision");
     if(rev!=expected)return new JSONObject().put("status","conflict").put("revision",rev);
+    JSONObject humanDraft=draft();if(humanDraft!=null&&!humanDraft.getString("markdown").equals(toMarkdown(state.getJSONArray("blocks"))))return new JSONObject().put("status","conflict").put("revision",rev).put("reason","unsaved_human_draft");
     JSONArray arr=state.getJSONArray("blocks");for(int i=0;i<arr.length();i++){
      JSONObject b=arr.getJSONObject(i);if(!blockId.equals(b.getString("block_id")))continue;
      b.put("text",text);if(b.getJSONArray("annotations").length()>0)b.put("annotations_need_review",true);
@@ -131,6 +132,7 @@ final class PaperEditor {
     JSONObject current=get();long rev=current.getLong("revision");
     String now=toMarkdown(current.getJSONArray("blocks"));
     if(now.equals(incoming))return current;
+    JSONObject humanDraft=draft();if(humanDraft!=null&&!humanDraft.getString("markdown").equals(now)){saveConflict(base,rev,incoming);throw new Conflict();}
     File past=new File(new File(versions,Long.toString(base)),"state.json");
     if(base<0||base>rev||!past.isFile()){saveConflict(base,rev,incoming);throw new Conflict();}
     String origin=toMarkdown(read(past).getJSONArray("blocks"));
@@ -399,7 +401,7 @@ final class PaperEditor {
    row2.addView(button(h,"版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
    }catch(Exception e){header.setText(e.getMessage());}}));
-   row2.addView(button(h,"对照冲突",()->{try{JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}JSONObject conflict=entries.getJSONObject(entries.length()-1);new AlertDialog.Builder(h).setTitle("当前版本 / 冲突副本").setMessage("当前 r"+d.revision()+"\n"+d.markdown()+"\n\n冲突基线 r"+conflict.getLong("base_revision")+"\n"+conflict.getString("markdown")).setPositiveButton("关闭",null).show();}catch(Exception e){header.setText(e.getMessage());}}));
+   row2.addView(button(h,"对照冲突",()->{try{JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}JSONObject conflict=entries.getJSONObject(entries.length()-1);new AlertDialog.Builder(h).setTitle("当前版本 / 冲突副本").setMessage("当前 r"+d.revision()+"\n"+d.markdown()+"\n\n冲突基线 r"+conflict.getLong("base_revision")+"\n"+conflict.getString("markdown")).setNeutralButton("关闭",null).setPositiveButton("加载当前版",(xx,kk)->{try{String draftText=edit.getText().toString();String latest=d.markdown();if(!draftText.equals(latest))d.saveConflict(revision[0],d.revision(),draftText);revision[0]=d.revision();set.accept(latest);header.setText(title+" · 已加载当前版本");}catch(Exception e){header.setText(e.getMessage());}}).show();}catch(Exception e){header.setText(e.getMessage());}}));
    shell.addView(row2);
    LinearLayout row3=new LinearLayout(h);row3.addView(button(h,"插图",()->pick(h,PICK_IMAGE,uri->{
     try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取图片");String img=d.addImage(in);int pos=Math.max(0,edit.getSelectionStart());edit.getText().insert(pos,"\n"+img+"\n");}
