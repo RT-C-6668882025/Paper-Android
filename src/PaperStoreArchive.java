@@ -220,7 +220,13 @@ final class PaperStoreArchive {
      need(hex(md.digest()).equals(sha),"Original checksum mismatch");
     }
    }
-      JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
+      // Validate content through the same import validators, before any DB or app-private publication.
+   // Earlier versions are not trusted just because their archived digests are self-consistent.
+   for(int i=0;i<versions.length();i++){
+    JSONObject v=versions.getJSONObject(i);
+    PaperStore.validateImport(new File(staging,v.getString("sha256")),v.getString("mime"),v.getInt("page_count"));
+   }
+   JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
    while(ck.hasNext()){
     String path=ck.next();need(composerPath(path),"Invalid composer path in manifest");JSONObject f=cm.getJSONObject(path);long n=f.getLong("byte_count");String sha=f.getString("sha256");
     need(n>=0&&n<=MAX_ENTRY&&sha.matches("[a-f0-9]{64}"),"Invalid composer metadata");total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");

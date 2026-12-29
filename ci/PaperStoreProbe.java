@@ -116,7 +116,8 @@ public final class PaperStoreProbe {
    check(store.getSources(bid).getJSONObject(1).getString("original_text").equals("reluctnat"),"original OCR snapshot stable");
    check(store.openOriginal(vid).length()==original.length(),"immutable original reopens");
    // A changed external file with identical name/URI must produce a new version under same source ID.
-   try(FileOutputStream out=new FileOutputStream(original,true)){out.write(new byte[]{10,37,10});}
+   File replacementPdf=File.createTempFile("paper-changed-",".pdf",c.getCacheDir());
+   try{try(PDDocument doc=PDDocument.load(original)){doc.getDocumentInformation().setTitle("changed source "+UUID.randomUUID());doc.save(replacementPdf);}java.nio.file.Files.copy(replacementPdf.toPath(),original.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}finally{replacementPdf.delete();}
    JSONObject changed=store.importSource(ws,"probe://sheet","fixture.pdf","application/pdf",2,original);
    check(!vid.equals(changed.getString("version_id"))&&ver.getString("source_id").equals(changed.getString("source_id")),"same URI new version");
    check(store.openOriginal(vid).length()==ver.getLong("byte_count"),"old version survives");
