@@ -37,8 +37,9 @@ final class PaperKnowledgeUi {
  void show(){run(()->{
   dialog=new Dialog(a);dialog.setTitle("知识库");
   body=col();ScrollView sc=new ScrollView(a);sc.addView(body);dialog.setContentView(sc);
-  query=field("搜索正文","");tag=field("标签筛选","");body.addView(query);body.addView(tag);
+  query=field("搜索正文、标签、属性、来源","");tag=field("标签筛选","");body.addView(query);body.addView(tag);
   btn(body,"查找",()->{mode="table";refresh();});
+  btn(body,"重建搜索索引",()->{k.rebuildIndex();mode="table";refresh();});
   btn(body,"视图：表格 / 大纲 / 看板 / 日历 / 关系图",()->viewPicker=new AlertDialog.Builder(a).setItems(new String[]{"表格","大纲","看板","日历","关系图"},(d,n)->run(()->{mode=new String[]{"table","outline","board","calendar","graph"}[n];refresh();})).show());
   btn(body,"快速笔记",()->prompt("正文","",s->{k.note(s);refresh();}));
   btn(body,"学习笔记模板",()->prompt("正文","# 知识点\n\n- 规则：\n- 例题：\n- 题眼：",s->{k.note(s);refresh();}));
@@ -55,7 +56,8 @@ final class PaperKnowledgeUi {
  });}
  void refresh()throws Exception{
   rows.removeAllViews();
-  if(mode.equals("graph")){JSONArray g=k.graph();if(g.length()==0){rows.addView(label("暂无关联"));return;}rows.addView(new GraphView(g),new LinearLayout.LayoutParams(-1,dp(480)));return;}
+  if(mode.equals("graph")){JSONArray g=k.graph();if(g.length()==0){rows.addView(label("暂无关联"));return;}if(g.length()<=200)rows.addView(new GraphView(g),new LinearLayout.LayoutParams(-1,dp(480)));else rows.addView(label("关联过多，请从下方节点打开"));
+   LinkedHashSet<String> nodes=new LinkedHashSet<>();for(int i=0;i<g.length();i++){JSONObject edge=g.getJSONObject(i);nodes.add(edge.getString("from_id"));nodes.add(edge.getString("to_id"));}for(String node:nodes)btn(rows,k.block(node).optString("text"),()->detail(node));return;}
   JSONArray rr=mode.equals("table")?k.search(query.getText().toString(),tag.getText().toString(),200):k.view(mode);
   if(mode.equals("table")){table(rr);return;}if(mode.equals("calendar")){calendar(rr);return;}if(mode.equals("board")){board(rr);return;}
   outline(rr);
