@@ -117,8 +117,8 @@ public class Probe extends Instrumentation {
   try{
    android.content.Context ctx=getTargetContext(); verifyOffline(ctx);
    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx);
-   if("seed".equals(restartPhase)){IntegrationProbe.writeRestart(this,ctx);result.putString("status","PAPER_RESTART_SEED_OK");finish(0,result);return;}
-   if("verify".equals(restartPhase)){IntegrationProbe.verifyRestart(this,ctx);result.putString("status","PAPER_RESTART_VERIFY_OK");finish(0,result);return;}
+   if("seed".equals(restartPhase)){T02RestartProbe.writeRestart(this,ctx);result.putString("status","PAPER_RESTART_SEED_OK");finish(0,result);return;}
+   if("verify".equals(restartPhase)){T02RestartProbe.verifyRestart(this,ctx);result.putString("status","PAPER_RESTART_VERIFY_OK");finish(0,result);return;}
    if(uiAppearance){AppearanceProbe.run(this,ctx);result.putString("status","PAPER_UI_APPEARANCE_OK");finish(0,result);return;}
    if(tabletReview){TabletReviewProbe.run(this,ctx);result.putString("status","PAPER_TABLET_REVIEW_OK");finish(0,result);return;}
    if(benchmark){RecognitionBatchProbe.run(ctx);result.putString("status","PAPER_BATCH_100_OK");finish(0,result);return;}
