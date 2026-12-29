@@ -39,15 +39,40 @@ final class RecognitionImageProbe {
    Bitmap shadow=Bitmap.createBitmap(600,800,Bitmap.Config.ARGB_8888);
    Canvas sc=new Canvas(shadow);sc.drawBitmap(paper,0,0,null);
    p.setStyle(Paint.Style.FILL);p.setShader(new LinearGradient(0,0,600,0,0x88000000,0x00000000,Shader.TileMode.CLAMP));sc.drawRect(0,0,600,800,p);p.setShader(null);
-   try(PaperImage alt=PaperImage.alternate(shadow)){require(alt!=null&&alt.shadows&&!alt.perspective,"shadow normalization without guessed warp");PointF fixed=alt.map(.2f,.4f);require(Math.abs(fixed.x-.2f)<.001&&Math.abs(fixed.y-.4f)<.001,"unchanged shadow geometry");}
-   finally{shadow.recycle();}
+   try(PaperImage alt=PaperImage.alternate(shadow)){
+    require(alt!=null&&alt.shadows&&!alt.perspective,"shadow normalization without guessed warp");PointF fixed=alt.map(.2f,.4f);
+    require(Math.abs(fixed.x-.2f)<.001&&Math.abs(fixed.y-.4f)<.001,"unchanged shadow geometry");
+    File shadowPdf=writeFixture(context,"shadow",shadow);long started=android.os.SystemClock.elapsedRealtime();
+    PaperRecognition.Page readShadow=PaperRecognitionBatch.recognizePage(shadowPdf,0,shadow);
+    RecognitionProbe.report("T03-shadow-actual-ocr",started,readShadow);
+    require(RecognitionProbe.targets(readShadow,"reluctant")==1,"shaded print must be recognized exactly once");
+   }finally{shadow.recycle();}
+   // Degrade source text physically instead of fabricating model confidence values.
+   // The model can still assign high confidence to a wrong result: manual cropping remains available.
+   Bitmap degraded=Bitmap.createBitmap(600,800,Bitmap.Config.ARGB_8888);degraded.eraseColor(Color.WHITE);
+   Canvas dc=new Canvas(degraded);Paint dp=new Paint(Paint.ANTI_ALIAS_FLAG);dp.setColor(0xffb4b4b4);dp.setTextSize(19);
+   dc.drawText("reluctant",130,390,dp);dp.setColor(0xffa0a0a0);dp.setStrokeWidth(2);dc.drawLine(125,384,235,395,dp);
+   try{
+    File degradedPdf=writeFixture(context,"degraded",degraded);long started=android.os.SystemClock.elapsedRealtime();
+    PaperRecognition.Page lowPage=PaperRecognitionBatch.recognizePage(degradedPdf,0,degraded);
+    RecognitionProbe.report("T03-degraded-no-confidence-assumption",started,lowPage);
+    boolean low=false,reviewWarning=false;
+    for(PaperRecognition.Word word:lowPage.words)if(word.needsReview())low=true;
+    for(String warning:lowPage.warnings)if(warning.contains("置信"))reviewWarning=true;
+    if(low)require(reviewWarning,"actual low-confidence words must surface a human-review warning");
+    try(PaperRecognition.ManualRegion region=lowPage.manualRegion(degraded,new RectF(.1f,.4f,.5f,.6f))){
+     require(region.image.getWidth()>0&&region.originalText.isEmpty(),"degraded material always retains manual correction path");
+    }
+   }finally{degraded.recycle();}
    File source=new File(context.getCacheDir(),"recognition-perspective.pdf");
    try(PDDocument doc=new PDDocument()){
     PDPage page=new PDPage(new PDRectangle(400,500));doc.addPage(page);
     try(PDPageContentStream stream=new PDPageContentStream(doc,page)){stream.drawImage(LosslessFactory.createFromImage(doc,photo),0,0,400,500);}
     doc.save(source);
    }
-   PaperRecognition.Page read=PaperRecognition.read(source,0,photo,true);
+   long started=android.os.SystemClock.elapsedRealtime();
+   PaperRecognition.Page read=PaperRecognitionBatch.recognizePage(source,0,photo);
+   RecognitionProbe.report("T03-perspective-actual-ocr",started,read);
    boolean term=false;
    for(PaperRecognition.Word w:read.words)if(w.text.equalsIgnoreCase("reluctant")){
     term=true;require(w.rect.centerX()>.15f&&w.rect.centerX()<.7f&&w.rect.centerY()>.2f&&w.rect.centerY()<.6f,"OCR rect not mapped to source");
@@ -68,7 +93,17 @@ final class RecognitionImageProbe {
     require(store.getBlock(block).getString("original_text").isEmpty(),"manual correction must not rewrite OCR/original");
     require(store.getBlock(block).getString("text").equals("human transcription"),"manual correction persisted");
     require(store.getSources(block).getJSONObject(0).getString("version_id").equals(versionId),"handwriting correction source link");
+    android.util.Log.i("PaperRecognition","T03_MEASURED "+new JSONObject().put("fixture","handwriting-manual-fallback").put("source_region_preserved",true).put("original_text_unchanged",true).put("human_correction_persisted",true));
    }finally{store.close();context.deleteDatabase(dbName);}
   }finally{paper.recycle();photo.recycle();}
+ }
+ static File writeFixture(Context context,String name,Bitmap bitmap)throws Exception{
+  File f=new File(context.getCacheDir(),"recognition-"+name+".pdf");
+  try(PDDocument doc=new PDDocument()){
+   PDPage page=new PDPage(new PDRectangle(300,400));doc.addPage(page);
+   try(PDPageContentStream out=new PDPageContentStream(doc,page)){out.drawImage(LosslessFactory.createFromImage(doc,bitmap),0,0,300,400);}
+   doc.save(f);
+  }
+  return f;
  }
 }

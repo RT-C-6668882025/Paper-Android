@@ -34,3 +34,16 @@ if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 29 ]; then
   adb logcat -d -s PaperBench:I -v raw > smoke-evidence/batch-metrics.txt || true
   grep PAPER_BATCH_100_OK smoke-evidence/batch-100.txt
 fi
+
+# Exercise actual wide-screen view hierarchy on a simulated tablet. This is
+# independent of phone regression and does not claim physical pen tests.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ]; then
+  adb shell am force-stop studio.paper.workspace
+  adb shell wm size 1600x2560
+  adb shell wm density 240
+  adb shell am instrument -w -e require_offline true -e tablet_review true studio.paper.probe/studio.paper.workspace.Probe | tee smoke-evidence/tablet-review.txt
+  adb shell wm size reset
+  adb shell wm density reset
+  adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
+  grep PAPER_TABLET_REVIEW_OK smoke-evidence/tablet-review.txt
+fi

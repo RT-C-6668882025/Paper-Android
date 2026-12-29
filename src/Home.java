@@ -20,13 +20,14 @@ public class Home extends Chrome {
  ContentResolver cr;
  int version,page,count;
  Uri root,current;
- LinearLayout list;
+ LinearLayout list,readerRow,tabletReviewPane;
+ boolean tabletReviewOpen;String tabletReviewId,tabletPendingText;
  String title;
  File copy; PaperIntake intake; final String session=UUID.randomUUID().toString();
 
  LinearLayout screen(){return screen(false);}
  LinearLayout screen(boolean sameDocumentNavigation){if(!sameDocumentNavigation||!documentGrant||mcp==null)stopShare();
-  version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
+  readerRow=null;tabletReviewPane=null;version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
@@ -44,6 +45,7 @@ public class Home extends Chrome {
   TextView pick=action("选择文件夹",()->pick(1));primary(pick);panel.addView(pick,-1,-2);
  }
  void home(){
+  tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
@@ -201,6 +203,7 @@ public class Home extends Chrome {
   });
  }
  void open(Uri u){
+  closeTabletReview();
   intake.clearDocument();current=u;LinearLayout l=screen();int token=version;l.addView(action("‹ 工作区",this::home));l.addView(label("正在打开 PDF…",18));
   work.execute(()->{
    try{
@@ -229,10 +232,15 @@ public class Home extends Chrome {
  final ArrayDeque<File> redo=new ArrayDeque<>();
  LinearLayout header,footer;
  View pageBar,recognitionRow;
+ boolean tabletReviewAvailable(){android.content.res.Configuration c=getResources().getConfiguration();return tabletReviewPane!=null&&c.smallestScreenWidthDp>=600&&c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=720;}
+ void setTabletReviewVisible(){if(tabletReviewPane!=null)tabletReviewPane.setVisibility(tabletReviewOpen&&!hidden&&tabletReviewAvailable()?View.VISIBLE:View.GONE);}
+ @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
+ void closeTabletReview(){tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;setTabletReviewVisible();}
+
  int zoomPage=-1;
  void toggleBars(){
   hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
-  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);
+  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
  }
  void turn(int delta){
   if(busy||page+delta<0||page+delta>=count)return;
@@ -311,7 +319,8 @@ public class Home extends Chrome {
    if(busy)return;
    if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();
   })));
-  fill(l,board);
+  readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
+  tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
   LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);l.addView(nav,-1,-2);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);

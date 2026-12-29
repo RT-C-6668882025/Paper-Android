@@ -240,6 +240,7 @@ final class PaperIntake {
  }
  String oldMessage(boolean toggle,String text){return text.isEmpty()?"已保留原始区域":(toggle?"已更新选中状态":"已选中区域");}
  void review(){
+  if(h.tabletReviewAvailable()){h.tabletReviewOpen=true;h.tabletReviewId=null;h.tabletPendingText=null;populateTabletReview();h.setTabletReviewVisible();return;}
   final String ws=workspaceId==null?workspace():workspaceId;
   try{
    JSONArray rows=store.listBlocks(ws,false);
@@ -255,6 +256,33 @@ final class PaperIntake {
    dlg.show();
   }catch(Exception e){h.msg("无法打开校对清单");}
  }
+ void populateTabletReview(){
+  LinearLayout pane=h.tabletReviewPane;if(pane==null||!h.tabletReviewAvailable())return;pane.removeAllViews();
+  LinearLayout top=h.box(0);h.cell(top,h.label("待校对",20));top.addView(h.action("关闭",h::closeTabletReview));pane.addView(top,-1,-2);
+  ScrollView scroll=new ScrollView(h);LinearLayout content=h.box(1);scroll.setFillViewport(true);scroll.addView(content);h.fill(pane,scroll);
+  try{
+   String ws=workspaceId==null?workspace():workspaceId;
+   JSONArray rows=store.listBlocks(ws,false);ArrayList<JSONObject> drafts=new ArrayList<>();JSONObject selected=null;
+   for(int i=0;i<rows.length();i++){JSONObject b=rows.getJSONObject(i);if(!"draft".equals(b.optString("status")))continue;drafts.add(b);if(b.optString("block_id").equals(h.tabletReviewId))selected=b;}
+   if(selected==null){
+    h.tabletReviewId=null;h.tabletPendingText=null;
+    content.addView(h.label(drafts.isEmpty()?"暂无待校对选区":"待校对 · "+drafts.size()+" 条",16),-1,-2);
+    for(JSONObject b:drafts){TextView item=h.action(b.optString("text").isEmpty()?"图像区域":b.optString("text"),()->reviewOne(b));item.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);item.setContentDescription("校对 "+item.getText());content.addView(item,-1,-2);}
+    if(drafts.size()>1)content.addView(h.action("合并选区",()->chooseMerge(drafts)),-1,-2);return;
+   }
+   final JSONObject block=selected;final String id=block.getString("block_id");final long rev=block.getLong("revision");JSONArray sources=store.getSources(id);
+   content.addView(h.action("返回选中清单",this::review),-1,-2);content.addView(h.label("原识别："+block.optString("original_text"),14),-1,-2);
+   EditText input=new EditText(h);input.setContentDescription("修订识别正文");input.setText(h.tabletPendingText==null?block.optString("text"):h.tabletPendingText);input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);content.addView(input,-1,-2);
+   for(int i=0;i<sources.length();i++){final JSONObject anchor=sources.getJSONObject(i);content.addView(h.action("查看原件 · 第 "+(anchor.getInt("page")+1)+" 页",()->{h.tabletPendingText=input.getText().toString();h.openSourceAnchor(anchor);}),-1,-2);}
+   content.addView(h.action("在光标处拆分",()->{try{if(!input.getText().toString().equals(block.optString("text")))throw new IllegalStateException();store.splitDraft(id,rev,input.getSelectionStart(),"human",UUID.randomUUID().toString());refresh();review();}catch(Exception e){h.msg("先确认修订，再在正文中间拆分");}}),-1,-2);
+   content.addView(h.action("确认入库",()->{try{
+    JSONObject changed=store.editBlock(id,rev,input.getText().toString(),"human",UUID.randomUUID().toString());JSONObject result=store.getBlock(id);
+    if("conflict".equals(changed.optString("result"))||result==null||!input.getText().toString().equals(result.optString("text"))){h.msg("内容已变更，请重新校对");return;}
+    store.confirmBlock(id,result.getLong("revision"),UUID.randomUUID().toString());refresh();h.msg("已确认入库");review();
+   }catch(Exception e){h.msg("保存失败："+e.getClass().getSimpleName());}}),-1,-2);
+   content.addView(h.action("取消选择",()->{try{store.removeDraft(id,rev,UUID.randomUUID().toString());refresh();review();}catch(Exception e){h.msg("取消失败");}}),-1,-2);
+  }catch(Exception e){content.addView(h.label("校对清单暂不可用，请重试",15),-1,-2);}
+ }
  void chooseMerge(ArrayList<JSONObject> drafts){
   String[] items=new String[drafts.size()];boolean[] selected=new boolean[drafts.size()];
   for(int i=0;i<items.length;i++)items[i]=drafts.get(i).optString("text","图像选区");
@@ -266,6 +294,7 @@ final class PaperIntake {
    }).show();
  }
  void reviewOne(JSONObject b){
+  if(h.tabletReviewAvailable()){h.tabletReviewOpen=true;h.tabletReviewId=b.optString("block_id");h.tabletPendingText=null;populateTabletReview();h.setTabletReviewVisible();return;}
   try{
    final String id=b.getString("block_id");long revision=b.getLong("revision");JSONArray src=store.getSources(id);
    EditText input=new EditText(h);input.setText(b.optString("text"));input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);

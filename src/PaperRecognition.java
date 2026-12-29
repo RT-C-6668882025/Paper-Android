@@ -324,7 +324,7 @@ final class PaperRecognition {
     // Use model-provided symbol regions for Han where possible; do not guess equal-width boxes.
     if(!e.getSymbols().isEmpty()&&han(e.getText().isEmpty()?0:e.getText().codePointAt(0))){
      for(Text.Symbol s:e.getSymbols())addOcr(out,s.getText(),s.getBoundingBox(),s.getCornerPoints(),s.getConfidence(),rotated,input,page,rotation,extraRotation,name);
-    }else addOcr(out,e.getText(),e.getBoundingBox(),e.getCornerPoints(),e.getConfidence(),rotated,page,rotation,extraRotation,name);
+    }else addOcr(out,e.getText(),e.getBoundingBox(),e.getCornerPoints(),e.getConfidence(),rotated,input,page,rotation,extraRotation,name);
    }
    return out;
   }finally{
