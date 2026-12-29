@@ -99,7 +99,8 @@ final class PaperEditor {
   String addSourceCrop(PaperStore store,JSONObject anchor,JSONArray box,JSONArray polygon)throws Exception{
    String vid=anchor.getString("version_id");int page=anchor.getInt("page");JSONObject ver=store.getVersion(vid);
    if(ver==null||page<0||page>=ver.getInt("page_count"))throw new IOException("来源版本或页面不可用");
-   File raw=store.openOriginal(vid);File pdf=PaperSourceView.pdf(store.appContext(),raw,ver.getString("mime"));
+   File raw=store.openOriginal(vid);File pdf="application/pdf".equals(ver.getString("mime"))?raw:store.openRendition(vid);
+   if(pdf==null)throw new IOException("原件的固定分页副本不存在；不能猜测历史坐标，请重新关联后选择");
    Bitmap whole=null,crop=null;
    try{
     int rotation;
@@ -113,7 +114,7 @@ final class PaperEditor {
     return writeImage(crop,"来源第 "+(page+1)+" 页");
    }finally{
     if(crop!=null&&crop!=whole)crop.recycle();if(whole!=null)whole.recycle();
-    if(!pdf.equals(raw))pdf.delete();
+    // Fixed rendering derivative belongs to the source store, not this document.
    }
   }
   static Bitmap maskPolygon(Bitmap cropped,int pageWidth,int pageHeight,RectF canonical,int rotation,JSONArray points)throws Exception{
