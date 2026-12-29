@@ -80,7 +80,7 @@ public class Probe extends Instrumentation {
   });snap(h,"MOVE");
   runOnMainSync(()->h.board.finish());Thread.sleep(250);waitPage(h);
   if(Engine.layers(h.copy,0).length()!=1)throw new AssertionError("layer save");
-  runOnMainSync(()->h.footer.getChildAt(3).performClick());waitForIdleSync();Thread.sleep(350);
+  runOnMainSync(()->{for(int j=0;j<h.footer.getChildCount();j++)if("画笔".contentEquals(h.footer.getChildAt(j).getContentDescription())){h.footer.getChildAt(j).performClick();return;}throw new AssertionError("missing pen");});waitForIdleSync();Thread.sleep(350);
   runOnMainSync(()->{
    Board b=h.board;
    for(int j=0;j<2;j++){
