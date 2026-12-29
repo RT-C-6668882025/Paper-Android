@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.*;
 import org.json.*;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
 
 /** Reflow workspace. Original/source version references are stored as metadata and never rewritten. */
 final class PaperEditor {
@@ -37,13 +38,14 @@ final class PaperEditor {
  static final class Document {
   final File directory,assets,versions,conflicts,head,draft; 
   final String id;
-  Document(File root,String id,String title,String markdown)throws Exception{
+  Document(File root,String id,String title,String markdown)throws Exception{this(root,id,title,markdown,true);}
+  private Document(File root,String id,String title,String markdown,boolean initialize)throws Exception{
    requireId(id);this.id=id;directory=new File(root,id);
    assets=new File(directory,"assets");versions=new File(directory,"versions");conflicts=new File(directory,"conflicts");
    if(!assets.mkdirs()&&!assets.isDirectory()||!versions.mkdirs()&&!versions.isDirectory()||!conflicts.mkdirs()&&!conflicts.isDirectory())throw new IOException("cannot create document directory");
    head=new File(directory,"head.json");draft=new File(directory,"draft.json");
    synchronized(PaperEditor.class){
-    if(!head.exists()&&!new File(head.getPath()+".bak").exists()){
+    if(initialize&&!head.exists()&&!new File(head.getPath()+".bak").exists()){
       JSONObject state=new JSONObject().put("document_id",id).put("title",title).put("revision",0)
        .put("blocks",reconcile(new JSONArray(),markdown));publish(state);
     }
@@ -54,22 +56,69 @@ final class PaperEditor {
    */
   static Document fromStore(File root,PaperStore store,String workspaceId,String title,JSONArray excerptIds)throws Exception{
    if(excerptIds==null||excerptIds.length()==0)throw new IOException("没有已确认摘录");
+   Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
    JSONArray blocks=new JSONArray();HashSet<String> seen=new HashSet<>();
    for(int i=0;i<excerptIds.length();i++){
     String key=excerptIds.getString(i);if(!seen.add(key))continue;
     JSONObject src=store.getBlock(key);
     if(src==null||!workspaceId.equals(src.getString("workspace_id"))||!"confirmed".equals(src.getString("status")))throw new IOException("摘录不存在、未确认或不在当前工作区");
-    JSONArray anchors=store.getSources(key),ids=new JSONArray();
-    for(int j=0;j<anchors.length();j++)ids.put(anchors.getJSONObject(j).getString("anchor_id"));
-    for(String line:src.getString("text").split("\\n",-1)){
+    JSONArray anchors=store.getSources(key),ids=new JSONArray(),images=new JSONArray();
+    for(int j=0;j<anchors.length();j++){
+     JSONObject a=anchors.getJSONObject(j);String aid=a.getString("anchor_id");ids.put(aid);
+     JSONArray region=store.getRegionAnchor(aid);
+     // Old empty-content selections have only a region. Words-only old anchors must not be guessed.
+     if(region==null&&a.optString("original_text","").isEmpty()){
+      JSONArray rects=new JSONArray(a.getString("rects"));if(rects.length()>0)region=rects.getJSONArray(rects.length()-1);
+     }
+     if(region!=null){
+      String link=d.addSourceCrop(store,a,region);
+      JSONObject image=block(link).put("sources",new JSONArray().put(aid))
+       .put("derived_from_block",key).put("derived_from_revision",src.getLong("revision"))
+       .put("source_scope","region").put("type","image").put("source_crop",new JSONObject().put("anchor_id",aid)
+       .put("version_id",a.getString("version_id")).put("page",a.getInt("page")).put("rect",region).put("sha256",a.getString("sha256")));
+      images.put(image);
+     }
+    }
+    String text=src.getString("text");
+    if(!text.isEmpty()||images.length()==0)for(String line:text.split("\\n",-1)){
       JSONObject b=block(line).put("sources",ids).put("derived_from_block",key).put("derived_from_revision",src.getLong("revision")).put("source_scope","excerpt");blocks.put(b);
     }
+    for(int j=0;j<images.length();j++)blocks.put(images.getJSONObject(j));
    }
    if(blocks.length()==0)throw new IOException("没有可用摘录");
-   Document d=new Document(root,UUID.randomUUID().toString(),title,"");
    synchronized(PaperEditor.class){
-    JSONObject state=d.get().put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks);
+    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",workspaceId).put("revision",1).put("blocks",blocks);
     d.publish(state);return d;
+   }
+  }
+  /** Crop the immutable original using the same page renderer and rotation transform as selection. */
+  String addSourceCrop(PaperStore store,JSONObject anchor,JSONArray box)throws Exception{
+   String vid=anchor.getString("version_id");int page=anchor.getInt("page");JSONObject ver=store.getVersion(vid);
+   if(ver==null||page<0||page>=ver.getInt("page_count"))throw new IOException("来源版本或页面不可用");
+   File raw=store.openOriginal(vid);File pdf=PaperSourceView.pdf(store.appContext(),raw,ver.getString("mime"));
+   Bitmap whole=null,crop=null;
+   try{
+    int rotation;
+    try(PDDocument geometry=PDDocument.load(pdf)){rotation=geometry.getPage(page).getRotation();}
+    JSONObject meta=store.getPage(vid,page);
+    if(!meta.isNull("rotation")&&meta.getInt("rotation")!=rotation)throw new IOException("来源页面旋转已不匹配；请核对后重试");
+    RectF canonical=new RectF((float)box.getDouble(0),(float)box.getDouble(1),(float)box.getDouble(2),(float)box.getDouble(3));
+    if(canonical.isEmpty()||canonical.left<0||canonical.top<0||canonical.right>1||canonical.bottom>1)throw new IOException("来源区域非法");
+    whole=renderForCrop(pdf,page);crop=PaperRecognition.crop(whole,canonical,rotation);
+    return writeImage(crop,"来源第 "+(page+1)+" 页");
+   }finally{
+    if(crop!=null&&crop!=whole)crop.recycle();if(whole!=null)whole.recycle();
+    if(!pdf.equals(raw))pdf.delete();
+   }
+  }
+  static Bitmap renderForCrop(File pdf,int page)throws IOException{
+   ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer;
+   try{renderer=new PdfRenderer(fd);}catch(Exception e){fd.close();throw new IOException("原件无法渲染",e);}
+   try(PdfRenderer r=renderer;PdfRenderer.Page p=r.openPage(page)){
+    float scale=Math.min(3f,2600f/Math.max(p.getWidth(),p.getHeight()));
+    Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(scale*p.getWidth())),Math.max(1,Math.round(scale*p.getHeight())),Bitmap.Config.ARGB_8888);
+    try{b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;}
+    catch(RuntimeException e){b.recycle();throw e;}
    }
   }
   static JSONArray list(File root)throws Exception{
@@ -231,12 +280,14 @@ final class PaperEditor {
     BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=1;
     while(Math.max(bounds.outWidth,bounds.outHeight)/opts.inSampleSize>4096)opts.inSampleSize*=2;
     b=BitmapFactory.decodeFile(input.getPath(),opts);if(b==null)throw new IOException("图片无法打开");
-    File f=new File(assets,UUID.randomUUID().toString()+".png");
-    AtomicFile atom=new AtomicFile(f);FileOutputStream out=null;
-    try{out=atom.startWrite();if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("图片保存失败");atom.finishWrite(out);}
-    catch(IOException e){if(out!=null)atom.failWrite(out);throw e;}
-    return "![](assets/"+f.getName()+")";
+    return writeImage(b,"");
    }finally{if(b!=null)b.recycle();input.delete();}
+  }
+  String writeImage(Bitmap bitmap,String alt)throws IOException{
+   File f=new File(assets,UUID.randomUUID().toString()+".png");AtomicFile atom=new AtomicFile(f);FileOutputStream out=null;
+   try{out=atom.startWrite();if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("图片保存失败");atom.finishWrite(out);}
+   catch(IOException e){if(out!=null)atom.failWrite(out);throw e;}
+   return "!["+alt+"](assets/"+f.getName()+")";
   }
   void publish(JSONObject state)throws Exception{
    File ver=new File(versions,Long.toString(state.getLong("revision")));if(!ver.mkdirs()&&!ver.isDirectory())throw new IOException("版本目录无法创建");
@@ -376,7 +427,7 @@ final class PaperEditor {
    long[] revision={d.revision()};JSONObject draft=d.draft();
    edit.setText(draft==null?d.markdown():draft.getString("markdown"));if(draft!=null)revision[0]=draft.getLong("base_revision");
    shell.addView(edit,new LinearLayout.LayoutParams(-1,0,1));
-   ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();String[] previous={edit.getText().toString()};boolean[] applying={false};
+   ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();String[] previous={edit.getText().toString()};boolean[] applying={false},jumping={false};
    edit.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable s){
      String md=s.toString();if(!applying[0]&&!md.equals(previous[0])){undo.push(previous[0]);if(undo.size()>100)undo.removeLast();redo.clear();}
      previous[0]=md;try{d.saveDraft(revision[0],md);}catch(Exception e){header.setText("草稿保存失败："+e.getMessage());}
@@ -393,7 +444,7 @@ final class PaperEditor {
     for(int p=0;p<cursor;p++)if(md.charAt(p)=='\n')line++;
     JSONObject b=d.get().getJSONArray("blocks").getJSONObject(line);
     if(b.getJSONArray("sources").length()==0){header.setText("本行是新内容，没有直接来源");return;}
-    source.show(d,b.getString("block_id"));
+    jumping[0]=true;dialog.dismiss();source.show(d,b.getString("block_id"));
    }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row);
    LinearLayout row2=new LinearLayout(h);row2.addView(button(h,"预览 PDF",()->{try{
     File temp=new File(d.directory,"preview.pdf");render(edit.getText().toString(),d.assets,temp);preview(h,temp,0);
@@ -425,7 +476,7 @@ final class PaperEditor {
       export.export(d,choices[k]);
     }catch(Exception e){header.setText("导出失败："+e.getMessage());}}).show();
    }));shell.addView(row3);
-   dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
  static void preview(Context context,File pdf,int page)throws IOException{
