@@ -162,6 +162,9 @@ final class PaperEditorProbe {
   reopenedCrop.restore(4,2);
   require(reopenedCrop.revision()==5&&reopenedCrop.markdown().equals(rawMd)&&reopenedCrop.get().getJSONArray("blocks").getJSONObject(1).getJSONArray("annotations").length()==1,"restore exact MD, image and ink as new revision");
   require(reopenedCrop.verifyVersion(5).getLong("revision")==5,"restored output hashes");
+  String[] restoredLines=reopenedCrop.markdown().split("\\n",-1);reopenedCrop.importExternal(5,restoredLines[2]+"\n"+restoredLines[0]+"\n"+restoredLines[1]);
+  JSONArray movedFromMd=reopenedCrop.get().getJSONArray("blocks");boolean preservedMove=false;for(int i=0;i<movedFromMd.length();i++){JSONObject item=movedFromMd.getJSONObject(i);if(imageId.equals(item.getString("block_id"))){preservedMove=item.getJSONArray("annotations").getJSONObject(0).getString("annotation_id").equals(inkId)&&item.getJSONArray("sources").getString(0).equals(regionId);}}
+  require(preservedMove,"external MD unique reorder retains stable image ID and ink");
   String diff=PaperEditor.Document.diff("alpha\nbeta","alpha\ngamma");require(diff.contains("- 2 | beta")&&diff.contains("+ 2 | gamma"),"real conflict line diff");
   // Image-only selection has no text; derive a single actual image block from the rendering surrogate.
   Bitmap rawImage=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);rawImage.eraseColor(0xff00ff00);
