@@ -16,7 +16,7 @@ final class PaperIntake {
  final PaperStore store;
  String versionId,workspaceId;
  File original;
- boolean enabled,loading;
+ volatile String batchDecision="running"; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
  PaperRecognition.Page recognized;
  int rotation,recognizedPage=-1;
  final ArrayList<RectF> highlight=new ArrayList<>();
@@ -25,7 +25,7 @@ final class PaperIntake {
  PaperIntake(Home h){this.h=h;this.store=new PaperStore(h);}
  String workspace(){return h.root==null?"local":UUID.nameUUIDFromBytes(h.root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
  void clearDocument(){
-  enabled=false;loading=false;recognized=null;recognizedPage=-1;versionId=null;original=null;highlight.clear();pendingHighlight=null;pendingPage=-1;
+  batchDecision="paused";enabled=false;loading=false;inkActive=false;ink=null;recognized=null;recognizedPage=-1;versionId=null;original=null;highlight.clear();pendingHighlight=null;pendingPage=-1;
  }
  void bind(JSONObject v)throws Exception{
   versionId=v.getString("version_id");workspaceId=v.getString("workspace_id");original=new File(v.getString("local_path"));enabled=false;loading=false;recognized=null;recognizedPage=-1;highlight.clear();
@@ -34,17 +34,71 @@ final class PaperIntake {
   return store.importSource(workspace(),uri.toString(),name,mime,count,file);
  }
  boolean available(){return original!=null&&versionId!=null;}
+ void loadInk(){
+  if(!available()||!original.equals(h.copy))return;
+  final String id=versionId;final int pg=h.page,token=h.version;
+  h.work.execute(()->{try{
+   PaperInk model=PaperInk.load(store,id,pg);int rot;
+   try(PDDocument pdf=PDDocument.load(original)){rot=pdf.getPage(pg).getRotation();}
+   h.runOnUiThread(()->{if(token==h.version&&id.equals(versionId)){ink=model;rotation=rot;if(h.board!=null)h.board.invalidate();}});
+  }catch(Exception e){h.runOnUiThread(()->{if(token==h.version&&inkActive)h.msg("笔迹无法加载，请重试");});}});
+ }
+ void inkMenu(){
+  if(!available()||!original.equals(h.copy)){h.msg("请先回到原件；编辑版的旧笔迹需核对定位");return;}
+  if(ink==null){loadInk();h.msg("正在加载笔迹，请稍候");return;}
+  String[] labels={"钢笔","荧光笔","划线","整笔擦除","套索","移动选中笔迹","删除选中笔迹","撤销笔迹","重做笔迹","允许手指书写："+(ink.fingerDrawing?"是":"否"),"关闭手写模式"};
+  new AlertDialog.Builder(h).setTitle("可编辑矢量批注").setItems(labels,(d,i)->{
+   try{
+    if(i<5){enabled=false;h.select=false;h.styleSelect();inkActive=true;ink.mode=PaperInk.Mode.values()[i];if(i==1){ink.color=0x89ffcd00;ink.width=.022f;}else{ink.color=0xff142026;ink.width=.0035f;}
+     h.msg("已启用"+labels[i]+"；手指默认平移/翻页");}
+    else if(i==5){popupMoveInk();}
+    else if(i==6)ink.deleteSelected();
+    else if(i==7)ink.undo();else if(i==8)ink.redo();else if(i==9)ink.fingerDrawing=!ink.fingerDrawing;
+    else inkActive=false;
+    h.board.invalidate();
+   }catch(Exception e){h.msg("笔迹修改失败，请重开页面");}
+  }).show();
+ }
+ void popupMoveInk(){
+  final PaperInk m=ink;if(m==null)return;
+  new AlertDialog.Builder(h).setTitle("移动套索选中的笔迹").setItems(new String[]{"向左","向右","向上","向下"},(d,i)->{try{m.moveSelected(i==0?-.02f:i==1?.02f:0,i==2?-.02f:i==3?.02f:0);h.board.invalidate();}catch(Exception e){h.msg("移动失败");}}).show();
+ }
+ void batch(){
+  if(!available()||!original.equals(h.copy)){h.msg("请先回到原件");return;}
+  if(batchRunning){new AlertDialog.Builder(h).setTitle("批量识别正在执行").setItems(new String[]{"暂停并保留进度","取消任务"},(d,i)->batchDecision=i==0?"paused":"cancelled").show();return;}
+  final String vid=versionId,ws=workspaceId;
+  try{
+   JSONObject job=store.startJob(vid,"manual-batch");String jid=job.getString("job_id");
+   batchRunning=true;batchDecision="running";PaperAgentHost host=new PaperAgentHost(h,ws,vid);
+   final int from=job.getInt("next_page"),total=store.getVersion(vid).getInt("page_count");
+   new Thread(()->{
+    int page=from;
+    try{
+     for(;page<total;){
+      if(!"running".equals(batchDecision)){store.updateJob(jid,page,page,batchDecision,"user");break;}
+      JSONObject data=host.recognizePage(vid,page);
+      if(!"running".equals(batchDecision)){store.updateJob(jid,page,page,batchDecision,"user");break;}
+      store.replaceFragments(vid,page,data.getString("engine"),data.getString("engine_version"),data.getJSONArray("fragments"));
+      store.updateJob(jid,page,page+1,page+1==total?"complete":"running","");page++;
+      final int done=page;h.runOnUiThread(()->{if(vid.equals(versionId))h.msg("识别 "+done+"/"+total);});
+     }
+    }catch(Exception e){try{store.updateJob(jid,page,page,"paused","可继续");}catch(Exception ignored){}h.runOnUiThread(()->h.msg("识别已暂停，可继续"));}
+    finally{host.revoked();h.runOnUiThread(()->{batchRunning=false;recognizedPage=-1;if(enabled)load();});}
+   },"paper-recognition").start();
+   h.msg("批量识别已启动；再次点菜单可暂停或取消");
+  }catch(Exception e){batchRunning=false;h.msg("无法启动识别任务");}
+ }
  void toggle(){
   if(h.busy||h.preview==null)return;
   if(!available()){h.msg("尚未建立原件索引");return;}
   if(h.dirty||!original.equals(h.copy)){h.msg("请先另存编辑版，或从知识库回到原件再识别");return;}
-  enabled=!enabled;
+  inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();
   if(enabled){h.msg("识别模式：点词选择，再点取消；长按拖动框选；可跨页累计");load();}
   else if(h.board!=null)h.board.invalidate();
  }
  void pageChanged(){
-  recognized=null;recognizedPage=-1;loading=false;highlight.clear();
+  recognized=null;recognizedPage=-1;loading=false;ink=null;highlight.clear();
  }
  void load(){
   if(!available()||h.preview==null||h.board==null)return;

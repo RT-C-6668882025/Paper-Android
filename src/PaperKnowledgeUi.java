@@ -10,11 +10,14 @@ import java.util.*;
 /** Native knowledge browser, never stores its own copy of the authoritative block content. */
 final class PaperKnowledgeUi {
  interface OpenSource {void open(JSONObject anchor)throws Exception;}
- final Activity a;final PaperKnowledge k;final OpenSource opener;
+ interface OpenEditor {void open(String title,JSONArray confirmedIds)throws Exception;}
+ final Activity a;final PaperKnowledge k;final OpenSource opener;final OpenEditor editor;
+ final Calendar month=Calendar.getInstance();String sort="updated";
  Dialog dialog; LinearLayout body,rows; EditText query,tag; String mode="table";
  final LinkedHashSet<String> selection=new LinkedHashSet<>();
- PaperKnowledgeUi(Activity a,PaperKnowledge k,OpenSource opener){this.a=a;this.k=k;this.opener=opener;}
- static void show(Activity a,PaperKnowledge k,OpenSource opener){new PaperKnowledgeUi(a,k,opener).show();}
+ PaperKnowledgeUi(Activity a,PaperKnowledge k,OpenSource opener,OpenEditor editor){this.a=a;this.k=k;this.opener=opener;this.editor=editor;}
+ static void show(Activity a,PaperKnowledge k,OpenSource opener){new PaperKnowledgeUi(a,k,opener,null).show();}
+ static void show(Activity a,PaperKnowledge k,OpenSource opener,OpenEditor editor){new PaperKnowledgeUi(a,k,opener,editor).show();}
  int dp(int n){return (int)(n*a.getResources().getDisplayMetrics().density+.5f);}
  interface Job{void run()throws Exception;}
  void run(Job j){try{j.run();}catch(Exception e){Toast.makeText(a,"操作失败："+e.getMessage(),Toast.LENGTH_LONG).show();}}
@@ -36,7 +39,11 @@ final class PaperKnowledgeUi {
   btn(body,"学习笔记模板",()->prompt("正文","# 知识点\n\n- 规则：\n- 例题：\n- 题眼：",s->{k.note(s);refresh();}));
   btn(body,"每日笔记",()->{String date=new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(new Date());prompt("每日笔记","# "+date,s->{JSONObject b=k.note(s);k.property(PaperKnowledge.id(b),"date",date);refresh();});});
   btn(body,"合并所选为摘录卡",()->prompt("标题","",s->{k.compose(s,new ArrayList<>(selection));selection.clear();refresh();}));
+  btn(body,"所选内容 → 复习讲义",()->prompt("讲义标题","复习讲义",title->{JSONArray ids=new JSONArray(selection);if(editor!=null){dialog.dismiss();editor.open(title,ids);}else send(k.handoff(title,new ArrayList<>(selection)).getString("markdown"),"text/markdown");}));
   btn(body,"到期复习",()->review());
+  btn(body,"导出所选复习卡到 WordTok",()->prompt("词库名称","Paper 复习",name->{List<String> ids=new ArrayList<>(selection);if(ids.isEmpty()){JSONArray cards=k.reviewCards();for(int i=0;i<cards.length();i++)ids.add(cards.getJSONObject(i).getString("block_id"));}send(k.wordTokPayload(name,ids,UUID.randomUUID().toString()).toString(2),"application/json");}));
+  btn(body,"导出知识元数据（不含原件）",()->send(k.backupMetadata().toString(2),"application/json"));
+  btn(body,"恢复知识元数据",()->prompt("粘贴备份 JSON（仅恢复相同块版本；冲突拒绝）","",json->{k.restoreMetadata(new JSONObject(json));refresh();}));
   btn(body,"导出到期复习卡 CSV",()->{String data=k.exportCards(System.currentTimeMillis());Intent send=new Intent(Intent.ACTION_SEND);send.setType("text/csv");send.putExtra(Intent.EXTRA_TEXT,data);a.startActivity(Intent.createChooser(send,"导出复习卡"));});
   rows=col();body.addView(rows);refresh();dialog.show();dialog.getWindow().setLayout(-1,-1);
  });}
@@ -44,15 +51,70 @@ final class PaperKnowledgeUi {
   rows.removeAllViews();
   if(mode.equals("graph")){JSONArray g=k.graph();if(g.length()==0){rows.addView(label("暂无关联"));return;}rows.addView(new GraphView(g),new LinearLayout.LayoutParams(-1,dp(480)));return;}
   JSONArray rr=mode.equals("table")?k.search(query.getText().toString(),tag.getText().toString(),200):k.view(mode);
-  if(rr.length()==0)rows.addView(label("没有内容"));
-  String group=null;
-  for(int i=0;i<rr.length();i++){
-   JSONObject b=rr.getJSONObject(i);String id=PaperKnowledge.id(b),text=b.optString("text");
-   String newGroup=b.optString("group_name","");
-   if(!newGroup.isEmpty()&&!newGroup.equals(group)){rows.addView(label("▾ "+newGroup));group=newGroup;}
-   CheckBox check=new CheckBox(a);check.setText(text.length()>180?text.substring(0,180)+"…":text);check.setChecked(selection.contains(id));check.setOnCheckedChangeListener((v,c)->{if(c)selection.add(id);else selection.remove(id);});rows.addView(check);
-   btn(rows,"打开 · "+id.substring(0,Math.min(8,id.length())),()->detail(id));
+  if(mode.equals("table")){table(rr);return;}if(mode.equals("calendar")){calendar(rr);return;}if(mode.equals("board")){board(rr);return;}
+  outline(rr);
+ }
+ void send(String text,String mime)throws Exception{
+  if(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>700000)throw new IllegalArgumentException("分享内容过大，请按块分批导出");
+  Intent i=new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_TEXT,text);a.startActivity(Intent.createChooser(i,"分享"));
+ }
+ void checkRow(LinearLayout holder,JSONObject b,int depth)throws Exception{
+  String id=PaperKnowledge.id(b),text=b.optString("text");LinearLayout line=new LinearLayout(a);line.setPadding(dp(Math.min(10,depth)*18),0,0,0);
+  CheckBox check=new CheckBox(a);check.setContentDescription("选择内容");check.setChecked(selection.contains(id));check.setOnCheckedChangeListener((v,c)->{if(c)selection.add(id);else selection.remove(id);});line.addView(check);
+  TextView caption=label(text.length()>160?text.substring(0,160)+"…":text);caption.setMinHeight(dp(48));caption.setOnClickListener(v->run(()->detail(id)));line.addView(caption,new LinearLayout.LayoutParams(0,-2,1));holder.addView(line);
+ }
+ void outline(JSONArray rr)throws Exception{
+  HashMap<String,ArrayList<JSONObject>> children=new HashMap<>();Set<String> all=new HashSet<>();
+  for(int i=0;i<rr.length();i++)all.add(PaperKnowledge.id(rr.getJSONObject(i)));
+  for(int i=0;i<rr.length();i++){JSONObject b=rr.getJSONObject(i);String p=b.optString("parent_id","");if(!all.contains(p))p="";children.computeIfAbsent(p,c->new ArrayList<>()).add(b);}
+  renderBranch("",0,children,new HashSet<>());
+ }
+ void renderBranch(String parent,int depth,Map<String,ArrayList<JSONObject>> children,Set<String> seen)throws Exception{
+  List<JSONObject> kids=children.get(parent);if(kids==null)return;
+  for(JSONObject b:kids){String id=PaperKnowledge.id(b);if(seen.add(id)){checkRow(rows,b,depth);renderBranch(id,depth+1,children,seen);}}
+ }
+ String prop(String id,String name)throws Exception{
+  JSONArray p=k.properties(id);for(int n=0;n<p.length();n++){JSONObject row=p.getJSONObject(n);if(name.equals(row.optString("name")))return row.optString("value");}return "";
+ }
+ void table(JSONArray rr)throws Exception{
+  final ArrayList<JSONObject> items=new ArrayList<>();final Map<String,String> statuses=new HashMap<>(),dates=new HashMap<>();
+  for(int n=0;n<rr.length();n++){JSONObject b=rr.getJSONObject(n);String id=PaperKnowledge.id(b);items.add(b);statuses.put(id,prop(id,"status"));dates.put(id,prop(id,"date"));}
+  if("text".equals(sort))items.sort(Comparator.comparing(b->b.optString("text")));
+  if("status".equals(sort))items.sort(Comparator.comparing(b->statuses.get(PaperKnowledge.id(b))));
+  if("date".equals(sort))items.sort(Comparator.comparing(b->dates.get(PaperKnowledge.id(b))));
+  btn(rows,"排序："+sort,()->new AlertDialog.Builder(a).setItems(new String[]{"最近修改","正文","状态","日期"},(d,n)->run(()->{sort=new String[]{"updated","text","status","date"}[n];refresh();})).show());
+  HorizontalScrollView hsv=new HorizontalScrollView(a);TableLayout grid=new TableLayout(a);hsv.addView(grid);rows.addView(hsv);
+  TableRow head=new TableRow(a);for(String v:new String[]{"正文 / 打开","状态","日期","选择"})head.addView(label(v));grid.addView(head);
+  for(JSONObject b:items){String id=PaperKnowledge.id(b),text=b.optString("text");TableRow row=new TableRow(a);TextView content=label(text.length()>180?text.substring(0,180)+"…":text);content.setWidth(dp(260));content.setOnClickListener(v->run(()->detail(id)));row.addView(content);
+   TextView status=label(statuses.get(id).isEmpty()?"未设置":statuses.get(id));status.setMinWidth(dp(105));status.setOnClickListener(v->prompt("看板状态",statuses.get(id),x->{k.property(id,"status",x);refresh();}));row.addView(status);
+   TextView date=label(dates.get(id).isEmpty()?"设置日期":dates.get(id));date.setMinWidth(dp(125));date.setOnClickListener(v->datePicker(id));row.addView(date);
+   CheckBox select=new CheckBox(a);select.setContentDescription("选择条目");select.setChecked(selection.contains(id));select.setOnCheckedChangeListener((v,c)->{if(c)selection.add(id);else selection.remove(id);});row.addView(select);grid.addView(row);}
+ }
+ void board(JSONArray rr)throws Exception{
+  LinkedHashMap<String,List<JSONObject>> groups=new LinkedHashMap<>();
+  for(int i=0;i<rr.length();i++){JSONObject b=rr.getJSONObject(i);groups.computeIfAbsent(b.optString("group_name","未设置"),g->new ArrayList<>()).add(b);}
+  HorizontalScrollView hsv=new HorizontalScrollView(a);LinearLayout columns=new LinearLayout(a);hsv.addView(columns);rows.addView(hsv);
+  for(Map.Entry<String,List<JSONObject>> group:groups.entrySet()){
+   LinearLayout column=col();column.setBackgroundColor(0xff30445f);columns.addView(column,new LinearLayout.LayoutParams(dp(250),-2));
+   TextView name=label(group.getKey()+" · "+group.getValue().size());name.setTextColor(Color.WHITE);column.addView(name);
+   column.setOnDragListener((v,e)->{if(e.getAction()==DragEvent.ACTION_DROP){Object state=e.getLocalState();if(state instanceof String)run(()->{k.property((String)state,"status",group.getKey());refresh();});}return true;});
+   for(JSONObject b:group.getValue()){String id=PaperKnowledge.id(b);LinearLayout card=col();card.setBackgroundColor(Color.WHITE);column.addView(card,new LinearLayout.LayoutParams(-1,-2));TextView caption=label(b.optString("text"));caption.setTextColor(Color.BLACK);caption.setOnClickListener(v->run(()->detail(id)));caption.setOnLongClickListener(v->v.startDragAndDrop(ClipData.newPlainText("block",id),new View.DragShadowBuilder(v),id,0));card.addView(caption);
+    btn(card,"移动到…",()->prompt("目标状态",group.getKey(),to->{k.property(id,"status",to);refresh();}));}
   }
+ }
+ String dateString(Calendar c){return new java.text.SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(c.getTime());}
+ void datePicker(String id){Calendar now=Calendar.getInstance();new DatePickerDialog(a,(v,y,m,d)->run(()->{Calendar c=Calendar.getInstance();c.set(y,m,d);k.property(id,"date",dateString(c));refresh();}),now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH)).show();}
+ void calendar(JSONArray rr)throws Exception{
+  btn(rows,"‹ 上月",()->{month.add(Calendar.MONTH,-1);refresh();});rows.addView(label(new java.text.SimpleDateFormat("yyyy 年 MM 月",Locale.ROOT).format(month.getTime())));btn(rows,"下月 ›",()->{month.add(Calendar.MONTH,1);refresh();});
+  HashMap<String,List<JSONObject>> byDate=new HashMap<>();for(int i=0;i<rr.length();i++){JSONObject b=rr.getJSONObject(i);byDate.computeIfAbsent(b.optString("group_name"),x->new ArrayList<>()).add(b);}
+  TableLayout grid=new TableLayout(a);grid.setStretchAllColumns(true);rows.addView(grid);TableRow weekdays=new TableRow(a);for(String day:new String[]{"日","一","二","三","四","五","六"})weekdays.addView(label(day));grid.addView(weekdays);
+  Calendar cursor=(Calendar)month.clone();cursor.set(Calendar.DAY_OF_MONTH,1);cursor.add(Calendar.DAY_OF_MONTH,1-cursor.get(Calendar.DAY_OF_WEEK));int activeMonth=month.get(Calendar.MONTH);
+  for(int w=0;w<6;w++){TableRow row=new TableRow(a);for(int n=0;n<7;n++){final String date=dateString(cursor);final List<JSONObject> day=byDate.getOrDefault(date,Collections.emptyList());TextView cell=label(cursor.get(Calendar.MONTH)==activeMonth?(cursor.get(Calendar.DAY_OF_MONTH)+(day.isEmpty()?"":"\n"+day.size()+"项")):"");cell.setMinHeight(dp(58));cell.setGravity(Gravity.CENTER);cell.setBackgroundColor(day.isEmpty()?0xffdddddd:0xffaac9ef);cell.setTextColor(Color.BLACK);if(cursor.get(Calendar.MONTH)==activeMonth)cell.setOnClickListener(v->run(()->showDate(date,day)));row.addView(cell,new TableRow.LayoutParams(0,-2,1));cursor.add(Calendar.DAY_OF_MONTH,1);}grid.addView(row);}
+ }
+ void showDate(String date,List<JSONObject> day)throws Exception{
+  LinearLayout c=col();for(JSONObject b:day)btn(c,b.optString("text"),()->detail(PaperKnowledge.id(b)));
+  btn(c,"新建当天笔记",()->prompt(date,"# "+date,s->{JSONObject b=k.note(s);k.property(PaperKnowledge.id(b),"date",date);refresh();}));
+  btn(c,"将所选块安排在当天",()->{for(String id:selection)k.property(id,"date",date);refresh();});new AlertDialog.Builder(a).setTitle(date).setView(c).setPositiveButton("关闭",null).show();
  }
  void detail(String id)throws Exception{
   JSONObject b=k.block(id);LinearLayout c=col();c.addView(label(b.optString("text")));JSONArray t=k.tags(id),p=k.properties(id);c.addView(label("标签 "+t));c.addView(label("属性 "+p));

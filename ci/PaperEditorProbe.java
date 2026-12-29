@@ -48,6 +48,38 @@ final class PaperEditorProbe {
   java.util.Set<String> entries=new java.util.HashSet<>();
   try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundle.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)entries.add(entry.getName());}
   require(entries.contains("document.md")&&entries.contains("document.pdf")&&entries.contains("state.json")&&entries.stream().anyMatch(s->s.startsWith("assets/")),"portable bundle");
+  PaperStore store=new PaperStore(context,"editor-probe-"+UUID.randomUUID()+".db");
+  JSONObject origin=store.importSource("w","synthetic://source","source.txt","text/plain",1,new ByteArrayInputStream("source text".getBytes(StandardCharsets.UTF_8)));
+  String sourceVer=origin.getString("version_id");
+  JSONObject anchor=store.saveAnchor(sourceVer,0,new JSONArray().put(new JSONArray().put(.1).put(.1).put(.4).put(.2)),"source text","source text",0,11);
+  String anchorId=anchor.getString("anchor_id");
+  JSONObject excerpt=store.createDraft("w","human","source text\nsecond",new JSONArray().put(anchorId));
+  String excerptId=excerpt.getString("block_id");store.confirmBlock(excerptId,excerpt.getLong("revision"),UUID.randomUUID().toString());
+  PaperEditor.Document derived=PaperEditor.Document.fromStore(root,store,"w","derived",new JSONArray().put(excerptId));
+  require(derived.revision()==1,"derived revision");
+  JSONObject mapped=derived.get().getJSONArray("blocks").getJSONObject(0);
+  String mappedId=mapped.getString("block_id");
+  require(mapped.getString("derived_from_block").equals(excerptId)&&mapped.getJSONArray("sources").getString(0).equals(anchorId),"stored anchor provenance");
+  derived.updateAnchoredBlock(1,mappedId,"corrected derivative");
+  require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"source authority not rewritten");
+  derived.importExternal(1,"source text\nsecond from external");
+  require(derived.revision()==3&&derived.markdown().equals("corrected derivative\nsecond from external"),"non-overlap three-way merge");
+  mapped=derived.get().getJSONArray("blocks").getJSONObject(0);
+  require(mapped.getString("block_id").equals(mappedId)&&mapped.getJSONArray("sources").getString(0).equals(anchorId),"source after anchored merge");
+  try{derived.importExternal(1,"conflicting edit\nsecond");throw new AssertionError("overlapping edit accepted");}catch(PaperEditor.Conflict expected){}
+  require(derived.revision()==3&&derived.listConflicts().length()==1,"overlap saved for comparison, latest unchanged");
+  require(PaperEditor.Document.list(root).length()>=2,"composer reopening library");
+  PaperEditor.Document reopened=new PaperEditor.Document(root,derived.id,"ignored","ignored");
+  require(reopened.markdown().equals(derived.markdown()),"reopen derives current saved revision");
+  require(reopened.getSources(store,mappedId).getJSONObject(0).getString("anchor_id").equals(anchorId),"authoritative source lookup");
+  reopened.saveDraft(3,"unsaved human correction");require(reopened.applyPatch(3,"editor-unsaved",mappedId,"agent premature").getString("reason").equals("unsaved_human_draft"),"human draft protected");
+  require(reopened.draft().getString("markdown").equals("unsaved human correction"),"draft retained");new android.util.AtomicFile(reopened.draft).delete();
+  JSONObject applied=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(applied.getString("status").equals("applied")&&reopened.revision()==4,"direct block patch");
+  JSONObject replay=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(replay.getBoolean("replayed")&&reopened.revision()==4,"operation replay");
+  require(reopened.applyPatch(3,"editor-stale",mappedId,"agent stale").getString("status").equals("conflict")&&reopened.revision()==4,"stale patch rejected");
+  reopened.restore(4,3);require(reopened.applyPatch(3,"editor-op",mappedId,"agent corrected").getBoolean("replayed")&&reopened.revision()==5,"replay remains durable after restore");
+  require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"agent patch did not mutate source excerpt");
+  store.close();
   File original=new File(root,"original.pdf");
   try(PDDocument doc=new PDDocument()){com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(p);try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream stream=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,p)){stream.beginText();stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,16);stream.newLineAtOffset(40,700);stream.showText("hello");stream.endText();}doc.save(original);}
   File candidate=new File(root,"guarded.pdf");PaperPdfEdit.Preview result=PaperPdfEdit.preview(original,0,0,"hello","world",new android.graphics.RectF(.05f,.08f,.24f,.16f),candidate);require(result.changedPixels>0,"safe original replacement");

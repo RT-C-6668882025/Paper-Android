@@ -130,6 +130,83 @@ final class PaperKnowledge {
   }finally{db.endTransaction();}
  }
  JSONArray history(String id)throws Exception{block(id);return read("SELECT rating,at,event_id FROM knowledge_review_log WHERE block_id=? ORDER BY at",id);}
+ /** A fresh WordTok compose payload; no replacement or remote write is authorized. */
+ JSONObject wordTokPayload(String name, List<String> ids,String operationId)throws Exception{
+  clean(name,240);clean(operationId,100);if(!operationId.matches("[A-Za-z0-9_.:-]{1,100}"))throw new IllegalArgumentException("Invalid operation ID");
+  LinkedHashSet<String> selected=new LinkedHashSet<>(ids);
+  if(selected.isEmpty()||selected.size()>500)throw new IllegalArgumentException("请选择 1–500 张复习卡");
+  JSONArray pages=new JSONArray(),entries=new JSONArray();
+  for(String id:selected){
+   JSONObject b=block(id);JSONArray cards=read("SELECT prompt FROM knowledge_reviews WHERE block_id=?",id);
+   if(cards.length()==0)throw new IllegalArgumentException("尚未创建复习卡："+id);
+   JSONArray blocks=new JSONArray()
+    .put(wordTokBlock(id+"-question","问题",cards.getJSONObject(0).getString("prompt"),true))
+    .put(wordTokBlock(id+"-answer","答案",b.getString("text"),false))
+    .put(wordTokBlock(id+"-source","来源",sourceLabel(id),false));
+   entries.put(new JSONObject().put("id",id).put("layout","reading").put("in_whitelist",true).put("blocks",blocks));
+   if(entries.length()==25){pages.put(new JSONObject().put("id","paper-"+operationId+"-"+pages.length()).put("entries",entries));entries=new JSONArray();}
+  }
+  if(entries.length()>0)pages.put(new JSONObject().put("id","paper-"+operationId+"-"+pages.length()).put("entries",entries));
+  JSONObject result=new JSONObject().put("name",name).put("operation_id",operationId).put("pages",pages);
+  if(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>950000)throw new IllegalArgumentException("超过 WordTok 单请求容量，请分批导出");
+  return result;
+ }
+ private JSONObject wordTokBlock(String id,String label,String text,boolean visible)throws Exception{return new JSONObject().put("id",id).put("label",label).put("text",text).put("format","text").put("initially_visible",visible);}
+ JSONArray reviewCards()throws Exception{return read("SELECT r.*, b.text AS answer FROM knowledge_reviews r JOIN blocks b ON b.block_id=r.block_id WHERE b.workspace_id=? AND b.status='confirmed' ORDER BY r.due",workspace);}
+ String sourceLabel(String id)throws Exception{
+  JSONArray src=sources(id);if(src.length()==0)return "人工笔记 · Paper "+id;
+  StringBuilder out=new StringBuilder("Paper "+id);
+  for(int i=0;i<src.length();i++){JSONObject a=src.getJSONObject(i);out.append("\n").append(a.optString("name","原件")).append(" · p.").append(a.getInt("page")+1).append(" · ").append(a.getString("anchor_id"));}
+  return out.toString();
+ }
+ /** Markdown handoff carries explicit origin IDs; the receiving editor attaches IDs to exact line blocks. */
+ JSONObject handoff(String title,List<String> ids)throws Exception {
+  if(ids.isEmpty()||ids.size()>50)throw new IllegalArgumentException("Choose 1–50 excerpts");
+  JSONArray lines=new JSONArray(),lineSources=new JSONArray();
+  lines.put("# "+clean(title,240));lineSources.put(new JSONArray());
+  for(String id:new LinkedHashSet<>(ids)){
+   JSONObject b=block(id);JSONArray a=sources(id),refs=new JSONArray();
+   for(int i=0;i<a.length();i++)refs.put(a.getJSONObject(i).getString("anchor_id"));
+   lines.put("");lineSources.put(new JSONArray());
+   for(String line:b.getString("text").split("\n",-1)){lines.put(line);lineSources.put(new JSONArray(refs.toString()));}
+   lines.put("> "+sourceLabel(id).replace("\n"," | "));lineSources.put(new JSONArray(refs.toString()));
+  }
+  StringBuilder md=new StringBuilder();for(int i=0;i<lines.length();i++){if(i>0)md.append('\n');md.append(lines.getString(i));}
+  return new JSONObject().put("title",title).put("markdown",md.toString()).put("line_sources",lineSources);
+ }
+ /** Metadata-only export. IDs/revisions bind the backup to PaperStore; body/originals require a workspace backup. */
+ JSONObject backupMetadata()throws Exception{
+  JSONObject out=new JSONObject().put("schema",1).put("workspace",workspace);
+  out.put("blocks",read("SELECT block_id,revision FROM blocks WHERE workspace_id=? AND status='confirmed' ORDER BY block_id",workspace));
+  String scope=" JOIN blocks b ON b.block_id=t.block_id WHERE b.workspace_id=? AND b.status='confirmed'";
+  for(String table:new String[]{"knowledge_tags","knowledge_props","knowledge_reviews","knowledge_review_log"})out.put(table,read("SELECT t.* FROM "+table+" t"+scope,workspace));
+  out.put("knowledge_links",graph());
+  out.put("knowledge_derivations",read("SELECT d.* FROM knowledge_derivations d JOIN blocks a ON a.block_id=d.child_id JOIN blocks b ON b.block_id=d.parent_id WHERE a.workspace_id=? AND b.workspace_id=? AND a.status='confirmed' AND b.status='confirmed'",workspace,workspace));
+  return out;
+ }
+ /** Merge restores missing metadata; refuses stale/missing blocks and conflicting existing records. Atomic on all failures. */
+ void restoreMetadata(JSONObject backup)throws Exception{
+  if(backup.getInt("schema")!=1||!workspace.equals(backup.getString("workspace")))throw new IllegalArgumentException("备份与工作区不匹配");
+  String[] tables={"knowledge_tags","knowledge_props","knowledge_reviews","knowledge_review_log","knowledge_links","knowledge_derivations"};
+  String[][] keys={{"block_id","tag"},{"block_id","name"},{"block_id"},{"event_id"},{"from_id","to_id","kind"},{"child_id","parent_id","parent_revision"}};
+  Set<String> permitted=new HashSet<>();db.beginTransaction();try{
+   JSONArray manifest=backup.getJSONArray("blocks");
+   for(int i=0;i<manifest.length();i++){JSONObject m=manifest.getJSONObject(i);String id=m.getString("block_id");if(block(id).getLong("revision")!=m.getLong("revision"))throw new IllegalStateException("块版本不同，未恢复："+id);permitted.add(id);}
+   for(int t=0;t<tables.length;t++){
+    JSONArray rows=backup.getJSONArray(tables[t]);for(int i=0;i<rows.length();i++){
+     JSONObject row=rows.getJSONObject(i);ContentValues values=new ContentValues();Iterator<String> it=row.keys();
+     while(it.hasNext()){String col=it.next();Object value=row.get(col);if(col.equals("block_id")||col.endsWith("_id")&&!col.equals("event_id"))if(!permitted.contains(String.valueOf(value)))throw new SecurityException("备份包含未授权块");
+      if(value instanceof Number){if(value instanceof Double||value instanceof Float)values.put(col,((Number)value).doubleValue());else values.put(col,((Number)value).longValue());}else if(value instanceof String)values.put(col,(String)value);else throw new IllegalArgumentException("非法备份字段");}
+     StringBuilder where=new StringBuilder();String[] args=new String[keys[t].length];for(int n=0;n<args.length;n++){if(n>0)where.append(" AND ");where.append(keys[t][n]).append("=?");args[n]=row.getString(keys[t][n]);}
+     JSONArray existing=read("SELECT * FROM "+tables[t]+" WHERE "+where,args);
+     if(existing.length()==0)db.insertOrThrow(tables[t],null,values);else{
+      JSONObject prior=existing.getJSONObject(0);Iterator<String> fields=row.keys();while(fields.hasNext()){String f=fields.next();if(!prior.has(f)||!String.valueOf(prior.get(f)).equals(String.valueOf(row.get(f))))throw new IllegalStateException("元数据冲突，未恢复："+tables[t]);}
+     }
+    }
+   }
+   db.setTransactionSuccessful();
+  }finally{db.endTransaction();}
+ }
  String exportCards(long now)throws Exception{
   JSONArray cards=due(now);StringBuilder csv=new StringBuilder("front,back,source_ids\r\n");
   for(int i=0;i<cards.length();i++){JSONObject r=cards.getJSONObject(i);csv.append(quote(r.getString("prompt"))).append(",").append(quote(r.getString("answer"))).append(",").append(quote(sources(r.getString("block_id")).toString())).append("\r\n");}

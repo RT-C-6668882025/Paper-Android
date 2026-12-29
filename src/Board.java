@@ -102,6 +102,7 @@ final class Board extends View {
   layoutPage();paint.setStyle(Paint.Style.FILL);paint.setColor(0x11000000);
   for(int i=1;i<=3;i++)c.drawRoundRect(page.left-i,page.top,page.right+i,page.bottom+2*i,3,3,paint);
   paint.setColor(Color.WHITE);c.drawBitmap(paper,null,page,paint);
+  if(!h.editing&&h.intake.ink!=null&&h.intake.original!=null&&h.intake.original.equals(h.copy))h.intake.ink.draw(c,page,h.intake.rotation);
   c.save();c.translate(page.left,page.top);c.scale(s,s);
   if(!h.editing&&h.select){
    for(Hit hit:hits){
@@ -132,6 +133,10 @@ final class Board extends View {
  public boolean performClick(){super.performClick();return true;}
  public boolean onTouchEvent(MotionEvent e){
   if(paper==null||h.busy)return true;
+  if(!h.editing&&h.intake.inkActive&&h.intake.ink!=null){
+   try{if(h.intake.ink.handle(e,page,h.intake.rotation)){invalidate();return true;}}
+   catch(Exception failure){h.msg("笔迹保存失败，请重新加载原件");h.intake.inkActive=false;h.intake.loadInk();invalidate();return true;}
+  }
   int k=e.getActionMasked();float px=e.getX(),py=e.getY();
   float u=(px-page.left)/s,v=(py-page.top)/s;
   if(k==0){intakeLong=false;intakeDrag=null;multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
