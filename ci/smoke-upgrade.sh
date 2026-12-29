@@ -2,9 +2,24 @@
 set -euo pipefail
 mkdir -p smoke-evidence
 failed=0
+appearance_active=0
+old_show_ime=""
+restore_appearance() {
+  local restore_failed=0
+  adb shell cmd uimode night no || restore_failed=1
+  adb shell settings put system font_scale 1.0 || restore_failed=1
+  if [[ "$old_show_ime" = "null" || -z "$old_show_ime" ]]; then
+    adb shell settings delete secure show_ime_with_hard_keyboard || restore_failed=1
+  else
+    adb shell settings put secure show_ime_with_hard_keyboard "$old_show_ime" || restore_failed=1
+  fi
+  if [[ "$restore_failed" = 0 ]]; then appearance_active=0; fi
+  return "$restore_failed"
+}
 # Preserve all independent acceptance phases even when one fails. Every failed
 # phase still rejects the job, and setup/install failures can never be ignored.
 capture() {
+  if [[ "$appearance_active" = 1 ]]; then restore_appearance || true; fi
   adb logcat -d -b crash > smoke-evidence/crashes.txt || true
   adb shell dumpsys package studio.paper.workspace > smoke-evidence/package.txt || true
   adb logcat -d -s PaperProbe:I -v raw | tee smoke-evidence/final-module-log.txt || true
@@ -58,6 +73,15 @@ if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ]; then
   if stage_result instrument smoke-evidence/tablet-review.txt PAPER_TABLET_REVIEW_OK -e tablet_review true; then echo PAPER_TABLET_PHASE_OK; fi
   adb shell wm size reset
   adb shell wm density reset
+  adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
+  old_show_ime=$(adb shell settings get secure show_ime_with_hard_keyboard | tr -d "\r")
+  appearance_active=1
+  adb shell cmd uimode night yes
+  adb shell settings put system font_scale 1.35
+  adb shell settings put secure show_ime_with_hard_keyboard 1
+  adb shell am force-stop studio.paper.workspace
+  if stage_result instrument smoke-evidence/ui-appearance.txt PAPER_UI_APPEARANCE_OK -e ui_appearance true; then echo PAPER_APPEARANCE_PHASE_OK; fi
+  if ! restore_appearance; then failed=1; fi
   adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
 fi
 exit "$failed"

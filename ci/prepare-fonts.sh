@@ -21,5 +21,6 @@ pin_download "$wheel" f412604ccbeee81b091b420272841e5ec5ef68967a9790e80bffd0e30b
 PYTHONPATH="$wheel" python3 ci/static-font.py "$work/source.ttf" "$fonts/PaperSansSC-Regular.ttf.tmp"
 mv "$fonts/PaperSansSC-Regular.ttf.tmp" "$fonts/PaperSansSC-Regular.ttf"
 cp "$work/OFL.txt" "$fonts/OFL-NotoSansSC.txt"
-printf '%s\n' 'Paper Sans SC is a modified Regular (weight 400) static TrueType instance of Noto Sans SC. Renamed to avoid any reserved font name. Upstream source: google/fonts commit d50d12f162efc7bde4ce60f64b03949c56c9f317. License: SIL Open Font License 1.1 (see OFL-NotoSansSC.txt).' > "$fonts/FONT-SOURCE.txt"
+printf '%s\n' 'Paper Sans SC is a modified Regular (weight 400) static TrueType instance of Noto Sans SC. Renamed to avoid any reserved font name. Shared Unicode aliases have dedicated glyph IDs with identical outlines and metrics for exact PDF text extraction. Upstream source: google/fonts commit d50d12f162efc7bde4ce60f64b03949c56c9f317. License: SIL Open Font License 1.1 (see OFL-NotoSansSC.txt).' > "$fonts/FONT-SOURCE.txt"
+printf '%s  %s\n' c970c1f869945f7e5a2621d8dd8521d6c6493e28356a63d771282d9c4e40b2cf "$fonts/PaperSansSC-Regular.ttf" | sha256sum -c -
 sha256sum "$fonts/PaperSansSC-Regular.ttf"
