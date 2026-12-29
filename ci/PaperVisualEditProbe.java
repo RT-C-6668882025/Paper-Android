@@ -14,7 +14,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper;
 final class PaperVisualEditProbe {
  static final String ORIGINAL="I want to learn English";
  static final String EDITED="I need to learn English";
- static final String EDITED_AGAIN="I wish to learn English";
+ static final String EDITED_AGAIN="I learn English";
  static final String NEIGHBOR="Neighbor content must remain unchanged.";
  static void require(boolean ok,String what){if(!ok)throw new AssertionError("PaperVisualEdit: "+what);}
  static void draw(PDPageContentStream out,String text,float x,float y,PDType1Font font)throws Exception{
@@ -60,7 +60,7 @@ final class PaperVisualEditProbe {
    String text=extracted(candidate);require(text.contains(EDITED)&&!text.contains(ORIGINAL)&&text.contains(NEIGHBOR),"full new sentence and untouched neighbor "+count);
    Board.Hit after=visual(candidate,EDITED);require(after.runIds.size()==1,"new sentence indexed as one continuous line");
    File second=new File(root,count+"-second.pdf");PaperPdfEdit.preview(candidate,0,after,EDITED_AGAIN,second);
-   require(extracted(second).contains(EDITED_AGAIN)&&extracted(second).contains(NEIGHBOR),"continuous edit second pass "+count);
+   require(extracted(second).contains(EDITED_AGAIN)&&extracted(second).contains(NEIGHBOR),"continuous length-changing edit second pass "+count);
    File overflow=new File(root,count+"-overflow.pdf");boolean rejected=false;
    try{PaperPdfEdit.preview(source,0,group,ORIGINAL+" overflowing outside the selected line",overflow);}catch(java.io.IOException expected){rejected=true;}
    require(rejected&&!overflow.exists(),"overflow rejected by rendered region guard "+count);
