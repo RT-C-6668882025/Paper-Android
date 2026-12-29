@@ -16,7 +16,7 @@ final class PaperIntake {
  final PaperStore store;
  String versionId,workspaceId;
  File original;
- int selectionMode=0; volatile String batchDecision="running"; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
+ int selectionMode=0; PaperRecognitionBatch.Control batchControl; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
  PaperRecognition.Page recognized;
  int rotation,recognizedPage=-1;
  final ArrayList<RectF> highlight=new ArrayList<>();
@@ -25,10 +25,15 @@ final class PaperIntake {
  PaperIntake(Home h){this.h=h;this.store=new PaperStore(h);}
  String workspace(){return h.root==null?h.prefs.getString("managed_ws","local"):UUID.nameUUIDFromBytes(h.root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
  void clearDocument(){
-  batchDecision="paused";enabled=false;loading=false;inkActive=false;ink=null;recognized=null;recognizedPage=-1;versionId=null;original=null;highlight.clear();pendingHighlight=null;pendingPage=-1;
+  if(batchControl!=null)batchControl.pause();batchControl=null;batchRunning=false;enabled=false;loading=false;inkActive=false;ink=null;recognized=null;recognizedPage=-1;versionId=null;original=null;highlight.clear();pendingHighlight=null;pendingPage=-1;
  }
  void bind(JSONObject v)throws Exception{
   versionId=v.getString("version_id");workspaceId=v.getString("workspace_id");original=new File(v.getString("local_path"));enabled=false;loading=false;recognized=null;recognizedPage=-1;highlight.clear();
+ }
+ File displayFile(JSONObject v,File candidate)throws Exception{
+  String id=v.getString("version_id");File raw=store.openOriginal(id);if("application/pdf".equals(v.getString("mime")))return raw;
+  File saved=store.openRendition(id);if(saved!=null)return saved;
+  if(candidate==null)throw new IOException("原始版本缺少固定渲染版");store.saveRendition(id,candidate);saved=store.openRendition(id);if(saved==null)throw new IOException("固定渲染未保存");return saved;
  }
  JSONObject preserve(Uri uri,String name,String mime,File file,int count)throws Exception{
   return store.importSource(workspace(),uri.toString(),name,mime,count,file);
@@ -65,28 +70,21 @@ final class PaperIntake {
  }
  void batch(){
   if(!available()||!original.equals(h.copy)){h.msg("请先回到原件");return;}
-  if(batchRunning){new AlertDialog.Builder(h).setTitle("批量识别正在执行").setItems(new String[]{"暂停并保留进度","取消任务"},(d,i)->batchDecision=i==0?"paused":"cancelled").show();return;}
-  final String vid=versionId,ws=workspaceId;
+  if(loading){h.msg("当前页正在识别，请稍候");return;}
+  if(batchRunning){new AlertDialog.Builder(h).setTitle("批量识别正在执行").setItems(new String[]{"暂停并保留进度","取消任务"},(d,i)->{PaperRecognitionBatch.Control c=batchControl;if(c!=null){if(i==0)c.pause();else c.cancel();}}).show();return;}
+  final String vid=versionId;
   try{
    JSONObject job=store.startJob(vid,"manual-batch");String jid=job.getString("job_id");
-   batchRunning=true;batchDecision="running";PaperAgentHost host=new PaperAgentHost(h,ws,vid);
-   final int from=job.getInt("next_page"),total=store.getVersion(vid).getInt("page_count");
+   final PaperRecognitionBatch.Control control=new PaperRecognitionBatch.Control();batchControl=control;batchRunning=true;
    new Thread(()->{
-    int page=from;
     try{
-     for(;page<total;){
-      if(!"running".equals(batchDecision)){store.updateJob(jid,page,page,batchDecision,"user");break;}
-      JSONObject data=host.recognizePage(vid,page);
-      if(!"running".equals(batchDecision)){store.updateJob(jid,page,page,batchDecision,"user");break;}
-      store.replaceFragments(vid,page,data.getString("engine"),data.getString("engine_version"),data.getJSONArray("fragments"));
-      store.updateJob(jid,page,page+1,page+1==total?"complete":"running","");page++;
-      final int done=page;h.runOnUiThread(()->{if(vid.equals(versionId))h.msg("识别 "+done+"/"+total);});
-     }
-    }catch(Exception e){try{store.updateJob(jid,page,page,"paused","可继续");}catch(Exception ignored){}h.runOnUiThread(()->h.msg("识别已暂停，可继续"));}
-    finally{host.revoked();h.runOnUiThread(()->{batchRunning=false;recognizedPage=-1;if(enabled)load();});}
+     PaperRecognitionBatch.Result result=PaperRecognitionBatch.run(store,jid,control,progress->{final int done=progress.nextPage,total=progress.total;h.runOnUiThread(()->{if(vid.equals(versionId)&&batchControl==control)h.msg("识别 "+done+"/"+total);});});
+     final String label=result.state;h.runOnUiThread(()->{if(batchControl==control)h.msg("complete".equals(label)?"批量识别完成":("cancelled".equals(label)?"批量识别已取消":"批量识别已暂停"));});
+    }catch(Exception e){h.runOnUiThread(()->{if(batchControl==control)h.msg("识别已暂停，可继续");});}
+    finally{h.runOnUiThread(()->{if(batchControl==control){batchControl=null;batchRunning=false;recognizedPage=-1;if(enabled)load();}});}
    },"paper-recognition").start();
    h.msg("批量识别已启动；再次点菜单可暂停或取消");
-  }catch(Exception e){batchRunning=false;h.msg("无法启动识别任务");}
+  }catch(Exception e){batchRunning=false;batchControl=null;h.msg("无法启动识别任务");}
  }
  void toggle(){
   if(h.busy||h.preview==null)return;
@@ -103,6 +101,7 @@ final class PaperIntake {
  void load(){
   if(!available()||h.preview==null||h.board==null)return;
   if(loading||recognizedPage==h.page)return;
+  if(batchRunning){h.msg("批量识别中，完成或暂停后可点选本页");return;}
   if(!original.equals(h.copy)){enabled=false;return;}
   final int rev=h.version, pg=h.page; final String vid=versionId,ws=workspaceId; final File f=original;
   final Bitmap bmp=h.preview;
@@ -111,7 +110,9 @@ final class PaperIntake {
    try{
     int rot;
     try(PDDocument doc=PDDocument.load(f)){rot=doc.getPage(pg).getRotation();}
+    h.runOnUiThread(()->{if(rev==h.version&&vid.equals(versionId))rotation=rot;});
     PaperRecognition.Page data=PaperRecognition.read(f,pg,bmp,true);
+    android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();try{
     store.setPageGeometry(vid,pg,new JSONArray().put(data.cropX).put(data.cropY).put(data.cropX+data.cropWidth).put(data.cropY+data.cropHeight),data.rotation,new JSONArray().put(1.0/data.cropWidth).put(0).put(0).put(-1.0/data.cropHeight).put(-data.cropX/data.cropWidth).put(1.0+data.cropY/data.cropHeight));
     JSONArray fr=new JSONArray();
     for(PaperRecognition.Word word:data.words){
@@ -120,7 +121,7 @@ final class PaperIntake {
       .put("confidence",Float.isNaN(word.confidence)||word.confidence<0?JSONObject.NULL:word.confidence).put("rects",coords);
      fr.put(item);
     }
-    store.replaceFragments(vid,pg,"hybrid","1",fr);
+    store.replaceFragments(vid,pg,"hybrid","1",fr);store.replacePageLayout(vid,pg,data.layoutJson(vid));db.setTransactionSuccessful();}finally{db.endTransaction();}
     ArrayList<RectF> selected=readHighlights(vid,pg,ws);
     h.runOnUiThread(()->{
      if(rev!=h.version||!vid.equals(versionId))return;
@@ -182,7 +183,7 @@ final class PaperIntake {
   new AlertDialog.Builder(h).setTitle("识别选区方式").setSingleChoiceItems(new String[]{"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"},selectionMode,(d,i)->{selectionMode=i;d.dismiss();h.msg("已设置选区方式");}).setNegativeButton("关闭",null).show();
  }
  void dragSelect(RectF box,List<PointF> displayed){
-  if(recognized==null){h.msg("请等待识别完成");return;}
+  if(recognized==null){if(loading){h.msg("请等待识别完成");return;}RectF r=canonical(box);if(r.width()<.004f||r.height()<.004f){h.msg("请框选有效图像区域");return;}List<PointF> p=null;if(selectionMode==2&&displayed!=null&&displayed.size()>=3){p=new ArrayList<>();for(PointF pt:displayed){RectF c=canonical(new RectF(pt.x,pt.y,pt.x,pt.y));p.add(new PointF(c.centerX(),c.centerY()));}}add(Collections.emptyList(),r,false,p);h.msg("原图区域已选，识别结果需手动校对");return;}
   if(selectionMode==0&&displayed!=null&&displayed.size()>=2){
    PointF a=displayed.get(0),b=displayed.get(displayed.size()-1);
    RectF ar=canonical(new RectF(a.x,a.y,a.x,a.y)),br=canonical(new RectF(b.x,b.y,b.x,b.y));
@@ -217,9 +218,10 @@ final class PaperIntake {
     if(region!=null)rects.put(rect(region));
     String originalText=text.toString();
     StringBuilder context=new StringBuilder();if(snapshot!=null&&snapshot.index==pg)for(PaperRecognition.Word w:snapshot.words){if(context.length()>0)context.append(' ');context.append(w.text);if(context.length()>5000)break;}
-    JSONObject a=store.saveAnchor(vid,pg,rects,originalText,context.toString(),-1,-1);
+    JSONArray points=null;if(polygon!=null&&polygon.size()>=3){points=new JSONArray();for(PointF pt:polygon)points.put(new JSONArray().put(pt.x).put(pt.y));}
+    android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();try{
+    JSONObject a=region==null?store.saveAnchor(vid,pg,rects,originalText,context.toString(),-1,-1):store.saveRegionAnchor(vid,pg,rects,originalText,context.toString(),-1,-1,rect(region),points);
     String aid=a.getString("anchor_id");
-    if(region!=null){store.markRegionAnchor(aid,rect(region));if(polygon!=null&&polygon.size()>=3){JSONArray points=new JSONArray();for(PointF pt:polygon)points.put(new JSONArray().put(pt.x).put(pt.y));store.markRegionPolygon(aid,points);}}
     JSONArray blocks=store.listBlocks(ws,false);
     JSONObject old=null;
     for(int j=0;j<blocks.length();j++){
@@ -230,6 +232,7 @@ final class PaperIntake {
     }
     if(old!=null){if(toggle)store.removeDraft(old.getString("block_id"),old.getLong("revision"),UUID.randomUUID().toString());}
     else store.createDraft(ws,"human",originalText,new JSONArray().put(aid));
+    db.setTransactionSuccessful();}finally{db.endTransaction();}
     ArrayList<RectF> selected=readHighlights(vid,pg,ws);
     h.runOnUiThread(()->{if(h.version==ui){highlight.clear();highlight.addAll(selected);h.board.invalidate();h.msg(oldMessage(toggle,originalText));}});
    }catch(Exception e){h.runOnUiThread(()->h.msg("选择失败，原件未改变："+e.getClass().getSimpleName()));}

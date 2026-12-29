@@ -12,7 +12,7 @@ import java.util.zip.*;
 
 /** Portable, strictly scoped source-workspace archive. Never executes archived SQL. */
 final class PaperStoreArchive {
- static final int FORMAT=3;
+ static final int FORMAT=5;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
  static final int MAX_ENTRIES=10000;
  static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
@@ -26,8 +26,11 @@ final class PaperStoreArchive {
   add("workspaces","workspace_id=?","workspace_id created_at");
   add("sources","workspace_id=?","source_id workspace_id uri");
   add("versions","workspace_id=?","version_id source_id workspace_id uri name mime sha256 local_path page_count byte_count created_at");
+  add("renditions",V,"version_id sha256 local_path byte_count created_at");
   add("pages",V,"version_id page page_id crop rotation transform");
   add("fragments",V,"fragment_id version_id page engine engine_version original_text confidence reading_order rects");
+  add("page_layout",V,"layout_id version_id page kind parent_id reading_order rects raw_text quality fallback polygon metadata");
+  add("page_layout_words","layout_id IN (SELECT layout_id FROM page_layout WHERE "+V+")","layout_id fragment_id word_order");
   add("anchors",V,"anchor_id version_id page rects original_text context char_start char_end offset_encoding");
   add("anchor_regions",A,"anchor_id rect");
   add("anchor_polygons",A,"anchor_id points");
@@ -65,7 +68,7 @@ final class PaperStoreArchive {
       default:throw new IOException("Unsupported database value: "+t+"."+k);
      }
     }
-    if(t.equals("versions"))o.put("local_path",JSONObject.NULL);
+    if(t.equals("versions")||t.equals("renditions"))o.put("local_path",JSONObject.NULL);
     out.put(o);
    }
   }return out;
@@ -105,10 +108,12 @@ final class PaperStoreArchive {
    need(tables.getJSONArray("workspaces").length()==1,"Workspace not found");
    JSONArray versions=tables.getJSONArray("versions");JSONObject originals=new JSONObject();manifest.put("originals",originals);
    LinkedHashMap<String,File> files=new LinkedHashMap<>();long total=0;
-   for(int i=0;i<versions.length();i++){
-    JSONObject v=versions.getJSONObject(i);String sha=v.getString("sha256");need(sha.matches("[a-f0-9]{64}"),"Bad source hash");
-    File original=store.openOriginal(v.getString("version_id"));long n=v.getLong("byte_count");need(n>0&&n<=MAX_ENTRY&&original.length()==n,"Original size mismatch");
-    if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
+   for(String table:new String[]{"versions","renditions"}){
+    JSONArray items=tables.getJSONArray(table);for(int i=0;i<items.length();i++){
+     JSONObject v=items.getJSONObject(i);String sha=v.getString("sha256");need(sha.matches("[a-f0-9]{64}"),"Bad source/rendition hash");
+     File original=table.equals("versions")?store.openOriginal(v.getString("version_id")):store.openRendition(v.getString("version_id"));long n=v.getLong("byte_count");need(original!=null&&n>0&&n<=MAX_ENTRY&&original.length()==n,"Original/rendition size mismatch");
+     if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
+    }
    }
    JSONObject composerManifest=new JSONObject();manifest.put("composer",composerManifest);LinkedHashMap<String,File> composerFiles=new LinkedHashMap<>();File composer=composer(store,ws);
    if(composer.exists()){
@@ -199,12 +204,15 @@ final class PaperStoreArchive {
     need(entries.add(name)&&entries.size()<=MAX_ENTRIES,"Duplicate/too many ZIP entries");
    }
    byte[] bytes=read(z,"manifest.json",MAX_MANIFEST);String check=new String(read(z,"manifest.sha256",64),StandardCharsets.US_ASCII);need(digest(bytes).equals(check),"Manifest checksum mismatch");
-   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));need("paper-source-workspace".equals(m.optString("format"))&&m.optInt("schema_version")==FORMAT,"Unsupported archive format");
+   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));int format=m.optInt("schema_version");need("paper-source-workspace".equals(m.optString("format"))&&(format==FORMAT||format==4||format==3),"Unsupported archive format");
    String old=m.getString("workspace_id");workspaceId(old);JSONObject tables=m.getJSONObject("tables"),originals=m.getJSONObject("originals");
+   if(format==3){need(!tables.has("page_layout")&&!tables.has("page_layout_words"),"Unexpected version-3 layout tables");tables.put("page_layout",new JSONArray()).put("page_layout_words",new JSONArray());}
+   if(format<5){need(!tables.has("renditions"),"Unexpected pre-v5 rendition table");tables.put("renditions",new JSONArray());}
    need(tables.length()==WHERE.size(),"Unexpected archive table count");for(String t:WHERE.keySet())need(tables.has(t),"Missing archive table "+t);
    JSONArray versions=tables.getJSONArray("versions");Set<String> expected=new HashSet<>();long total=0;
-   for(int i=0;i<versions.length();i++){
-    JSONObject v=versions.getJSONObject(i);String sha=v.getString("sha256");long n=v.getLong("byte_count");need(sha.matches("[a-f0-9]{64}")&&n>0&&n<=MAX_ENTRY&&originals.getLong(sha)==n,"Bad original metadata");
+   JSONArray fileRows=new JSONArray();for(String table:new String[]{"versions","renditions"}){JSONArray items=tables.getJSONArray(table);for(int i=0;i<items.length();i++)fileRows.put(items.getJSONObject(i));}
+   for(int i=0;i<fileRows.length();i++){
+    JSONObject v=fileRows.getJSONObject(i);String sha=v.getString("sha256");long n=v.getLong("byte_count");need(sha.matches("[a-f0-9]{64}")&&n>0&&n<=MAX_ENTRY&&originals.getLong(sha)==n,"Bad original/rendition metadata");
     if(expected.add(sha)){total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
      ZipEntry e=z.getEntry("originals/"+sha);need(e!=null&&e.getSize()==n,"Missing or invalid original");
      File staged=new File(staging,sha);MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -221,8 +229,8 @@ final class PaperStoreArchive {
     need(hex(md.digest()).equals(sha),"Composer checksum mismatch");
    }
    need(expected.size()==originals.length()&&entries.size()==expected.size()+cm.length()+2,"Unreferenced ZIP entry");
-   Map<String,String> ids=new HashMap<>(),sources=newMap(tables.getJSONArray("sources"),"source_id"),vers=newMap(versions,"version_id"),pages=newMap(tables.getJSONArray("pages"),"page_id"),fragments=newMap(tables.getJSONArray("fragments"),"fragment_id"),anchors=newMap(tables.getJSONArray("anchors"),"anchor_id"),blocks=newMap(tables.getJSONArray("blocks"),"block_id"),jobs=newMap(tables.getJSONArray("jobs"),"job_id"),ops=newMap(tables.getJSONArray("operations"),"operation_id"),reviews=newMap(tables.getJSONArray("knowledge_review_log"),"event_id");
-   for(Map<String,String> map:Arrays.asList(sources,vers,pages,fragments,anchors,blocks,jobs,ops,reviews))for(Map.Entry<String,String> e:map.entrySet())need(ids.put(e.getKey(),e.getValue())==null,"Ambiguous archive ID");
+   Map<String,String> ids=new HashMap<>(),sources=newMap(tables.getJSONArray("sources"),"source_id"),vers=newMap(versions,"version_id"),pages=newMap(tables.getJSONArray("pages"),"page_id"),fragments=newMap(tables.getJSONArray("fragments"),"fragment_id"),layouts=newMap(tables.getJSONArray("page_layout"),"layout_id"),anchors=newMap(tables.getJSONArray("anchors"),"anchor_id"),blocks=newMap(tables.getJSONArray("blocks"),"block_id"),jobs=newMap(tables.getJSONArray("jobs"),"job_id"),ops=newMap(tables.getJSONArray("operations"),"operation_id"),reviews=newMap(tables.getJSONArray("knowledge_review_log"),"event_id");
+   for(Map<String,String> map:Arrays.asList(sources,vers,pages,fragments,layouts,anchors,blocks,jobs,ops,reviews))for(Map.Entry<String,String> e:map.entrySet())need(ids.put(e.getKey(),e.getValue())==null,"Ambiguous archive ID");
    ids.put(old,nw);
    ck=cm.keys();while(ck.hasNext()){
     String path=ck.next();if(!path.endsWith(".json")&&!path.endsWith(".json.bak"))continue;File f=new File(stagedComposer,path);byte[] json;try(InputStream in=new FileInputStream(f)){json=limited(in,MAX_MANIFEST);}
@@ -249,8 +257,11 @@ final class PaperStoreArchive {
        case "workspaces":checkWs(o,old,nw);break;
        case "sources":checkWs(o,old,nw);remap(o,"source_id",sources);break;
        case "versions":checkWs(o,old,nw);remap(o,"version_id",vers);remap(o,"source_id",sources);o.put("local_path",new File(vault,o.getString("sha256")).getAbsolutePath());break;
+       case "renditions":remap(o,"version_id",vers);o.put("local_path",new File(vault,o.getString("sha256")).getAbsolutePath());break;
        case "pages":remap(o,"version_id",vers);remap(o,"page_id",pages);break;
        case "fragments":remap(o,"fragment_id",fragments);remap(o,"version_id",vers);break;
+       case "page_layout":remap(o,"layout_id",layouts);remap(o,"version_id",vers);remap(o,"parent_id",layouts);o.put("metadata",remapJson(o.getString("metadata"),ids));break;
+       case "page_layout_words":remap(o,"layout_id",layouts);remap(o,"fragment_id",fragments);break;
        case "anchors":remap(o,"anchor_id",anchors);remap(o,"version_id",vers);break;
        case "anchor_regions":case "anchor_polygons":remap(o,"anchor_id",anchors);break;
        case "blocks":checkWs(o,old,nw);remap(o,"block_id",blocks);if(!o.isNull("parent_id")){remap(o,"parent_id",blocks);parents.put(o.getString("block_id"),o.getString("parent_id"));o.put("parent_id",JSONObject.NULL);}break;
@@ -273,6 +284,9 @@ final class PaperStoreArchive {
      Set<String> seen=new HashSet<>();String at=e.getKey();while(at!=null){need(seen.add(at),"Archived block tree cycle");at=parents.get(at);}
      ContentValues v=new ContentValues();v.put("parent_id",e.getValue());db.update("blocks",v,"block_id=?",new String[]{e.getKey()});
     }
+    // Validate remapped layout relationships: both ends must refer to the same source/page.
+    try(Cursor invalid=db.rawQuery("SELECT 1 FROM page_layout l JOIN page_layout_words w ON w.layout_id=l.layout_id JOIN fragments f ON f.fragment_id=w.fragment_id WHERE (l.version_id!=f.version_id OR l.page!=f.page) AND l.version_id IN (SELECT version_id FROM versions WHERE workspace_id=?) LIMIT 1",new String[]{nw})){need(!invalid.moveToFirst(),"Cross-page layout word reference");}
+    try(Cursor invalid=db.rawQuery("SELECT 1 FROM page_layout c JOIN page_layout p ON p.layout_id=c.parent_id WHERE (c.version_id!=p.version_id OR c.page!=p.page) AND c.version_id IN (SELECT version_id FROM versions WHERE workspace_id=?) LIMIT 1",new String[]{nw})){need(!invalid.moveToFirst(),"Cross-page layout parent reference");}
     // Page slots must exist exactly once for every declared page; foreign keys cover all linked rows.
     for(int i=0;i<versions.length();i++){JSONObject before=versions.getJSONObject(i);String id=mapped(vers,before.getString("version_id"));
      try(Cursor c=db.rawQuery("SELECT page FROM pages WHERE version_id=? ORDER BY page",new String[]{id})){int p=0;while(c.moveToNext())need(c.getInt(0)==p++,"Non-contiguous source pages");need(p==before.getInt("page_count"),"Missing page records");}
@@ -281,8 +295,10 @@ final class PaperStoreArchive {
      File p=composerTarget.getParentFile();need(p.isDirectory()||p.mkdirs(),"Composer target unavailable");
      need(stagedComposer.renameTo(composerTarget),"Composer publish failed");publishedComposer=true;
     }
+    // Ensure every stored rendition still parses as a PDF with the expected page count.
+    JSONArray rs=tables.getJSONArray("renditions");for(int i=0;i<rs.length();i++){String version=mapped(vers,rs.getJSONObject(i).getString("version_id"));File rendition=store.openRendition(version);JSONObject v=store.getVersion(version);need(rendition!=null,"Restored rendition missing");android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(rendition,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;try{renderer=new android.graphics.pdf.PdfRenderer(fd);need(renderer.getPageCount()==v.getInt("page_count"),"Restored rendition page count mismatch");}finally{if(renderer!=null)renderer.close();else fd.close();}}
     db.setTransactionSuccessful();success=true;
-    return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
+    return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
    }finally{try{db.endTransaction();}catch(Exception e){success=false;throw e;}finally{if(publishedComposer&&!success)deleteDir(composerTarget);}}
   }finally{deleteDir(staging);}
  }

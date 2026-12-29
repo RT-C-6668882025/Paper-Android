@@ -11,8 +11,8 @@ android {
         applicationId 'studio.paper.workspace'
         minSdk 29
         targetSdk 33
-        versionCode 4
-        versionName '0.4.0'
+        versionCode 5
+        versionName '0.5.0'
         testApplicationId 'studio.paper.probe'
         testInstrumentationRunner 'studio.paper.workspace.Probe'
     }
@@ -23,7 +23,7 @@ android {
             java.srcDirs = ['src']
             java.exclude '**/test/**'
             res.srcDirs = ['src/res']
-            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile]
+            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile, layout.buildDirectory.dir('generated/paper-fonts').get().asFile]
         }
         androidTest {
             java.srcDirs = ['ci']
@@ -54,7 +54,13 @@ tasks.register('copyPaperNotices', Copy) {
     from('src/LICENSE-Apache.txt')
     into(layout.buildDirectory.dir('generated/paper-notices'))
 }
-tasks.named('preBuild').configure { dependsOn('copyPaperNotices') }
+tasks.register('preparePaperFonts', Exec) {
+    commandLine 'bash', 'ci/prepare-fonts.sh', layout.buildDirectory.get().asFile.absolutePath
+    inputs.file('ci/prepare-fonts.sh')
+    inputs.file('ci/static-font.py')
+    outputs.dir(layout.buildDirectory.dir('generated/paper-fonts/fonts'))
+}
+tasks.named('preBuild').configure { dependsOn('copyPaperNotices', 'preparePaperFonts') }
 
 dependencies {
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'

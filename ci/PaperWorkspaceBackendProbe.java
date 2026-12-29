@@ -23,11 +23,15 @@ final class PaperWorkspaceBackendProbe {
    JSONObject local=s.createDraft(w,"human","secret1",new JSONArray().put(a1.getString("anchor_id")));
    JSONObject hidden=s.createDraft(other,"human","secret2",new JSONArray().put(a2.getString("anchor_id")));
    String localId=local.getString("block_id"),hiddenId=hidden.getString("block_id");
-   final Runnable[] confirmation={null};final int[] effects={0,0};
+   final Runnable[] confirmation={null};final int[] effects={0,0};final boolean[] invalidLayout={false};
    PaperWorkspaceBackend.Host host=new PaperWorkspaceBackend.Host(){
     public JSONArray selectedIds(){return new JSONArray();}
     public void confirm(String id,String title,JSONObject preview,Runnable approve,Runnable reject){confirmation[0]=approve;}
-    public JSONObject recognizePage(String id,int p)throws Exception{return Mcp.obj("engine","test-fixture","engine_version","1","fragments",new JSONArray().put(Mcp.obj("original_text","abc","confidence",0.99,"rects",rect)));}
+    public JSONObject recognizePage(String id,int p)throws Exception{
+     JSONArray fragments=new JSONArray().put(Mcp.obj("fragment_id","fixture-word","original_text","abc","confidence",0.99,"rects",rect));
+     JSONArray layout=new JSONArray().put(Mcp.obj("layout_id","fixture-line","kind","line","raw_text","abc","rects",rect,"child_word_ids",new JSONArray().put(invalidLayout[0]?"unknown-word":"fixture-word")));
+     return Mcp.obj("engine","test-fixture","engine_version","1","fragments",fragments,"layout",layout);
+    }
     public JSONObject approveSelection(JSONObject a){throw new UnsupportedOperationException();}
     public JSONObject approveAttachment(JSONObject a)throws Exception{
      effects[0]++;String id=a.getString("attachment_id");byte[] raw=android.util.Base64.decode(a.getString("base64"),android.util.Base64.NO_WRAP);
@@ -64,7 +68,9 @@ final class PaperWorkspaceBackendProbe {
    for(int i=0;i<100&&!"complete".equals(b.call("get_job",args(w,version,"job_id",jid)).getString("state"));i++)Thread.sleep(20);
    check("complete".equals(b.call("get_job",args(w,version,"job_id",jid)).getString("state")));
    JSONObject selection=b.call("get_selection",args(w,version));check(selection.getJSONArray("items").length()==1);
-   String fid=selection.getJSONArray("items").getJSONObject(0).getString("fragment_id");JSONObject proposal=args(w,version,"operation_id","selectionop","expected_revision",selection.getLong("revision"),"candidate_ids",new JSONArray().put(fid));
+   JSONObject group=b.call("get_selection",args(w,version,"view","layout"));check(group.getJSONArray("items").length()==1);
+   check("fixture-line".equals(group.getJSONArray("items").getJSONObject(0).getString("fragment_id")));
+   String fid=group.getJSONArray("items").getJSONObject(0).getString("fragment_id");JSONObject proposal=args(w,version,"operation_id","selectionop","expected_revision",selection.getLong("revision"),"candidate_ids",new JSONArray().put(fid));
    check(b.call("propose_selection",proposal).getString("state").equals("pending"));confirmation[0].run();
    for(int i=0;i<100&&!b.call("change_status",args(w,version,"operation_id","selectionop")).getString("state").equals("applied");i++)Thread.sleep(20);
    check(b.call("change_status",args(w,version,"operation_id","selectionop")).getString("state").equals("applied"));
@@ -89,6 +95,11 @@ final class PaperWorkspaceBackendProbe {
    b.revoke();b=new PaperWorkspaceBackend(s,w,version,host);
    check("applied".equals(b.lookupReceipt("attachment1").getString("state")));check("applied".equals(b.call("export_document",export).getString("state")));attachment.put("attachment_id",UUID.randomUUID().toString());check("applied".equals(b.call("finish_upload",attachment).getString("state")));
    check(effects[0]==1&&effects[1]==1&&s.listBlocks(w,false).length()==3);
+   invalidLayout[0]=true;JSONObject bad=b.call("recognize",args(w,version));String badId=bad.getString("job_id");
+   for(int i=0;i<100&&!"failed".equals(b.call("get_job",args(w,version,"job_id",badId)).getString("state"));i++)Thread.sleep(20);
+   JSONObject failed=b.call("get_job",args(w,version,"job_id",badId));check("failed".equals(failed.getString("state"))&&failed.getInt("next_page")==0);
+   check(s.listFragments(version,0).getJSONObject(0).getString("fragment_id").equals("fixture-word"));
+   check(s.getPageLayout(version,0).getJSONObject(0).getJSONArray("child_word_ids").getString(0).equals("fixture-word"));
   }finally{if(b!=null)b.revoke();s.close();c.deleteDatabase(db);}
  }
 }

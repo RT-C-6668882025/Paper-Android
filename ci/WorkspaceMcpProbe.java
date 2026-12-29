@@ -39,5 +39,33 @@ final class WorkspaceMcpProbe {
   rejected(()->ws.call("search",Mcp.obj("query","x")));
   WorkspaceMcp ro=new WorkspaceMcp(bk,"workspace-1","doc-1",false);
   check(!ro.recognizes("propose_patch"));rejected(()->ro.call("finish_upload",f));
+  final int[] legacyCalls={0};
+  Mcp.WorkspaceTarget target=new Mcp.WorkspaceTarget(){
+   public WorkspaceMcp workspace(){return ro;}
+   public String list()throws Exception{legacyCalls[0]++;return "{}";}
+   public android.graphics.Bitmap preview(){legacyCalls[0]++;return null;}
+   public String propose(String name,JSONObject a){legacyCalls[0]++;return "bad";}
+   public String status(){legacyCalls[0]++;return "bad";}
+  };
+  Mcp scoped=new Mcp(target);
+  try{
+   String toolList=scoped.tools().toString();check(toolList.contains("read_blocks")&&!toolList.contains("read_page")&&!toolList.contains("preview_page")&&!toolList.contains("replace_text")&&!toolList.contains("propose_patch"));
+   for(String name:new String[]{"read_page","preview_page","replace_text","add_text","delete_layer","change_status"}){
+    JSONObject q=Mcp.obj("jsonrpc","2.0","id",1,"method","tools/call","params",Mcp.obj("name",name,"arguments",Mcp.obj("revision",scoped.rev,"id",0,"text","unauthorized")));
+    check(scoped.rpc(q).getJSONObject("result").getBoolean("isError"));
+   }
+   check(legacyCalls[0]==0);
+  }finally{scoped.close();}
+  Mcp page=new Mcp(new Mcp.Target(){
+   public String list(){legacyCalls[0]++;return "{}";}
+   public android.graphics.Bitmap preview(){return null;}
+   public String propose(String name,JSONObject a){return "pending";}
+   public String status(){return "ready";}
+  });
+  try{
+   String toolList=page.tools().toString();check(toolList.contains("read_page")&&!toolList.contains("read_blocks"));
+   JSONObject q=Mcp.obj("jsonrpc","2.0","id",1,"method","tools/call","params",Mcp.obj("name","read_page","arguments",Mcp.obj()));
+   check(!page.rpc(q).getJSONObject("result").optBoolean("isError")&&legacyCalls[0]==1);
+  }finally{page.close();}
  }
 }

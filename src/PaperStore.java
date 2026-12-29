@@ -16,7 +16,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  public PaperStore(Context c) { this(c,"paper-workspace.db"); }
  // Test-only named database is useful for isolated migration and process-reopen probes.
  PaperStore(Context c,String dbName) {
-  super(c.getApplicationContext(),dbName,null,4);
+  super(c.getApplicationContext(),dbName,null,6);
   context=c.getApplicationContext();
   vault=new File(context.getFilesDir(),"paper-originals");
  }
@@ -34,7 +34,7 @@ public final class PaperStore extends SQLiteOpenHelper {
   db.execSQL("CREATE TABLE operations(operation_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id),signature TEXT NOT NULL,result TEXT NOT NULL,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE TABLE block_derivations(block_id TEXT NOT NULL REFERENCES blocks(block_id),input_block_id TEXT NOT NULL REFERENCES blocks(block_id),input_revision INTEGER NOT NULL,PRIMARY KEY(block_id,input_block_id,input_revision))");
   db.execSQL("CREATE TABLE jobs(job_id TEXT PRIMARY KEY,version_id TEXT NOT NULL REFERENCES versions(version_id),kind TEXT NOT NULL,state TEXT NOT NULL,next_page INTEGER NOT NULL,detail TEXT,updated_at INTEGER NOT NULL)");
-  addRegionSchema(db);addWorkspaceOperations(db);addPolygonSchema(db);
+  addRegionSchema(db);addWorkspaceOperations(db);addPolygonSchema(db);addLayoutSchema(db);addRenditionSchema(db);
   db.execSQL("CREATE INDEX versions_workspace ON versions(workspace_id,created_at)");
   db.execSQL("CREATE INDEX blocks_workspace ON blocks(workspace_id,status,position)");
   db.execSQL("CREATE INDEX anchors_page ON anchors(version_id,page)");
@@ -63,11 +63,121 @@ public final class PaperStore extends SQLiteOpenHelper {
    JSONObject out=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);db.setTransactionSuccessful();return out;
   }finally{db.endTransaction();}
  }
+ private static void addRenditionSchema(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS renditions(version_id TEXT PRIMARY KEY REFERENCES versions(version_id),sha256 TEXT NOT NULL,local_path TEXT NOT NULL,byte_count INTEGER NOT NULL CHECK(byte_count>0),created_at INTEGER NOT NULL)");
+ }
+ /** Stable PDF rendering used for non-PDF originals. Never overwrites referenced bytes. */
+ public synchronized JSONObject saveRendition(String versionId,File pdf)throws Exception{
+  JSONObject v=getVersion(versionId);require(pdf!=null&&pdf.isFile(),"Rendition file unavailable");
+  if(!vault.isDirectory()&&!vault.mkdirs())throw new IOException("Cannot create source vault");
+  File temp=File.createTempFile("rendition-",".tmp",vault);long size=0;
+  try{
+   MessageDigest digest=MessageDigest.getInstance("SHA-256");
+   try(InputStream in=new FileInputStream(pdf);FileOutputStream out=new FileOutputStream(temp)){
+    byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){out.write(b,0,n);digest.update(b,0,n);size+=n;}out.getFD().sync();
+   }
+   require(size>0,"Empty rendition");
+   String hash=hex(digest.digest());File dest=new File(vault,hash);
+   JSONObject recorded=one(getReadableDatabase(),"SELECT * FROM renditions WHERE version_id=?",versionId);
+   if(recorded!=null){if(!hash.equals(recorded.getString("sha256")))throw new IOException("Rendition immutable; create a separate source version instead");openRendition(versionId);return recorded;}
+   android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;
+   try{renderer=new android.graphics.pdf.PdfRenderer(fd);require(renderer.getPageCount()==v.getInt("page_count"),"Rendition page count mismatch");}
+   finally{if(renderer!=null)renderer.close();else fd.close();}
+   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+   try{
+    JSONObject existing=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);
+    if(existing!=null){
+     if(!hash.equals(existing.getString("sha256")))throw new IOException("Rendition immutable; create a separate source version instead");
+     File stable=openRendition(versionId);require(stable!=null,"Rendition missing");
+     db.setTransactionSuccessful();return existing;
+    }
+    if(dest.exists()){if(!dest.isFile()||!hash.equals(sha(dest)))throw new IOException("Rendition integrity failure");}
+    else if(!temp.renameTo(dest))throw new IOException("Cannot commit rendition");
+    db.insertOrThrow("renditions",null,values("version_id",versionId,"sha256",hash,"local_path",dest.getAbsolutePath(),"byte_count",size,"created_at",now()));
+    JSONObject out=one(db,"SELECT * FROM renditions WHERE version_id=?",versionId);db.setTransactionSuccessful();return out;
+   }finally{db.endTransaction();}
+  }finally{if(temp.exists())temp.delete();}
+ }
+ public File openRendition(String versionId)throws Exception{
+  getVersion(versionId);JSONObject meta=one(getReadableDatabase(),"SELECT * FROM renditions WHERE version_id=?",versionId);if(meta==null)return null;
+  String hash=meta.getString("sha256");if(!hash.matches("[a-f0-9]{64}"))throw new IOException("Rendition invalid hash metadata");
+  File f=new File(vault,hash);if(!f.isFile()||f.length()!=meta.getLong("byte_count")||!hash.equals(sha(f)))throw new IOException("Managed rendition integrity failure");
+  return f;
+ }
+ private static void addLayoutSchema(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS page_layout(layout_id TEXT PRIMARY KEY,version_id TEXT NOT NULL,page INTEGER NOT NULL,kind TEXT NOT NULL,parent_id TEXT REFERENCES page_layout(layout_id) DEFERRABLE INITIALLY DEFERRED,reading_order INTEGER NOT NULL,rects TEXT NOT NULL,raw_text TEXT NOT NULL,quality TEXT NOT NULL,fallback TEXT NOT NULL,polygon TEXT,metadata TEXT NOT NULL,FOREIGN KEY(version_id,page) REFERENCES pages(version_id,page))");
+  db.execSQL("CREATE INDEX IF NOT EXISTS page_layout_page ON page_layout(version_id,page,reading_order)");
+  db.execSQL("CREATE TABLE IF NOT EXISTS page_layout_words(layout_id TEXT NOT NULL REFERENCES page_layout(layout_id) ON DELETE CASCADE,fragment_id TEXT NOT NULL REFERENCES fragments(fragment_id) ON DELETE CASCADE,word_order INTEGER NOT NULL,PRIMARY KEY(layout_id,fragment_id),UNIQUE(layout_id,word_order))");
+ }
+ private static String stableLayoutId(String versionId,int page,String kind,int order,String rects,String raw,String childIds){
+  String key=versionId+"\u001f"+page+"\u001f"+kind+"\u001f"+order+"\u001f"+rects+"\u001f"+raw+"\u001f"+childIds;
+  return UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+ }
+ /** Stores an ordered recognition layout separately from word fragments and user-selected anchors. */
+ public synchronized void replacePageLayout(String versionId,int page,JSONArray groups)throws Exception {
+  getPage(versionId,page);require(groups!=null&&groups.length()<=25000,"Invalid layout count");
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   java.util.LinkedHashMap<String,String> parentIds=new java.util.LinkedHashMap<>();
+   java.util.ArrayList<ContentValues> rows=new java.util.ArrayList<>();
+   java.util.ArrayList<JSONArray> children=new java.util.ArrayList<>();
+   java.util.HashSet<String> kinds=new java.util.HashSet<>(java.util.Arrays.asList("page_metadata","word_geometry","line","paragraph","table","cell","image","column","manual_image","region","heading","row","block","list","caption"));
+   for(int i=0;i<groups.length();i++){
+    JSONObject g=groups.getJSONObject(i);String kind=g.getString("kind");require(kinds.contains(kind),"Unknown layout kind");
+    JSONArray rawRects=g.optJSONArray("rects");if(rawRects==null)rawRects=new JSONArray();
+    JSONArray rects="page_metadata".equals(kind)&&rawRects.length()==0?new JSONArray():validateRects(rawRects);
+    JSONArray childIds=g.optJSONArray("child_word_ids");if(childIds==null)childIds=new JSONArray();
+    require(childIds.length()<=10000,"Too many child words");
+    java.util.HashSet<String> seen=new java.util.HashSet<>();
+    for(int j=0;j<childIds.length();j++){
+     String fid=str(childIds.getString(j),"child_word_id");require(seen.add(fid),"Duplicate layout child word");
+     JSONObject f=one(db,"SELECT version_id,page FROM fragments WHERE fragment_id=?",fid);
+     require(f!=null&&versionId.equals(f.getString("version_id"))&&page==f.getInt("page"),"Unknown or foreign layout child word");
+    }
+    String raw=g.optString("raw_text","");require(raw.length()<=1000000,"Layout text too long");
+    String quality=g.optString("quality","unknown"),fallback=g.optString("fallback","");
+    require(quality.length()<=1024&&fallback.length()<=4096,"Layout quality/fallback too long");
+    String layoutId=g.optString("layout_id",g.optString("id",""));
+    if(layoutId.isEmpty())layoutId=stableLayoutId(versionId,page,kind,i,rects.toString(),raw,childIds.toString());
+    require(layoutId.length()<=512&&!parentIds.containsKey(layoutId),"Duplicate or invalid layout ID");
+    String parent=g.isNull("parent_id")?null:g.optString("parent_id",null);if(parent!=null&&parent.isEmpty())parent=null;
+    JSONArray polygon=g.optJSONArray("polygon"),canonical=null;
+    if(polygon!=null&&polygon.length()>0){
+     require(polygon.length()>=3&&polygon.length()<=5000,"Invalid layout polygon");canonical=new JSONArray();
+     for(int j=0;j<polygon.length();j++){JSONArray p=polygon.getJSONArray(j);require(p.length()==2,"Polygon point must be [x,y]");double x=p.getDouble(0),y=p.getDouble(1);require(Double.isFinite(x)&&Double.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1,"Layout polygon outside source");canonical.put(new JSONArray().put(x).put(y));}
+    }
+    JSONObject metadata=g.optJSONObject("metadata");if(metadata==null)metadata=new JSONObject();
+    String meta=metadata.toString();require(meta.length()<=1000000,"Layout metadata too large");
+    parentIds.put(layoutId,parent);children.add(childIds);rows.add(values("layout_id",layoutId,"version_id",versionId,"page",page,"kind",kind,"parent_id",parent,"reading_order",i,"rects",rects.toString(),"raw_text",raw,"quality",quality,"fallback",fallback,"polygon",canonical==null?null:canonical.toString(),"metadata",meta));
+   }
+   // Validate the hierarchy before destructive replacement.
+   for(String layoutId:parentIds.keySet()){
+    java.util.HashSet<String> visited=new java.util.HashSet<>();String cursor=layoutId;
+    while(cursor!=null){require(parentIds.containsKey(cursor)&&visited.add(cursor),"Missing layout parent or hierarchy cycle");cursor=parentIds.get(cursor);}
+   }
+   db.delete("page_layout","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)});
+   for(int i=0;i<rows.size();i++){ContentValues row=rows.get(i);db.insertOrThrow("page_layout",null,row);JSONArray kids=children.get(i);for(int j=0;j<kids.length();j++)db.insertOrThrow("page_layout_words",null,values("layout_id",row.getAsString("layout_id"),"fragment_id",kids.getString(j),"word_order",j));}
+   db.setTransactionSuccessful();
+  }finally{db.endTransaction();}
+ }
+ public JSONArray getPageLayout(String versionId,int page)throws Exception{
+  getPage(versionId,page);SQLiteDatabase db=getReadableDatabase();db.beginTransaction();
+  try{
+   JSONArray rows=all(db,"SELECT * FROM page_layout WHERE version_id=? AND page=? ORDER BY reading_order",versionId,String.valueOf(page));
+   for(int i=0;i<rows.length();i++){
+    JSONObject g=rows.getJSONObject(i);JSONArray childIds=new JSONArray();
+    try(Cursor r=db.rawQuery("SELECT fragment_id FROM page_layout_words WHERE layout_id=? ORDER BY word_order",new String[]{g.getString("layout_id")})){while(r.moveToNext())childIds.put(r.getString(0));}
+    g.put("child_word_ids",childIds).put("rects",new JSONArray(g.getString("rects"))).put("metadata",new JSONObject(g.getString("metadata")));
+    if(!g.isNull("polygon"))g.put("polygon",new JSONArray(g.getString("polygon")));
+   }
+   db.setTransactionSuccessful();return rows;
+  }finally{db.endTransaction();}
+ }
  private static void addPolygonSchema(SQLiteDatabase db){
   db.execSQL("CREATE TABLE IF NOT EXISTS anchor_polygons(anchor_id TEXT PRIMARY KEY REFERENCES anchor_regions(anchor_id),points TEXT NOT NULL)");
  }
- public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
-  JSONArray bounds=getRegionAnchor(anchorId);require(bounds!=null,"Mark source rectangle first");require(points!=null&&points.length()>=3&&points.length()<=5000,"Invalid polygon");
+ private static JSONArray canonicalPolygon(JSONArray bounds,JSONArray points)throws JSONException{
+  require(bounds!=null,"Mark source rectangle first");require(points!=null&&points.length()>=3&&points.length()<=5000,"Invalid polygon");
   JSONArray canonical=new JSONArray();double area=0;double[] x=new double[points.length()],y=new double[points.length()];
   for(int i=0;i<points.length();i++){
    JSONArray point=points.getJSONArray(i);require(point.length()==2,"Point must have two coordinates");x[i]=point.getDouble(0);y[i]=point.getDouble(1);
@@ -76,6 +186,11 @@ public final class PaperStore extends SQLiteOpenHelper {
   }
   for(int i=0;i<x.length;i++){int j=(i+1)%x.length;area+=x[i]*y[j]-x[j]*y[i];}
   require(Math.abs(area)>1e-10,"Empty polygon");
+
+  return canonical;
+ }
+ public synchronized void markRegionPolygon(String anchorId,JSONArray points)throws Exception{
+  JSONArray canonical=canonicalPolygon(getRegionAnchor(anchorId),points);
   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
   try{
    JSONObject old=one(db,"SELECT * FROM anchor_polygons WHERE anchor_id=?",anchorId);
@@ -93,7 +208,9 @@ public final class PaperStore extends SQLiteOpenHelper {
   if(oldVersion<2)addRegionSchema(db);
   if(oldVersion<3&&newVersion>=3)addWorkspaceOperations(db);
   if(oldVersion<4&&newVersion>=4)addPolygonSchema(db);
-  if(oldVersion>=1&&newVersion==4)return;
+  if(oldVersion<5&&newVersion>=5)addLayoutSchema(db);
+  if(oldVersion<6&&newVersion>=6)addRenditionSchema(db);
+  if(oldVersion>=1&&newVersion==6)return;
   throw new IllegalStateException("Unsupported workspace migration "+oldVersion+" → "+newVersion);
  }
  Context appContext(){return context;}
@@ -266,6 +383,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  public void replaceFragments(String versionId,int page,String engine,String engineVersion,JSONArray fragments)throws Exception{
   getPage(versionId,page);str(engine,"engine");str(engineVersion,"engine_version");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
   try{
+   db.delete("page_layout","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)}); // new recognition invalidates prior group/word relationship
    db.delete("fragments","version_id=? AND page=?",new String[]{versionId,String.valueOf(page)});
    for(int i=0;i<fragments.length();i++){
     JSONObject f=fragments.getJSONObject(i);JSONArray rects=validateRects(f.getJSONArray("rects"));Double confidence=f.isNull("confidence")?null:f.getDouble("confidence");
@@ -281,9 +399,29 @@ public final class PaperStore extends SQLiteOpenHelper {
   getPage(versionId,page);String r=validateRects(rects).toString();require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
   SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
   try{
-   JSONObject found=one(db,"SELECT * FROM anchors WHERE version_id=? AND page=? AND rects=? AND original_text=? AND context=? AND char_start=? AND char_end=?",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd));
+   JSONObject found=one(db,"SELECT a.* FROM anchors a WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND NOT EXISTS(SELECT 1 FROM anchor_regions r WHERE r.anchor_id=a.anchor_id)",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd));
    if(found!=null){db.setTransactionSuccessful();return found;}
    String aid=id();db.insertOrThrow("anchors",null,values("anchor_id",aid,"version_id",versionId,"page",page,"rects",r,"original_text",original,"context",context,"char_start",charStart,"char_end",charEnd));
+   JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
+  }finally{db.endTransaction();}
+ }
+ /** Save a region and optional lasso geometry together, before exposing its stable source ID.
+  * Two shapes sharing their text and bounding rectangle must never collapse to one anchor. */
+ public synchronized JSONObject saveRegionAnchor(String versionId,int page,JSONArray rects,String original,String context,int charStart,int charEnd,JSONArray regionRect,JSONArray polygonOrNull)throws Exception{
+  getPage(versionId,page);JSONArray normalized=validateRects(rects);
+  JSONArray bounds=validateRects(new JSONArray().put(regionRect)).getJSONArray(0);String bound=bounds.toString();boolean foundRect=false;
+  for(int i=0;i<normalized.length();i++)if(normalized.getJSONArray(i).toString().equals(bound))foundRect=true;
+  require(foundRect,"Region must be part of source anchor, cannot invent coordinates");
+  String r=normalized.toString(),polygon=polygonOrNull==null?null:canonicalPolygon(bounds,polygonOrNull).toString();
+  require(original!=null&&context!=null,"Original and context required");require((charStart==-1&&charEnd==-1)||(charStart>=0&&charEnd>=charStart),"Invalid UTF-16 offsets");
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   String sql="SELECT a.* FROM anchors a JOIN anchor_regions r ON r.anchor_id=a.anchor_id LEFT JOIN anchor_polygons p ON p.anchor_id=a.anchor_id WHERE a.version_id=? AND a.page=? AND a.rects=? AND a.original_text=? AND a.context=? AND a.char_start=? AND a.char_end=? AND r.rect=? AND ";
+   JSONObject found=polygon==null?one(db,sql+"p.points IS NULL",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound):one(db,sql+"p.points=?",versionId,String.valueOf(page),r,original,context,String.valueOf(charStart),String.valueOf(charEnd),bound,polygon);
+   if(found!=null){db.setTransactionSuccessful();return found;}
+   String aid=id();db.insertOrThrow("anchors",null,values("anchor_id",aid,"version_id",versionId,"page",page,"rects",r,"original_text",original,"context",context,"char_start",charStart,"char_end",charEnd));
+   db.insertOrThrow("anchor_regions",null,values("anchor_id",aid,"rect",bound));
+   if(polygon!=null)db.insertOrThrow("anchor_polygons",null,values("anchor_id",aid,"points",polygon));
    JSONObject o=get(db,"anchors","anchor_id",aid);db.setTransactionSuccessful();return o;
   }finally{db.endTransaction();}
  }

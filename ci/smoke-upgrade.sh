@@ -30,4 +30,7 @@ if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 29 ]; then
   adb shell am force-stop studio.paper.probe
   adb shell am instrument -w -e require_offline true -e restart_phase verify studio.paper.probe/studio.paper.workspace.Probe | tee smoke-evidence/restart-verify.txt
   grep PAPER_RESTART_VERIFY_OK smoke-evidence/restart-verify.txt
+  adb shell am instrument -w -e require_offline true -e benchmark true studio.paper.probe/studio.paper.workspace.Probe | tee smoke-evidence/batch-100.txt
+  adb logcat -d -s PaperBench:I -v raw > smoke-evidence/batch-metrics.txt || true
+  grep PAPER_BATCH_100_OK smoke-evidence/batch-100.txt
 fi

@@ -24,7 +24,8 @@ public class Home extends Chrome {
  String title;
  File copy; PaperIntake intake; final String session=UUID.randomUUID().toString();
 
- LinearLayout screen(){stopShare();
+ LinearLayout screen(){return screen(false);}
+ LinearLayout screen(boolean sameDocumentNavigation){if(!sameDocumentNavigation||!documentGrant||mcp==null)stopShare();
   version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
@@ -113,7 +114,7 @@ public class Home extends Chrome {
   if(PaperEditor.handleActivityResult(this,code,result,data))return;
   if(code==8&&result==RESULT_OK&&data!=null){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
-  Uri u=data.getData();if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
+  Uri u=data.getData();if(code==11){try{cr.takePersistableUriPermission(u,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));if(pendingSyncDoc!=null){prefs.edit().putString("paper_sync_tree:"+pendingSyncDoc.id,u.toString()).apply();syncComposer(pendingSyncDoc,pendingSyncKind,u);pendingSyncDoc=null;}}catch(Exception ex){msg("未取得长期文件夹授权，未同步");}return;}if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
   if(code==1){
    try{cr.takePersistableUriPermission(u,data.getFlags()&3);}catch(Exception e){msg("此位置不能长期授权，请单独打开 PDF");return;}
    Set<String> ids=new HashSet<>(prefs.getStringSet("trees",Collections.emptySet()));ids.add(u.toString());
@@ -159,7 +160,7 @@ public class Home extends Chrome {
     try(InputStream input=cr.openInputStream(uri);OutputStream out=new FileOutputStream(raw)){byte[] buf=new byte[65536];int n;while((n=input.read(buf))!=-1)out.write(buf,0,n);}
     String mime=PaperSourceView.mime(cr.getType(uri),name);view=PaperSourceView.pdf(this,raw,mime);
     int pages;try(PdfRenderer reader=reader(view)){pages=reader.getPageCount();}
-    intake.store.importSource(ws,uri.toString(),name,mime,pages,raw);ok++;
+    org.json.JSONObject v=intake.store.importSource(ws,uri.toString(),name,mime,pages,raw);intake.displayFile(v,view);ok++;
    }catch(Exception e){errors.add(name+"：导入失败");}
    finally{if(view!=null&&!view.equals(raw))view.delete();if(raw!=null)raw.delete();}
    }
@@ -211,11 +212,10 @@ public class Home extends Chrome {
     File view=PaperSourceView.pdf(this,f,mime);if(!view.equals(f))temps.add(view);
     try(PdfRenderer pdf=reader(view)){
      int pages=pdf.getPageCount();if(pages<1)throw new IOException();
-     org.json.JSONObject v=intake.preserve(u,n,mime,f,pages);File managed=intake.store.openOriginal(v.getString("version_id"));
-     File rendered="application/pdf".equals(mime)?managed:view;
+     org.json.JSONObject v=intake.preserve(u,n,mime,f,pages);File rendered=intake.displayFile(v,view);final int stablePages=v.getInt("page_count");
      runOnUiThread(()->{
       if(version!=token)return;
-      try{intake.bind(v);intake.original=rendered;copy=rendered;title=n;count=pages;page=Math.min(count-1,prefs.getInt("pos"+u,0));render();}catch(Exception e){home();msg("原件导入失败");}
+      try{intake.bind(v);intake.original=rendered;copy=rendered;title=n;count=stablePages;page=Math.min(count-1,prefs.getInt("pos"+u,0));render();}catch(Exception e){home();msg("原件导入失败");}
      });
     }
    }catch(Exception e){runOnUiThread(()->{if(token==version){home();msg("无法读取，请检查文件、网络或 PDF 密码");}});}
@@ -300,7 +300,7 @@ public class Home extends Chrome {
  }
  void render(){
   preview=null;editing=false;hidden=false;busy=false;intake.pageChanged();
-  LinearLayout l=screen();int token=version,index=page;File f=copy;
+  LinearLayout l=screen(true);int token=version,index=page;File f=copy;
   header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
   header.addView(glyph("back","返回工作区",false,this::leave));
   LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
@@ -316,7 +316,7 @@ public class Home extends Chrome {
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
-  gap(nav,14);shareButton=action("MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
+  gap(nav,14);shareButton=action(documentGrant&&mcp!=null?"共享中":"MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
   tools(l);
   LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);
   work.execute(()->{
@@ -508,7 +508,7 @@ public class Home extends Chrome {
   Runnable error=()->runOnUiThread(()->{if(mcp==m){stopShare();msg("连接失败，请检查地址、密钥或端口");}});
   if(url.isEmpty())m.start(ready,error);
   else try{relay=new Relay(url,key,m);prefs.edit().putString("gateway",url).apply();relay.start(ready,error);}catch(Exception e){error.run();}
-  shareButton.postDelayed(()->{if(mcp==m){stopShare();msg("共享已自动到期");}},15*60*1000);
+  new Handler(Looper.getMainLooper()).postDelayed(()->{if(mcp==m){stopShare();msg("共享已自动到期");}},15*60*1000);
  }
  void layers(){
   int token=version,p=page;File f=copy;
@@ -562,13 +562,13 @@ public class Home extends Chrome {
  }
  void openSourceAnchor(org.json.JSONObject anchor){
   if(dirty){msg("先另存当前修改，再回到原件");return;}
-  final String vid=anchor.optString("version_id");final int pg=anchor.optInt("page",-1);
+  stopShare();final String vid=anchor.optString("version_id");final int pg=anchor.optInt("page",-1);
   if(vid.isEmpty()||pg<0){msg("来源定位不完整，未跳转");return;}
   final String savedAnchor=anchor.toString();
   final int start=version;
   work.execute(()->{
    try{
-    org.json.JSONObject v=intake.store.getVersion(vid);File raw=intake.store.openOriginal(vid);File f=PaperSourceView.pdf(this,raw,v.getString("mime"));if(!raw.equals(f))temps.add(f);
+    org.json.JSONObject v=intake.store.getVersion(vid);File f=intake.displayFile(v,null);
     int n,rot;try(PdfRenderer pdf=reader(f)){n=pdf.getPageCount();if(pg>=n)throw new IOException();}
     try(com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(f)){rot=doc.getPage(pg).getRotation();}
     runOnUiThread(()->{
@@ -607,9 +607,31 @@ public class Home extends Chrome {
   }catch(Exception e){msg("来源不可用");}
  }
  private void exportComposer(PaperEditor.Document doc,String kind){
+  if("sync".equals(kind)||"sync-status".equals(kind)){
+   Uri dest=root;String saved=prefs.getString("paper_sync_tree:"+doc.id,"");if(!saved.isEmpty())dest=Uri.parse(saved);
+   if(dest==null){if("sync-status".equals(kind)){try{showSyncResult(PaperSync.readStatus(doc));}catch(Exception e){msg("尚未建立同步");}return;}
+    pendingSyncDoc=doc;pendingSyncKind=kind;Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(pick,11);return;
+   }
+   syncComposer(doc,kind,dest);return;
+  }
   editorExport=doc;editorKind=kind;String mime="md".equals(kind)?"text/markdown":"bundle".equals(kind)?"application/zip":"application/pdf";
   startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,"复习讲义."+("bundle".equals(kind)?"zip":kind)),7);
  }
+ void syncComposer(PaperEditor.Document doc,String kind,Uri tree){
+  boolean inspect="sync-status".equals(kind);
+  msg(inspect?"正在验证已发布版本…":"正在同步讲义与附件…");
+  work.execute(()->{try{
+   org.json.JSONObject state=inspect?PaperSync.inspect(this,tree,doc):PaperSync.sync(this,tree,doc);
+   runOnUiThread(()->showSyncResult(state));
+  }catch(Exception e){runOnUiThread(()->msg("同步失败，旧版本保留，可重新授权后重试"));}
+  });
+ }
+ void showSyncResult(org.json.JSONObject state){
+  String status=state.optString("state","not_synced"),message=state.optString("message","");
+  String label="complete".equals(status)?"完成":("conflict".equals(status)?"存在冲突，双方版本已保留":("pending".equals(status)?"尚未完成":("failed".equals(status)?"失败，旧版本保留":"未同步")));
+  new AlertDialog.Builder(this).setTitle("同步状态："+label).setMessage("本机版本 "+state.optLong("local_revision",-1)+"\n已发布版本 "+state.optLong("published_revision",-1)+"\n"+message).setPositiveButton("关闭",null).show();
+ }
+ PaperEditor.Document pendingSyncDoc;String pendingSyncKind;
  PaperEditor.Document editorExport;String editorKind="pdf";
  void photo(Uri u){
   int v=version;
