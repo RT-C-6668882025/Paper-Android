@@ -36,10 +36,12 @@ python3 - <<'PY'
 import json, os
 item=json.load(open("release-verification/draft.json"))
 assert item["isDraft"] is True and item["tagName"]=="v0.5.0",item
-assert item["targetCommitish"]==os.environ["TESTED_SHA"],"Draft target must be the immutable tested SHA"
+assert item["targetCommitish"] in (os.environ["TESTED_SHA"],"release-target-v0.5.0-a51a71d"),"Draft target must be the exact tested SHA or pinned release target"
 assets=item.get("assets",[])
 assert sum(a.get("name")=="Paper-0.5.0.apk" for a in assets)==1,"Upload exactly one signed APK to draft"
 PY
+# The dedicated release target branch is pinned to the exact tested commit, not just its name.
+test "$(gh api "repos/$repo/git/ref/heads/release-target-v0.5.0-a51a71d" --jq '.object.sha')" = "$TESTED_SHA"
 # Existing tags must resolve to the tested SHA as well.
 if git show-ref --verify --quiet refs/tags/v0.5.0; then
   test "$(git rev-parse 'refs/tags/v0.5.0^{commit}')" = "$TESTED_SHA"

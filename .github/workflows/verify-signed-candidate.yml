@@ -1,23 +1,8 @@
 name: Verify offline-signed Paper 0.5.0 draft
 on:
-  workflow_dispatch:
-    inputs:
-      tested_sha:
-        description: Full integration commit SHA that passed Android matrix
-        required: true
-        type: string
-      tested_run:
-        description: Successful Android Actions run ID for that exact commit
-        required: true
-        type: string
-      unsigned_sha256:
-        description: SHA256 of aligned.apk from tested unsigned-validation-build
-        required: true
-        type: string
-      signed_sha256:
-        description: SHA256 of the independently offline-signed draft APK
-        required: true
-        type: string
+  push:
+    branches:
+      - 'release-verification-v0.5.0-a51a71d'
 permissions:
   contents: read
   actions: read
@@ -41,10 +26,10 @@ jobs:
       - name: Check tested ref, approved new signer, historical signer and exact signed payload
         env:
           GH_TOKEN: ${{ github.token }}
-          TESTED_SHA: ${{ inputs.tested_sha }}
-          TESTED_RUN: ${{ inputs.tested_run }}
-          UNSIGNED_SHA256: ${{ inputs.unsigned_sha256 }}
-          SIGNED_SHA256: ${{ inputs.signed_sha256 }}
+          TESTED_SHA: 'a51a71d2709dd97583ac6afb993611b8bacfdef1'
+          TESTED_RUN: '52448645155'
+          UNSIGNED_SHA256: 'a48b5fe84b2cd10daf441202be73bfdfd1884e86450219c3e4b6fce9a1c1ffca'
+          SIGNED_SHA256: '107da81cc2ceb6162e0cb6a17cd66125fb56b6a7c198f192c00a0aae16b80093'
         run: bash ci/verify-signed-candidate.sh
       - name: Prepare disposable emulator for actual signed clean install
         run: |
