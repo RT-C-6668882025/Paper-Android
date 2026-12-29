@@ -106,3 +106,5 @@
 
 - 11:35：[#22 API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/job/162220950302) 及 [API33](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52439509256/job/162220950276) 实际覆盖安装/断网均通过 store、knowledge、knowledge-ui、visual-edit (1/5/19)、模型 API 与工作区 MCP 探针；完整应用测试仍因旧裁剪页断言失败（#23 修复）。不是实际外部模型或 Muse 联调。API36 独立平板/外观测试再次通过。
 - [T03 实测表](ci/T03-MEASURED.md) 记录 API36 覆盖安装/断网两次实际识别数据：混合三种层各两个目标词，旋转表格完整单元格，复杂合并格不猜测，低质量照片仍可能高置信误读，必须支持人工校对。
+
+- 11:53：[#23 API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/job/162225813072) 和 [API33](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/job/162225813003) 两次（覆盖安装/首次断网）完整模块、引擎、UI、MCP 均通过；API36 软件平板/外观通过，实际深色阅读页和来源高亮已目视核对。API29 最终矩阵仍运行。增加 [0.5.0 候选交接说明](RELEASE-0.5.0.md) 及网关撤销说明。原签名文件未发现，已向用户询问；真实实体设备、Google Drive 与 Muse/WordTok 仍未验证。未发版。
