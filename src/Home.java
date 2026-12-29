@@ -56,14 +56,13 @@ public class Home extends Chrome {
    android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
    buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
    buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
-   top.addView(buildLabel);
+   buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
-  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);narrow(l,top,720,12);
+  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.5.3",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
-  LinearLayout bar=dock(l);TextView open=action("打开 PDF / 图文",()->pick(2));cell(bar,open);
+  LinearLayout bar=dock(l);TextView open=action("打开",()->pick(2));cell(bar,open);
   TextView add=action("＋ 新建",()->popup("新建",new String[]{"空白 PDF","Markdown 讲义","打开已有讲义"},i->{if(i==0)create();else if(i==1)openComposer("新讲义","");else composerLibrary();}));primary(add);cell(bar,add);
   TextView library=action("知识库",this::knowledge);cell(bar,library);
-  LinearLayout recent=box(0);cell(recent,action("已导入资料",this::managedList));cell(recent,action("批量导入",this::pickBatch));cell(recent,action("备份 / 恢复",this::backupMenu));narrow(l,recent,720,12);
   if(root==null){
    LinearLayout panel=box(1);panel.setPadding(dp(20),dp(24),dp(20),dp(20));panel.setBackground(round(sheet(),24));welcome(panel);gap(list,20);list.addView(panel,-1,-2);return;
   }
@@ -248,7 +247,7 @@ public class Home extends Chrome {
  int zoomPage=-1;
  void toggleBars(){
   hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
-  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
+  header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
  }
  void turn(int delta){
   if(busy||page+delta<0||page+delta>=count)return;
@@ -275,7 +274,9 @@ public class Home extends Chrome {
   if(old!=null&&zoomPage==page){board.zoom=old.zoom;board.offsetX=old.offsetX;board.offsetY=old.offsetY;}
   zoomPage=page;fill(l,board);
  }
+ boolean expandedTools;
  void tools(LinearLayout l){
+  expandedTools=select;
   footer=dock(l);
   String[] labels={"选择","文字","图片","画笔","图层"};
   String[] ids={"select","text","image","pen","layers"};
@@ -320,9 +321,9 @@ public class Home extends Chrome {
   header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
   header.addView(glyph("back","返回工作区",false,this::leave));
   LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
-  TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());names.addView(state);cell(header,names);
+  TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty)names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
-  historyButtons(header);TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());header.addView(save);
+  historyButtons(header);if(undo.isEmpty()&&redo.isEmpty()){backStep.setVisibility(View.GONE);nextStep.setVisibility(View.GONE);}TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());if(dirty)header.addView(save);
   header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF","识别并筛选","待校对选区","知识库","编辑 Markdown / 另建可重排副本","授权 AI 当前文档","打开已有讲义","批量识别（暂停/继续）","设置选区方式","模型 API 筛选"},i->{
    if(busy)return;
    if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();if(i==12)PaperModelAi.show(this);

@@ -241,11 +241,17 @@ final class PaperIntake {
   if(h.pageText!=null)h.pageText.sync();
   hideBubble();showText();LinearLayout row=(LinearLayout)h.recognitionRow;row.removeAllViews();
   row.setBackground(h.round(h.sheet(),26));row.setPadding(h.dp(4),h.dp(3),h.dp(4),h.dp(3));
-  h.footer.setVisibility(enabled?View.GONE:View.VISIBLE);
+  if(enabled)h.expandedTools=false;
+  h.footer.setVisibility(h.expandedTools&&!h.hidden?View.VISIBLE:View.GONE);
   h.header.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(h.shareButton!=null)h.shareButton.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(!enabled){
-   button("识别",this::toggle,false);button("手写笔迹",this::inkMenu,false);return;
+   button(h.expandedTools?"完成":"编辑",()->{
+    h.expandedTools=!h.expandedTools;
+    if(!h.expandedTools){h.select=false;h.styleSelect();h.board.invalidate();}
+    bar();
+   },false);
+   button("识别",this::toggle,true);button("画笔",this::inkMenu,false);return;
   }
   if(hasSelection()){
    button("取消",this::cancelSelection,false);
