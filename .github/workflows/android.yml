@@ -2,19 +2,20 @@ name: Android
 on:
   workflow_dispatch:
   push:
+    branches:
+      - 'paper/**'
+      - main
     paths-ignore:
       - 'gateway/**'
-      - '.gitignore'
-      - '.github/workflows/gateway.yml'
       - 'README.md'
-      - '.github/workflows/android.yml'
-      - '.github/workflows/publish-030.yml'
+      - 'TRACKING.md'
+      - 'DEVELOPMENT.md'
 permissions:
   contents: read
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,19 +24,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: bash ci/build.sh
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: bash ci/gradle-build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-validation-build
           path: |
             aligned.apk
             probe.apk
+            build/reports/tests
+      - name: Rebuild legacy baseline for upgrade validation
+        run: |
+          mkdir -p legacy
+          git archive 0880fd8a43ad857c25aefc446651fbe6d2fe7665 | tar -x -C legacy
+          cd legacy
+          bash ci/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-validation-build
+          path: legacy/aligned.apk
   emulator:
     runs-on: ubuntu-latest
     needs: apk
-    permissions:
-      contents: read
-    timeout-minutes: 15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 33, 36]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,19 +59,34 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: unsigned-validation-build
-      - name: Sign ephemeral emulator build
+      - uses: actions/download-artifact@v4
+        with:
+          name: legacy-validation-build
+          path: legacy
+      - name: Sign ephemeral emulator builds
         run: |
           keytool -genkeypair -alias test -keystore test.p12 -storepass android -keyalg RSA -dname CN=Smoke
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:android --out test.apk aligned.apk
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" sign --ks test.p12 --ks-pass pass:android --out test-probe.apk probe.apk
+          signer="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
+          "$signer" sign --ks test.p12 --ks-pass pass:android --out legacy.apk legacy/aligned.apk
+          "$signer" sign --ks test.p12 --ks-pass pass:android --out test.apk aligned.apk
+          "$signer" sign --ks test.p12 --ks-pass pass:android --out test-probe.apk probe.apk
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
-          script: bash ci/smoke.sh
+          target: google_apis
+          script: bash ci/smoke-upgrade.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-api-${{ matrix.api-level }}-evidence
+          path: |
+            results.txt
+            smoke-evidence/
+          if-no-files-found: warn
   gateway:
     runs-on: ubuntu-latest
     steps:
@@ -66,20 +97,5 @@ jobs:
         with:
           node-version: 24
       - run: cd gateway && npm ci --ignore-scripts --no-audit && node test.mjs
-  publish:
-    needs: [apk, emulator, gateway]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: unsigned-validation-build
-      - name: Check payload and release APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash ci/release.sh
+  # Publication is intentionally not part of verification. Only publish the production
+  # signed candidate after all DEVELOPMENT.md criteria and payload comparison pass.

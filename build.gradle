@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+
+android {
+    namespace 'studio.paper.workspace'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'studio.paper.workspace'
+        minSdk 29
+        targetSdk 33
+        versionCode 4
+        versionName '0.4.0'
+        testApplicationId 'studio.paper.probe'
+        testInstrumentationRunner 'studio.paper.workspace.Probe'
+    }
+    testBuildType 'release'
+    sourceSets {
+        main {
+            manifest.srcFile 'src/AndroidManifest.xml'
+            java.srcDirs = ['src']
+            java.exclude '**/test/**'
+            res.srcDirs = ['src/res']
+            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile]
+        }
+        androidTest {
+            java.srcDirs = ['ci']
+        }
+        test {
+            java.srcDirs = ['tests/unit']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions { jvmTarget = '1.8' }
+    buildTypes {
+        release {
+            // This is an unsigned candidate. Keep the production signing key offline.
+            minifyEnabled false
+        }
+    }
+    packaging {
+        resources {
+            merges += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*']
+            excludes += ['META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA']
+        }
+    }
+}
+tasks.register('copyPaperNotices', Copy) {
+    from('src/LICENSE-Apache.txt')
+    into(layout.buildDirectory.dir('generated/paper-notices'))
+}
+tasks.named('preBuild').configure { dependsOn('copyPaperNotices') }
+
+dependencies {
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
+}
