@@ -140,6 +140,7 @@ public class Probe extends Instrumentation {
    probe("workspace-mcp",failures,()->WorkspaceMcpProbe.run());
    probe("workspace-backend",failures,()->PaperWorkspaceBackendProbe.run(ctx));
    probe("ink",failures,()->InkProbe.run(ctx));
+   probe("intake-ui",failures,()->IntegrationProbe.run(this,ctx));
    if(failures.length()>0)throw new AssertionError(failures.toString());
    result.putString("status","PAPER_ENGINE_OK PAPER_MCP_OK PAPER_UI_OK PAPER_MODULES_OK");
   }catch(Throwable e){result.putString("status",android.util.Log.getStackTraceString(e));}

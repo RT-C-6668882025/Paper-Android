@@ -16,7 +16,7 @@ public final class PaperStore extends SQLiteOpenHelper {
  public PaperStore(Context c) { this(c,"paper-workspace.db"); }
  // Test-only named database is useful for isolated migration and process-reopen probes.
  PaperStore(Context c,String dbName) {
-  super(c.getApplicationContext(),dbName,null,1);
+  super(c.getApplicationContext(),dbName,null,3);
   context=c.getApplicationContext();
   vault=new File(context.getFilesDir(),"paper-originals");
  }
@@ -34,12 +34,85 @@ public final class PaperStore extends SQLiteOpenHelper {
   db.execSQL("CREATE TABLE operations(operation_id TEXT PRIMARY KEY,block_id TEXT NOT NULL REFERENCES blocks(block_id),signature TEXT NOT NULL,result TEXT NOT NULL,updated_at INTEGER NOT NULL)");
   db.execSQL("CREATE TABLE block_derivations(block_id TEXT NOT NULL REFERENCES blocks(block_id),input_block_id TEXT NOT NULL REFERENCES blocks(block_id),input_revision INTEGER NOT NULL,PRIMARY KEY(block_id,input_block_id,input_revision))");
   db.execSQL("CREATE TABLE jobs(job_id TEXT PRIMARY KEY,version_id TEXT NOT NULL REFERENCES versions(version_id),kind TEXT NOT NULL,state TEXT NOT NULL,next_page INTEGER NOT NULL,detail TEXT,updated_at INTEGER NOT NULL)");
+  addRegionSchema(db);addWorkspaceOperations(db);
   db.execSQL("CREATE INDEX versions_workspace ON versions(workspace_id,created_at)");
   db.execSQL("CREATE INDEX blocks_workspace ON blocks(workspace_id,status,position)");
   db.execSQL("CREATE INDEX anchors_page ON anchors(version_id,page)");
   db.execSQL("CREATE INDEX fragments_page ON fragments(version_id,page,reading_order)");
  }
- @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){throw new IllegalStateException("Unsupported workspace migration "+oldVersion+" → "+newVersion);}
+ private static void addWorkspaceOperations(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS workspace_operations(version_id TEXT NOT NULL REFERENCES versions(version_id),operation_id TEXT NOT NULL,signature TEXT NOT NULL,state TEXT NOT NULL,result TEXT,updated_at INTEGER NOT NULL,PRIMARY KEY(version_id,operation_id))");
+ }
+ public JSONObject getWorkspaceOperation(String versionId,String operationId)throws Exception{return one(getReadableDatabase(),"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);}
+ public synchronized JSONObject beginWorkspaceOperation(String versionId,String operationId,String signature)throws Exception{
+  str(operationId,"operation_id");str(signature,"signature");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   get(db,"versions","version_id",versionId);JSONObject r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);
+   if(r==null){db.insertOrThrow("workspace_operations",null,values("version_id",versionId,"operation_id",operationId,"signature",signature,"state","applying","updated_at",now()));r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);}
+   else {require(signature.equals(r.getString("signature")),"operation_id payload mismatch");r.put("replayed",true);}
+   db.setTransactionSuccessful();return r;
+  }finally{db.endTransaction();}
+ }
+ public synchronized JSONObject completeWorkspaceOperation(String versionId,String operationId,String signature,String state,JSONObject result)throws Exception{
+  require("done".equals(state)||"failed".equals(state)||"cancelled".equals(state),"Invalid final operation state");require(result!=null,"Result required");
+  SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject r=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);require(r!=null&&signature.equals(r.getString("signature")),"Unknown or conflicting operation");
+   if("applying".equals(r.getString("state")))db.update("workspace_operations",values("state",state,"result",result.toString(),"updated_at",now()),"version_id=? AND operation_id=?",new String[]{versionId,operationId});
+   else require(state.equals(r.getString("state"))&&result.toString().equals(r.optString("result")),"Terminal receipt immutable");
+   JSONObject out=one(db,"SELECT * FROM workspace_operations WHERE version_id=? AND operation_id=?",versionId,operationId);db.setTransactionSuccessful();return out;
+  }finally{db.endTransaction();}
+ }
+ private static void addRegionSchema(SQLiteDatabase db){
+  db.execSQL("CREATE TABLE IF NOT EXISTS anchor_regions(anchor_id TEXT PRIMARY KEY REFERENCES anchors(anchor_id),rect TEXT NOT NULL)");
+ }
+ @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
+  if(oldVersion<2)addRegionSchema(db);
+  if(oldVersion<3&&newVersion>=3)addWorkspaceOperations(db);
+  if(oldVersion>=1&&newVersion==3)return;
+  throw new IllegalStateException("Unsupported workspace migration "+oldVersion+" → "+newVersion);
+ }
+ Context appContext(){return context;}
+ File originalVault(){return vault;}
+ public synchronized JSONObject exportWorkspace(String workspaceId,File archive)throws Exception{return PaperStoreArchive.exportWorkspace(this,workspaceId,archive);}
+ public synchronized JSONObject restoreWorkspace(File archive,String newWorkspaceId)throws Exception{return PaperStoreArchive.restoreWorkspace(this,archive,newWorkspaceId);}
+ public synchronized void markRegionAnchor(String anchorId,JSONArray rect)throws Exception{
+  validateRects(new JSONArray().put(rect));SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try {
+   JSONObject a=get(db,"anchors","anchor_id",anchorId);JSONArray existing=new JSONArray(a.getString("rects"));
+   String canonical=validateRects(new JSONArray().put(rect)).getJSONArray(0).toString();
+   boolean found=false;for(int i=0;i<existing.length();i++)if(existing.getJSONArray(i).toString().equals(canonical))found=true;
+   require(found,"Region must be part of source anchor, cannot invent coordinates");
+   JSONObject old=one(db,"SELECT * FROM anchor_regions WHERE anchor_id=?",anchorId);
+   if(old!=null)require(old.getString("rect").equals(canonical),"Region anchor immutable");else db.insertOrThrow("anchor_regions",null,values("anchor_id",anchorId,"rect",canonical));
+   db.setTransactionSuccessful();
+  }finally{db.endTransaction();}
+ }
+ public JSONArray getRegionAnchor(String anchorId)throws Exception{
+  JSONObject row=one(getReadableDatabase(),"SELECT * FROM anchor_regions WHERE anchor_id=?",anchorId);
+  return row==null?null:new JSONArray(row.getString("rect"));
+ }
+ public JSONObject getOperation(String operationId)throws Exception{
+  return one(getReadableDatabase(),"SELECT * FROM operations WHERE operation_id=?",operationId);
+ }
+ /** Applies only current fragment IDs of a single immutable source and records receipt atomically.
+  * Caller enforces workspace/document/fragment ACL before calling this entry point. */
+ public synchronized JSONObject createDraftsForFragments(String versionId,JSONArray fragmentIds,String author,String operationId)throws Exception{
+  str(author,"author");str(operationId,"operation_id");require(fragmentIds!=null&&fragmentIds.length()>0&&fragmentIds.length()<=500,"Selection size");
+  String sig=new JSONArray().put("selection").put(versionId).put(fragmentIds).put(author).toString();SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+  try{
+   JSONObject replay=replay(db,operationId,sig);if(replay!=null){db.setTransactionSuccessful();return replay;}
+   JSONObject v=get(db,"versions","version_id",versionId);String ws=v.getString("workspace_id");JSONArray out=new JSONArray();java.util.HashSet<String> seen=new java.util.HashSet<>();
+   for(int i=0;i<fragmentIds.length();i++){
+    String fid=fragmentIds.getString(i);require(seen.add(fid),"Duplicate fragment");JSONObject f=get(db,"fragments","fragment_id",fid);
+    require(versionId.equals(f.getString("version_id")),"Fragment belongs to another source");
+    String text=f.getString("original_text");
+    JSONObject a=saveAnchor(versionId,f.getInt("page"),new JSONArray(f.getString("rects")),text,text,-1,-1);
+    JSONObject b=createDraft(ws,author,text,new JSONArray().put(a.getString("anchor_id")));out.put(b);
+   }
+   JSONObject result=new JSONObject().put("result","applied").put("blocks",out);receipt(db,operationId,out.getJSONObject(0).getString("block_id"),sig,result);db.setTransactionSuccessful();return result;
+  }finally{db.endTransaction();}
+ }
  private static String id(){return UUID.randomUUID().toString();}
  private static long now(){return System.currentTimeMillis();}
  private static void require(boolean ok,String problem){if(!ok)throw new IllegalArgumentException(problem);}

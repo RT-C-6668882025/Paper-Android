@@ -17,6 +17,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   default JSONObject approveSelection(JSONObject result)throws Exception{return result;}
   JSONObject approveAttachment(JSONObject args)throws Exception;
   JSONObject approveExport(JSONObject args)throws Exception;
+  default String documentRevision()throws Exception{return "";}
   default void revoked(){}
  }
  private final PaperStore store;
@@ -38,7 +39,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
  }
  private JSONObject versionInfo()throws Exception{
   JSONObject r=store.getVersion(version);
-  return Mcp.obj("document_id",version,"source_id",r.getString("source_id"),"name",r.getString("name"),"mime",r.getString("mime"),"sha256",r.getString("sha256"),"page_count",r.getInt("page_count"),"byte_count",r.getLong("byte_count"));
+  return Mcp.obj("document_id",version,"source_id",r.getString("source_id"),"name",r.getString("name"),"mime",r.getString("mime"),"sha256",r.getString("sha256"),"page_count",r.getInt("page_count"),"byte_count",r.getLong("byte_count"),"document_revision",documentRevision());
  }
  private boolean allowed(JSONObject b)throws Exception{
   if(!workspace.equals(b.getString("workspace_id"))||"discarded".equals(b.getString("status")))return false;
@@ -96,6 +97,12 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   for(int p=0;p<pages;p++){active();JSONArray rows=store.listFragments(version,p);for(int i=0;i<rows.length();i++){JSONObject f=rows.getJSONObject(i);String id=f.getString("fragment_id");if(wanted.contains(id))out.put(id,f);}if(out.size()==wanted.size())break;}
   if(out.size()!=wanted.size())throw new SecurityException("unknown or stale fragment");return out;
  }
+ private long documentRevision()throws Exception{
+  MessageDigest d=MessageDigest.getInstance("SHA-256");JSONObject v=store.getVersion(version);
+  d.update((version+"\n"+v.getString("sha256")+"\n"+v.getInt("page_count")+"\n"+host.documentRevision()).getBytes(StandardCharsets.UTF_8));
+  JSONArray all=store.listBlocks(workspace,false);for(int i=0;i<all.length();i++){JSONObject row=all.getJSONObject(i);if(allowed(row)){d.update(row.toString().getBytes(StandardCharsets.UTF_8));d.update((byte)0);d.update(store.getSources(row.getString("block_id")).toString().getBytes(StandardCharsets.UTF_8));d.update((byte)0);}}
+  byte[] h=d.digest();long r=0;for(int i=0;i<6;i++)r=(r<<8)|(h[i]&255);return r;
+ }
  private long selectionRevision()throws Exception{
   MessageDigest d=MessageDigest.getInstance("SHA-256");int pages=store.getVersion(version).getInt("page_count");
   for(int p=0;p<pages;p++){active();d.update(store.listFragments(version,p).toString().getBytes(StandardCharsets.UTF_8));d.update((byte)0);}
@@ -116,7 +123,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
   }
   if(index<from)throw new IllegalArgumentException("cursor");
   if(revision!=selectionRevision())throw new IllegalStateException("recognition batch changed; reread");
-  return Mcp.obj("items",items,"revision",revision,"selected_count",chosen.size(),"next_cursor",more?String.valueOf(from+items.length()):JSONObject.NULL,"truncated",more);
+  return Mcp.obj("items",items,"revision",revision,"document_revision",documentRevision(),"selected_count",chosen.size(),"next_cursor",more?String.valueOf(from+items.length()):JSONObject.NULL,"truncated",more);
  }
  private JSONObject context(JSONObject a)throws Exception{
   int budget=a.optInt("budget",8000);List<JSONObject> bs=blocks(a,true);JSONArray rows=new JSONArray();boolean truncated=false;
@@ -200,8 +207,76 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    android.content.ContentValues record=new android.content.ContentValues();record.put("operation_id",a.getString("operation_id"));record.put("block_id",rows.getJSONObject(0).getString("block_id"));record.put("signature",selectionSignature(a));record.put("result",result.toString());record.put("updated_at",System.currentTimeMillis());db.insertOrThrow("operations",null,record);db.setTransactionSuccessful();return result;
   }finally{db.endTransaction();}}
  }
+ private boolean external(String name){return name.equals("finish_upload")||name.equals("export_document");}
+ private String externalSignature(String name,JSONObject a)throws Exception{
+  JSONArray sig=new JSONArray().put(name).put(version).put(a.getLong("expected_revision"));
+  if(name.equals("finish_upload"))sig.put(a.getString("upload_id")).put(a.getString("sha256")).put(a.getString("mime_type")).put(a.getInt("total_bytes"));
+  else sig.put(a.getString("format"));
+  return sig.toString();
+ }
+ private JSONObject externalReceipt(JSONObject row)throws Exception{
+  String state=row.getString("state");Object value=row.opt("result");JSONObject result=null;
+  if(value instanceof JSONObject)result=(JSONObject)value;
+  else if(value instanceof String&&!((String)value).isEmpty())result=new JSONObject((String)value);
+  return Mcp.obj("operation_id",row.getString("operation_id"),"state","done".equals(state)?"applied":"applying".equals(state)?"ambiguous":state,"result",result==null?JSONObject.NULL:result);
+ }
+ private JSONObject persisted(String name,JSONObject a)throws Exception{
+  JSONObject row=store.getWorkspaceOperation(version,a.getString("operation_id"));
+  if(row==null)return null;if(!externalSignature(name,a).equals(row.getString("signature")))throw new IllegalArgumentException("operation ID reused");return externalReceipt(row);
+ }
+ private JSONObject safeExternalResult(String name,JSONObject result,JSONObject args)throws Exception{
+  if(name.equals("finish_upload")){
+   String id=result.getString("attachment_id"),sourceId=result.getString("source_version_id"),bid=result.getString("block_id");
+   JSONObject source=store.getVersion(sourceId),draft=store.getBlock(bid);
+   if(!workspace.equals(source.getString("workspace_id"))||!workspace.equals(draft.getString("workspace_id"))||!args.getString("attachment_id").equals(id)||!args.getString("sha256").equals(source.getString("sha256")))throw new SecurityException("attachment receipt mismatch");
+   JSONArray anchors=store.getSources(bid);boolean attached=false;for(int i=0;i<anchors.length();i++)if(sourceId.equals(anchors.getJSONObject(i).getString("version_id")))attached=true;if(!attached)throw new IllegalStateException("attachment draft has no source");
+   return Mcp.obj("status","stored","attachment_id",id,"source_version_id",sourceId,"block_id",bid,"sha256",source.getString("sha256"));
+  }
+  if(!args.getString("format").equals(result.getString("format"))||result.getLong("bytes")<=0)throw new IllegalStateException("export receipt mismatch");
+  return Mcp.obj("status","prepared_on_device","document_id",WorkspaceMcp.identifier(result.getString("document_id")),"format",result.getString("format"),"bytes",result.getLong("bytes"),"revision",result.getLong("revision"));
+ }
+ private JSONObject applyExternal(String name,JSONObject a)throws Exception{
+  String op=a.getString("operation_id"),sig=externalSignature(name,a);
+  synchronized(store){
+   active();JSONObject prior=persisted(name,a);if(prior!=null)return prior;
+   long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
+   JSONObject claim=store.beginWorkspaceOperation(version,op,sig);
+   if(claim.optBoolean("replayed")||!"applying".equals(claim.getString("state")))return externalReceipt(claim);
+   if(name.equals("finish_upload"))a.put("attachment_id",UUID.nameUUIDFromBytes((version+":"+op).getBytes(StandardCharsets.UTF_8)).toString());
+   android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();boolean attachment=name.equals("finish_upload");
+   try{
+    if(attachment)db.beginTransaction();
+    try{
+     active();if(documentRevision()!=a.getLong("expected_revision")){JSONObject row=store.completeWorkspaceOperation(version,op,sig,"cancelled",Mcp.obj("reason","revision conflict"));if(attachment)db.setTransactionSuccessful();return externalReceipt(row);}
+     JSONObject result=attachment?host.approveAttachment(a):host.approveExport(a);
+     active();JSONObject safe=safeExternalResult(name,result,a);
+     JSONObject done=store.completeWorkspaceOperation(version,op,sig,"done",safe);
+     if(attachment)db.setTransactionSuccessful();return externalReceipt(done);
+    }finally{if(attachment)db.endTransaction();}
+   }catch(Exception e){
+    // External output can already exist if storage failed after writing. Retain claiming receipt
+    // if finalization fails: never retry automatically after an ambiguous result.
+    JSONObject row=store.completeWorkspaceOperation(version,op,sig,"failed",Mcp.obj("reason","approval action failed; verify on device before another request"));
+    return externalReceipt(row);
+   }
+  }
+ }
+ @Override public JSONObject lookupReceipt(String id)throws Exception{
+  active();JSONObject row=store.getWorkspaceOperation(version,id);if(row!=null)return externalReceipt(row);
+  JSONObject op=store.getOperation(id);if(op==null)return null;
+  block(op.getString("block_id"));JSONObject result=new JSONObject(op.getString("result"));
+  // Other store operation types may involve other source versions. Do not expose arbitrary results.
+  String signature=op.getString("signature");JSONArray s=new JSONArray(signature);
+  if(s.length()>=3&&"edit".equals(s.optString(2))){return Mcp.obj("operation_id",id,"state","applied","result",safeBlock(result,4096));}
+  if("selection".equals(s.optString(0))&&version.equals(s.optString(1))){JSONArray rows=result.getJSONArray("blocks");for(int i=0;i<rows.length();i++)block(rows.getJSONObject(i).getString("block_id"));return Mcp.obj("operation_id",id,"state","applied","result",result);}
+  return null;
+ }
  private JSONObject proposal(String name,JSONObject a)throws Exception{
   final String op=a.getString("operation_id");final JSONObject preview=new JSONObject(a.toString());preview.remove("base64");
+  if(external(name)){
+   JSONObject prior=persisted(name,a);if(prior!=null){synchronized(receipts){receipts.put(op,prior);}return prior;}
+   long rev=documentRevision();if(rev!=a.getLong("expected_revision"))return Mcp.obj("operation_id",op,"state","conflict","current_revision",rev);
+  }
   if(name.equals("propose_patch")){
    JSONObject prior=durablePatch(a);if(prior!=null){receipt(op,"applied",prior);return status(op);}
    JSONObject b=block(a.getString("block_id"));
@@ -214,7 +289,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    JSONArray ids=a.getJSONArray("candidate_ids");if(ids.length()==0)throw new IllegalArgumentException("empty selection");Set<String> seen=new LinkedHashSet<>();for(int i=0;i<ids.length();i++)if(!seen.add(ids.getString(i)))throw new IllegalArgumentException("duplicate fragment");
    Map<String,JSONObject> f=findFragments(seen);JSONArray items=new JSONArray();for(String id:seen)items.put(safeFragment(f.get(id)));preview.put("candidates",items);
   }
-  final String signature=hash(name+":"+a.toString());
+  final String signature=hash(external(name)?externalSignature(name,a):name+":"+a.toString());
   synchronized(receipts){String old=fingerprints.get(op);if(old!=null){if(!old.equals(signature))throw new IllegalArgumentException("operation reuse");return status(op);}if(receipts.size()>=1024)throw new IllegalStateException("receipt capacity");fingerprints.put(op,signature);receipt(op,"pending",null);}
   Runnable reject=()->{synchronized(receipts){try{if("pending".equals(status(op).getString("state")))receipt(op,"rejected",null);}catch(Exception ignored){}}};
   Runnable approve=()->{
@@ -230,8 +305,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
       case "propose_selection":
        Set<String> ids=new HashSet<>();JSONArray candidates=a.getJSONArray("candidate_ids");for(int i=0;i<candidates.length();i++)ids.add(candidates.getString(i));findFragments(ids);result=applySelection(a);if("conflict".equals(result.optString("state"))){receipt(op,"conflict",result);return;}
        try{host.approveSelection(result);}catch(Exception ignored){}break;
-      case "finish_upload":result=host.approveAttachment(a);break;
-      case "export_document":result=host.approveExport(a);break;
+      case "finish_upload":case "export_document":result=applyExternal(name,a);synchronized(receipts){receipts.put(op,result);}return;
       default:throw new IllegalArgumentException("unsupported proposal");
      }
      if(result==null)throw new IllegalStateException("missing result");
@@ -256,7 +330,7 @@ final class PaperWorkspaceBackend implements WorkspaceMcp.Backend {
    case "recognize":return recognize(a);
    case "get_job":return job(a.getString("job_id"));
    case "cancel_job":return cancel(a);
-   case "change_status":return status(a.getString("operation_id"));
+   case "change_status":{String id=a.getString("operation_id");synchronized(receipts){if(receipts.containsKey(id))return status(id);}JSONObject row=lookupReceipt(id);if(row==null)throw new SecurityException("unknown receipt");return row;}
    case "propose_patch":case "propose_selection":case "finish_upload":case "export_document":return proposal(name,a);
    default:throw new IllegalArgumentException("unsupported operation");
   }

@@ -101,5 +101,91 @@ final class RecognitionProbe {
    for(PaperRecognition.Word v:page.words){if(v.text.equalsIgnoreCase("header"))nativeHeader++;if(v.text.equalsIgnoreCase("reluctant"))target++;}
    require(target==2&&nativeHeader==1,"T03 hybrid dedup target="+target+" header="+nativeHeader+" warnings="+page.warnings);
   }finally{m.recycle();}
+  testT03(ctx);
+ }
+ static void nativeText(PDPageContentStream out,String text,float x,float y,boolean hidden)throws Exception{
+  out.beginText();out.setFont(PDType1Font.HELVETICA,20);out.newLineAtOffset(x,y);
+  if(hidden)out.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER);
+  out.showText(text);out.endText();
+  if(hidden){out.beginText();out.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.FILL);out.endText();}
+ }
+ static int targets(PaperRecognition.Page p,String text){int count=0;for(PaperRecognition.Word w:p.words)if(w.text.equalsIgnoreCase(text))count++;return count;}
+ static void testT03(Context ctx)throws Exception{
+  File f=new File(ctx.getCacheDir(),"recognition-layout-t03.pdf");
+  try(PDDocument doc=new PDDocument()){
+   // Three mixed pages: only native page-number, partial hidden layer, complete hidden layer.
+   for(int scenario=0;scenario<3;scenario++){
+    PDPage page=new PDPage(new PDRectangle(400,500));doc.addPage(page);
+    Bitmap b=Bitmap.createBitmap(800,1000,Bitmap.Config.ARGB_8888);b.eraseColor(Color.WHITE);
+    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLACK);p.setTextSize(40);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+    Canvas c=new Canvas(b);c.drawText("reluctant",100,260,p);c.drawText("reluctant",100,600,p);c.drawText("中文测试",100,800,p);
+    try(PDPageContentStream out=new PDPageContentStream(doc,page)){
+     out.drawImage(LosslessFactory.createFromImage(doc,b),0,0,400,500);
+     nativeText(out,"1",380,480,false);
+     if(scenario>=1)nativeText(out,"reluctant",50,370,true);
+     if(scenario>=2)nativeText(out,"reluctant",50,200,true);
+    }finally{b.recycle();}
+   }
+   PDPage columns=new PDPage(new PDRectangle(400,500));doc.addPage(columns);
+   try(PDPageContentStream out=new PDPageContentStream(doc,columns)){
+    // Intentionally draw interleaved rows and put a title across central gutter.
+    nativeText(out,"Wide title for both columns",80,460,false);
+    for(int i=0;i<4;i++){nativeText(out,"alpha"+i+" well-known",20,400-i*32,false);nativeText(out,"beta"+i,240,400-i*32,false);}
+    nativeText(out,"trans-",20,255,false);nativeText(out,"lation",20,235,false);
+   }
+   PDPage table=new PDPage(new PDRectangle(400,500));doc.addPage(table);
+   try(PDPageContentStream out=new PDPageContentStream(doc,table)){
+    out.setLineWidth(2);
+    for(int x:new int[]{40,180,320}){out.moveTo(x,100);out.lineTo(x,400);}
+    for(int y:new int[]{100,250,400}){out.moveTo(40,y);out.lineTo(320,y);}
+    out.stroke();
+    nativeText(out,"one",70,330,false);nativeText(out,"two",210,330,false);
+    nativeText(out,"three",70,175,false);nativeText(out,"four",210,175,false);
+   }
+   PDPage skew=new PDPage(new PDRectangle(400,500));doc.addPage(skew);
+   Bitmap b=Bitmap.createBitmap(800,1000,Bitmap.Config.ARGB_8888);b.eraseColor(Color.WHITE);
+   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLACK);p.setTextSize(58);
+   Canvas c=new Canvas(b);c.rotate(-8,400,500);c.drawText("reluctant",130,480,p);
+   try(PDPageContentStream out=new PDPageContentStream(doc,skew)){out.drawImage(LosslessFactory.createFromImage(doc,b),0,0,400,500);}finally{b.recycle();}
+   doc.save(f);
+  }
+  for(int i=0;i<3;i++){
+   Bitmap b=render(f,i);
+   try{
+    PaperRecognition.Page page=PaperRecognition.read(f,i,b,true);
+    require(targets(page,"reluctant")==2,"T03 hidden-layer "+i+" duplicates/loss: "+targets(page,"reluctant"));
+    boolean han=false,ocr=false;
+    for(PaperRecognition.Word w:page.words){
+     if(!w.text.isEmpty()&&Character.UnicodeScript.of(w.text.codePointAt(0))==Character.UnicodeScript.HAN)han=true;
+     if(w.engine.startsWith("mlkit-")&&w.polygon.size()>=3)ocr=true;
+    }
+    require(han&&ocr,"T03 bundled Chinese vision, positioned model corners: page "+i+" "+page.warnings);
+   }finally{b.recycle();}
+  }
+  PaperRecognition.Page columns=PaperRecognition.read(f,3,null,false);
+  int lastAlpha=-1,firstBeta=999;
+  for(PaperRecognition.Word word:columns.words){
+   if(word.text.startsWith("alpha"))lastAlpha=Math.max(lastAlpha,word.order);
+   if(word.text.startsWith("beta"))firstBeta=Math.min(firstBeta,word.order);
+  }
+  require(lastAlpha>=0&&firstBeta<999&&lastAlpha<firstBeta,"T03 columns interleaved: "+lastAlpha+"/"+firstBeta);
+  require(targets(columns,"well-known")==4,"T03 compound hyphens lost");
+  boolean joined=false;for(PaperLayout.Group paragraph:columns.paragraphs)
+   if(paragraph.text.contains("trans-\nlation")&&paragraph.joinedText.contains("trans-lation"))joined=true;
+  require(joined,"T03 hyphenated line-break review candidate absent");
+  Bitmap table=render(f,4);
+  try{
+   PaperRecognition.Page page=PaperRecognition.read(f,4,table,false);
+   require(page.tables.size()==1,"T03 table grid not detected: "+page.warnings);
+   PaperLayout.Table grid=page.tables.get(0);require(grid.rows==2&&grid.columns==2&&grid.cells.size()==4,"T03 cell count");
+   String[] expected={"one","two","three","four"};
+   for(int i=0;i<4;i++)require(grid.cells.get(i).text.equals(expected[i]),"T03 table cell "+i+"="+grid.cells.get(i).text);
+  }finally{table.recycle();}
+  Bitmap skew=render(f,5);
+  try{
+   PaperRecognition.Page page=PaperRecognition.read(f,5,skew,true);
+   require(targets(page,"reluctant")==1,"T03 mildly skewed scan");
+   for(PaperRecognition.Word word:page.words)if(word.text.equals("reluctant"))require(word.polygon.size()>=3,"T03 OCR polygon");
+  }finally{skew.recycle();}
  }
 }

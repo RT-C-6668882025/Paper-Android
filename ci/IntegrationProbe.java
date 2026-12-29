@@ -1,0 +1,101 @@
+package studio.paper.workspace;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.net.Uri;
+import android.view.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import com.tom_roush.pdfbox.pdmodel.*;
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font;
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+/** Real activity path from immutable source through touch selection, correction, reopen, and source highlight. */
+final class IntegrationProbe {
+ interface Condition {boolean ready()throws Exception;}
+ static void await(Probe p,Condition c,String label)throws Exception{
+  long end=SystemClock.uptimeMillis()+45000;
+  while(SystemClock.uptimeMillis()<end){p.waitForIdleSync();if(c.ready())return;Thread.sleep(140);}
+  throw new AssertionError(label+" timed out");
+ }
+ static void fixture(File f)throws Exception{
+  try(PDDocument doc=new PDDocument()){
+   PDPage nativePage=new PDPage();doc.addPage(nativePage);
+   try(PDPageContentStream s=new PDPageContentStream(doc,nativePage)){
+    for(int y:new int[]{690,350}){s.beginText();s.setFont(PDType1Font.HELVETICA,30);s.newLineAtOffset(90,y);s.showText("reluctant");s.endText();}
+   }
+   PDPage scan=new PDPage();scan.setRotation(90);doc.addPage(scan);
+   Bitmap b=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(Color.WHITE);
+   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(Color.BLACK);p.setTextSize(60);p.setTypeface(Typeface.DEFAULT_BOLD);
+   c.drawText("reluctant",155,340,p);c.drawText("中英试卷",155,620,p);c.drawText("reluctant",155,1120,p);
+   try(PDPageContentStream s=new PDPageContentStream(doc,scan)){s.drawImage(LosslessFactory.createFromImage(doc,b),0,0,scan.getMediaBox().getWidth(),scan.getMediaBox().getHeight());}
+   b.recycle();doc.save(f);
+  }
+ }
+ static PaperRecognition.Word target(Home h){
+  List<PaperRecognition.Word> words=new ArrayList<>();
+  for(PaperRecognition.Word w:h.intake.recognized.words)if("reluctant".equalsIgnoreCase(w.text))words.add(w);
+  words.sort(Comparator.comparingDouble(w->w.rect.centerY()));
+  if(words.size()!=2)throw new AssertionError("expected 2 reluctant, saw "+words.size()+" at page "+h.page);
+  return words.get(1);
+ }
+ static RectF tapSecond(Probe p,Home h)throws Exception{
+  PaperRecognition.Word w=target(h);RectF expected=new RectF(w.rect);
+  p.runOnMainSync(()->{
+   RectF display=h.intake.display(w.rect);Board b=h.board;b.layoutPage();float x=b.page.left+display.centerX()*b.page.width(),y=b.page.top+display.centerY()*b.page.height();
+   p.event(b,MotionEvent.ACTION_DOWN,x,y);p.event(b,MotionEvent.ACTION_UP,x,y);
+  });
+  return expected;
+ }
+ static JSONObject blockForPage(Home h,int pg)throws Exception{
+  JSONArray items=h.intake.store.listBlocks(h.intake.workspaceId,false);
+  for(int i=0;i<items.length();i++){JSONObject b=items.getJSONObject(i);JSONArray refs=h.intake.store.getSources(b.getString("block_id"));for(int j=0;j<refs.length();j++)if(h.intake.versionId.equals(refs.getJSONObject(j).optString("version_id"))&&refs.getJSONObject(j).optInt("page")==pg)return b;}
+  return null;
+ }
+ static void same(RectF a,RectF b){if(Math.abs(a.left-b.left)>.004||Math.abs(a.top-b.top)>.004||Math.abs(a.right-b.right)>.004||Math.abs(a.bottom-b.bottom)>.004)throw new AssertionError("wrong source rectangle "+a+" != "+b);}
+ static AccessibilityNodeInfo find(AccessibilityNodeInfo root,String label,boolean edit){
+  if(root==null)return null;
+  if(edit&&"android.widget.EditText".contentEquals(root.getClassName()==null?"":root.getClassName())||!edit&&label.contentEquals(root.getText()==null?"":root.getText()))return root;
+  for(int i=0;i<root.getChildCount();i++){AccessibilityNodeInfo found=find(root.getChild(i),label,edit);if(found!=null)return found;}return null;
+ }
+ static Home activity(Probe p,Context ctx){return (Home)p.startActivitySync(new Intent(ctx,Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));}
+ static void run(Probe p,Context ctx)throws Exception{
+  File raw=File.createTempFile("paper-t02-ui-",".pdf",ctx.getCacheDir());fixture(raw);
+  Home h=activity(p,ctx);
+  p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
+  await(p,()->h.preview!=null&&h.intake.available(),"managed original");
+  p.runOnMainSync(()->h.intake.toggle());
+  await(p,()->h.intake.recognizedPage==0&&h.intake.recognized!=null,"native recognition");
+  RectF first=tapSecond(p,h);await(p,()->blockForPage(h,0)!=null,"native touch draft");
+  p.runOnMainSync(()->h.turn(1));
+  await(p,()->h.intake.recognizedPage==1&&h.intake.recognized!=null,"rotated OCR");
+  RectF second=tapSecond(p,h);await(p,()->blockForPage(h,1)!=null,"OCR touch draft");
+  JSONObject draft=blockForPage(h,1);String id=draft.getString("block_id");
+  p.runOnMainSync(()->h.intake.reviewOne(draft));
+  await(p,()->find(p.getUiAutomation().getRootInActiveWindow(),"",true)!=null,"correction EditText");
+  AccessibilityNodeInfo edit=find(p.getUiAutomation().getRootInActiveWindow(),"",true);
+  Bundle set=new Bundle();set.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"reluctant corrected");
+  if(!edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,set))throw new AssertionError("correction input");
+  AccessibilityNodeInfo confirm=find(p.getUiAutomation().getRootInActiveWindow(),"确认入库",false);
+  if(confirm==null||!confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new AssertionError("confirm button");
+  await(p,()->"confirmed".equals(h.intake.store.getBlock(id).optString("status")),"confirmed persisted");
+  JSONObject b=h.intake.store.getBlock(id);if(!"reluctant corrected".equals(b.getString("text"))||!"reluctant".equalsIgnoreCase(b.getString("original_text")))throw new AssertionError("original vs corrected");
+  JSONObject anchor0=h.intake.store.getSources(blockForPage(h,0).getString("block_id")).getJSONObject(0);
+  JSONObject anchor1=h.intake.store.getSources(id).getJSONObject(0);
+  String vid=h.intake.versionId;String sha=h.intake.store.getVersion(vid).getString("sha256");
+  p.runOnMainSync(h::finish);p.waitForIdleSync();
+  Home reopened=activity(p,ctx);
+  try{
+   p.runOnMainSync(()->reopened.openSourceAnchor(anchor0));
+   await(p,()->reopened.preview!=null&&reopened.intake.highlight.size()==1&&reopened.page==0,"native source return");
+   same(first,reopened.intake.highlight.get(0));p.snap(reopened,"SOURCE_NATIVE");
+   p.runOnMainSync(()->reopened.openSourceAnchor(anchor1));
+   await(p,()->reopened.preview!=null&&reopened.intake.highlight.size()==1&&reopened.page==1,"OCR source return");
+   same(second,reopened.intake.highlight.get(0));p.snap(reopened,"SOURCE_SCAN");
+   if(!sha.equals(reopened.intake.store.getVersion(vid).getString("sha256")))throw new AssertionError("source changed");
+   reopened.intake.store.openOriginal(vid);
+  }finally{p.runOnMainSync(reopened::finish);raw.delete();}
+ }
+}

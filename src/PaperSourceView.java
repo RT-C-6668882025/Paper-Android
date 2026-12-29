@@ -43,7 +43,9 @@ final class PaperSourceView {
     do{
      int last=first+1;while(last<layout.getLineCount()&&layout.getLineBottom(last)-layout.getLineTop(first)<=h-2*margin)last++;
      PdfDocument.Page page=document.startPage(new PdfDocument.PageInfo.Builder(w,h,num++).create());Canvas c=page.getCanvas();
-     c.drawColor(Color.WHITE);c.save();c.clipRect(margin,margin,w-margin,h-margin);c.translate(margin,margin-layout.getLineTop(first));layout.draw(c);c.restore();document.finishPage(page);
+     int start=layout.getLineStart(first),end=layout.getLineEnd(last-1);
+     StaticLayout section=StaticLayout.Builder.obtain(text,start,end,paint,w-2*margin).setLineSpacing(2f,1.0f).setIncludePad(false).build();
+     c.drawColor(Color.WHITE);c.save();c.translate(margin,margin);section.draw(c);c.restore();document.finishPage(page);
      first=last;
     }while(first<layout.getLineCount());
    }

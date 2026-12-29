@@ -35,7 +35,7 @@ public class Home extends Chrome {
  String name(Uri u){
   try(Cursor c=cr.query(u,new String[]{"_display_name"},null,null,null)){
    if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);
-  }catch(Exception ignored){}return "文档";
+  }catch(Exception ignored){}String last=u.getLastPathSegment();return last==null?"文档":last;
  }
  void welcome(LinearLayout panel){
   TextView folder=label("选择工作区",20);folder.setGravity(Gravity.CENTER);panel.addView(folder,-1,-2);
@@ -52,7 +52,7 @@ public class Home extends Chrome {
   LinearLayout bar=dock(l);TextView open=action("打开 PDF / 图文",()->pick(2));cell(bar,open);
   TextView add=action("＋ 新建",()->popup("新建",new String[]{"空白 PDF","Markdown 讲义","打开已有讲义"},i->{if(i==0)create();else if(i==1)openComposer("新讲义","");else composerLibrary();}));primary(add);cell(bar,add);
   TextView library=action("知识库",this::knowledge);cell(bar,library);
-  LinearLayout recent=box(0);cell(recent,action("已导入资料",this::managedList));cell(recent,action("批量导入",this::pickBatch));narrow(l,recent,720,12);
+  LinearLayout recent=box(0);cell(recent,action("已导入资料",this::managedList));cell(recent,action("批量导入",this::pickBatch));cell(recent,action("备份 / 恢复",this::backupMenu));narrow(l,recent,720,12);
   if(root==null){
    LinearLayout panel=box(1);panel.setPadding(dp(20),dp(24),dp(20),dp(20));panel.setBackground(round(sheet(),24));welcome(panel);gap(list,20);list.addView(panel,-1,-2);return;
   }
@@ -92,9 +92,13 @@ public class Home extends Chrome {
   ArrayList<String> ids=new ArrayList<>(prefs.getStringSet("trees",Collections.emptySet()));
   ArrayList<String> names=new ArrayList<>();
   for(String id:ids)names.add(prefs.getString("name"+id,"文件夹")+" · "+Uri.parse(id).getAuthority());
-  names.add("＋ 选择其他文件夹");
+  ArrayList<String> restored=new ArrayList<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));Collections.sort(restored);
+  names.add("本机默认工作区");for(String ws:restored)names.add("恢复工作区 "+ws.substring(0,8));names.add("＋ 选择其他文件夹");
   popup("工作区",names.toArray(new String[0]),i->{
-   if(i==ids.size())pick(1);else{prefs.edit().putString("root",ids.get(i)).apply();home();}
+   if(i<ids.size()){prefs.edit().putString("root",ids.get(i)).apply();home();}
+   else if(i==ids.size()){prefs.edit().remove("root").putString("managed_ws","local").apply();home();}
+   else if(i<ids.size()+1+restored.size()){prefs.edit().remove("root").putString("managed_ws",restored.get(i-ids.size()-1)).apply();home();}
+   else pick(1);
   });
  }
  void pick(int code){
@@ -109,12 +113,37 @@ public class Home extends Chrome {
   if(PaperEditor.handleActivityResult(this,code,result,data))return;
   if(code==8&&result==RESULT_OK&&data!=null){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
-  Uri u=data.getData();if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
+  Uri u=data.getData();if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
   if(code==1){
    try{cr.takePersistableUriPermission(u,data.getFlags()&3);}catch(Exception e){msg("此位置不能长期授权，请单独打开 PDF");return;}
    Set<String> ids=new HashSet<>(prefs.getStringSet("trees",Collections.emptySet()));ids.add(u.toString());
    prefs.edit().putStringSet("trees",ids).putString("root",u.toString()).apply();home();
   }else if(code==2)open(u);else if(code==3)blank(u,null);
+ }
+ void backupMenu(){
+  new AlertDialog.Builder(this).setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源及知识库记录。恢复创建独立本机工作区，不覆盖现有记录。当前不包含讲义编辑器全部版式资产。")
+   .setPositiveButton("导出",(d,i)->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Paper-workspace.zip"),9))
+   .setNeutralButton("恢复",(d,i)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"),10))
+   .setNegativeButton("取消",null).show();
+ }
+ void exportBackup(Uri dest){
+  String ws=intake.workspace();work.execute(()->{File archive=new File(getCacheDir(),"paper-backup-"+UUID.randomUUID()+".zip");try{
+   intake.store.exportWorkspace(ws,archive);
+   try(InputStream in=new FileInputStream(archive);OutputStream out=cr.openOutputStream(dest,"wt")){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
+   runOnUiThread(()->msg("原件与知识库备份已导出"));
+  }catch(Exception e){runOnUiThread(()->msg("备份失败，原件未修改"));}finally{archive.delete();}});
+ }
+ void restoreBackup(Uri src){
+  new AlertDialog.Builder(this).setTitle("恢复为新的独立工作区").setMessage("验证备份摘要后再恢复，不覆盖当前或其他工作区。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
+   String ws=UUID.randomUUID().toString();work.execute(()->{File archive=null;try{
+    archive=File.createTempFile("paper-restore-",".zip",getCacheDir());
+    try(InputStream in=cr.openInputStream(src);OutputStream out=new FileOutputStream(archive)){
+     byte[] buf=new byte[65536];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;if(total>1024L*1024*1024)throw new IOException("备份过大");out.write(buf,0,n);}
+    }
+    intake.store.restoreWorkspace(archive,ws);
+    runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();msg("恢复成功，已切换到新工作区");});
+   }catch(Exception e){runOnUiThread(()->msg("恢复失败，原工作区未覆盖"));}finally{if(archive!=null)archive.delete();}});
+  }).show();
  }
  void pickBatch(){
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*","text/plain","text/markdown"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
@@ -199,11 +228,11 @@ public class Home extends Chrome {
  boolean select,busy,hidden;
  final ArrayDeque<File> redo=new ArrayDeque<>();
  LinearLayout header,footer;
- View pageBar;
+ View pageBar,recognitionRow;
  int zoomPage=-1;
  void toggleBars(){
   hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
-  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);
+  header.setVisibility(v);footer.setVisibility(v);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);
  }
  void turn(int delta){
   if(busy||page+delta<0||page+delta>=count)return;
@@ -278,9 +307,9 @@ public class Home extends Chrome {
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
   historyButtons(header);TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());header.addView(save);
-  header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF","识别并筛选","待校对选区","知识库","编辑 Markdown / 另建可重排副本","授权 AI 当前文档","打开已有讲义","批量识别（暂停/继续）"},i->{
+  header.addView(glyph("more","更多",false,()->popup("文档",new String[]{"修改原文片段","跳至页码","适合窗口","另存 PDF","识别并筛选","待校对选区","知识库","编辑 Markdown / 另建可重排副本","授权 AI 当前文档","打开已有讲义","批量识别（暂停/继续）","设置选区方式"},i->{
    if(busy)return;
-   if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();
+   if(i==0)lines();if(i==1)jump();if(i==2){board.scaleAt(0,0,1);board.offsetX=board.offsetY=0;}if(i==3)export();if(i==4)intake.toggle();if(i==5)intake.review();if(i==6)knowledge();if(i==7)reflowCopy();if(i==8)shareDocument();if(i==9)composerLibrary();if(i==10)intake.batch();if(i==11)intake.selectionOptions();
   })));
   fill(l,board);
   LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);l.addView(nav,-1,-2);
@@ -289,7 +318,7 @@ public class Home extends Chrome {
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
   gap(nav,14);shareButton=action("MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
   tools(l);
-  LinearLayout recognitionBar=box(0);TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);
+  LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);
   work.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
     float s=2400f/Math.max(p.getWidth(),p.getHeight());
@@ -334,19 +363,22 @@ public class Home extends Chrome {
     .setNegativeButton("放弃修改",(d,i)->{dirty=false;home();}).setNeutralButton("继续编辑",null).show();
  }
  void export(){
+  if(intake.available()&&!intake.original.equals(copy))msg("编辑副本另存；原件矢量笔迹仍单独保留");
   startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
     .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,title.replaceFirst("(?i)\\.pdf$","")+"-编辑.pdf"),4);
  }
  void save(Uri uri){
   if(uri.equals(current)){msg("请选择新的文件名");return;}
-  File f=copy;
+  File f=copy;final String sourceVersion=intake.available()&&intake.original.equals(f)?intake.versionId:null;
   work.execute(()->{
+   File snapshot=f;
    try{
-    try(InputStream in=new FileInputStream(f);OutputStream out=cr.openOutputStream(uri,"wt")){
+    if(sourceVersion!=null)snapshot=PaperAnnotationExport.snapshot(this,intake.store,sourceVersion,f);
+    try(InputStream in=new FileInputStream(snapshot);OutputStream out=cr.openOutputStream(uri,"wt")){
      byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
     }
     runOnUiThread(()->{if(copy==f){dirty=false;render();}msg("已另存为 PDF");});
-   }catch(Exception ex){runOnUiThread(()->msg("另存失败，请选择其他位置"));}
+   }catch(Exception|OutOfMemoryError ex){runOnUiThread(()->msg("另存失败，请选择其他位置"));}finally{if(!snapshot.equals(f))snapshot.delete();}
   });
  }
  interface Edit{void apply(File src,int p,File dest)throws Exception;}
@@ -363,11 +395,11 @@ public class Home extends Chrome {
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{busy=false;msg("修改失败，可能缺少字形或文件受限。原件未变。");});}
   });
  }
- volatile Mcp mcp;
+ volatile Mcp mcp; boolean documentGrant;
  Relay relay;
  TextView shareButton;
  void stopShare(){
-  if(relay!=null){relay.close();relay=null;}
+  documentGrant=false;  if(relay!=null){relay.close();relay=null;}
   if(mcp!=null){mcp.close();mcp=null;}
   if(shareButton!=null)shareButton.setText("MCP");
  }
@@ -393,7 +425,7 @@ public class Home extends Chrome {
  void showAccess(Mcp m){
   if(m!=mcp)return;
   String endpoint=relay==null?Mcp.URL:relay.base+"/mcp";
-  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("已共享第 "+(page+1)+" 页")
+  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(documentGrant?"已授权当前文档":"已共享第 "+(page+1)+" 页")
    .setMessage(endpoint+(relay==null?"\n\n使用 Bearer 令牌，仅限同设备客户端。":"\n\n请在客户端使用网关的独立访问令牌。"))
    .setPositiveButton("关闭窗口",null).setNegativeButton("停止共享",(d,i)->stopShare());
   if(relay==null)b.setNeutralButton("复制令牌",(d,i)->{
@@ -429,8 +461,15 @@ public class Home extends Chrome {
    public synchronized String propose(String n,org.json.JSONObject a)throws Exception{
     if(owner!=mcp||"pending".equals(state))throw new IOException();
     int id=a.optInt("id",-1);String txt=a.optString("text","");
-    String desc;Bitmap pic=null;boolean remove=n.equals("delete_layer"),edit=n.equals("edit_layer"),replace=n.equals("replace_text");
-    if(replace)desc="原文  "+Engine.text(source,pg,-1,null,null).get(id)+"\n改为  "+txt;
+    String desc;Bitmap pic=null;File replacementCandidate=null;boolean remove=n.equals("delete_layer"),edit=n.equals("edit_layer"),replace=n.equals("replace_text");
+    if(replace){
+     String before=Engine.text(source,pg,-1,null,null).get(id);Board.Hit hit=null;
+     for(Board.Hit item:Board.index(source,pg,image.getWidth(),image.getHeight()))if(!item.layer&&item.id==id){hit=item;break;}
+     if(hit==null)throw new IOException("未能精确定位原文字段");
+     replacementCandidate=new File(getCacheDir(),"mcp-preview-"+UUID.randomUUID()+".pdf");
+     PaperPdfEdit.preview(source,pg,id,before,txt,hit.r,replacementCandidate);
+     desc="原文  "+before+"\n改为  "+txt+"\n预览未发现选区外变化。";
+    }
     else if(remove||edit){
      org.json.JSONObject item=Engine.layers(source,pg).getJSONObject(id);
      desc=(remove?"删除":"调整")+"图层 "+(id+1)+"  "+item.optString("text",item.optString("kind"));
@@ -445,18 +484,18 @@ public class Home extends Chrome {
      if(opts.outWidth<1||opts.outHeight<1||(long)opts.outWidth*opts.outHeight>6000000)throw new IOException();
      pic=BitmapFactory.decodeByteArray(bytes,0,bytes.length);if(pic==null)throw new IOException();desc="插入图片";
     }else desc="新增文字  "+txt;
-    Bitmap photo=pic;String summary=desc;
+    Bitmap photo=pic;String summary=desc;final File acceptedCandidate=replacementCandidate;if(acceptedCandidate!=null)temps.add(acceptedCandidate);
     state="pending";
     runOnUiThread(()->{
      if(token!=version||owner!=mcp)return;
      AlertDialog.Builder dialog=new AlertDialog.Builder(Home.this).setTitle("MCP 修改建议 · 第 "+(pg+1)+" 页").setMessage(summary);
      if(photo!=null){ImageView sample=new ImageView(Home.this);sample.setAdjustViewBounds(true);sample.setMaxHeight(dp(180));sample.setImageBitmap(photo);dialog.setView(sample);}
-     dialog.setOnCancelListener(d->state="rejected").setNegativeButton("拒绝",(d,i)->state="rejected")
+     dialog.setOnCancelListener(d->{state="rejected";if(acceptedCandidate!=null)acceptedCandidate.delete();}).setNegativeButton("拒绝",(d,i)->{state="rejected";if(acceptedCandidate!=null)acceptedCandidate.delete();})
       .setPositiveButton(remove||replace?"应用":"调整位置",(d,i)->{
        if(token!=version||owner!=mcp){msg("授权已过期");return;}
        stopShare();
        if(remove)change((s,p,out)->Engine.remove(s,p,id,out));
-       else if(replace)change((s,p,out)->Engine.text(s,p,id,txt,out));
+       else if(replace)change((s,p,out)->{if(acceptedCandidate==null||!acceptedCandidate.exists())throw new IOException();try(InputStream in=new FileInputStream(acceptedCandidate);OutputStream dest=new FileOutputStream(out)){byte[] buf=new byte[8192];int nn;while((nn=in.read(buf))!=-1)dest.write(buf,0,nn);}finally{acceptedCandidate.delete();}});
        else if(edit)remake(source,pg,id,photo==null?txt:null,a);
        else mark(photo==null?txt:null,photo,source,a);
       }).show();
@@ -464,7 +503,7 @@ public class Home extends Chrome {
     return "pending: confirm on phone. Approval ends this page session.";
    }
   }
-  Target t=new Target();Mcp m=new Mcp(t);t.owner=m;mcp=m;shareButton.setText("连接中");
+  Target t=new Target();Mcp m=new Mcp(t);t.owner=m;mcp=m;documentGrant=document;shareButton.setText("连接中");
   Runnable ready=()->runOnUiThread(()->{if(mcp==m){shareButton.setText("共享中");showAccess(m);}});
   Runnable error=()->runOnUiThread(()->{if(mcp==m){stopShare();msg("连接失败，请检查地址、密钥或端口");}});
   if(url.isEmpty())m.start(ready,error);
@@ -558,11 +597,12 @@ public class Home extends Chrome {
    }catch(Exception e){runOnUiThread(()->msg("无法读取文档文字，请使用识别模式或粘贴原文"));}
   });
  }
- File composerRoot(){return new File(getFilesDir(),"composer");}
+ File composerRoot(){return composerRoot(intake.workspace());}
+ File composerRoot(String workspace){return new File(new File(getFilesDir(),"composer"),workspace);}
  private void openComposer(String name,String md){PaperEditor.openWithExports(this,composerRoot(),UUID.randomUUID().toString(),name,md,()->{},this::exportComposer,this::showComposerSources);}
  private void composerLibrary(){PaperEditor.openLibrary(this,composerRoot(),()->{},this::exportComposer,this::showComposerSources);}
  private void showComposerSources(PaperEditor.Document doc,String blockId){
-  try{org.json.JSONArray a=doc.getSources(intake.store,blockId);if(a.length()==0){msg("该行没有来源");return;}String[] labels=new String[a.length()];for(int i=0;i<labels.length;i++){org.json.JSONObject o=a.getJSONObject(i);labels[i]=o.optString("name","原件")+" · 第 "+(o.optInt("page",-1)+1)+" 页";}
+  try{org.json.JSONArray a=doc.getSources(intake.store,blockId);if(a.length()==0){msg("该行没有来源");return;}String[] labels=new String[a.length()];for(int i=0;i<labels.length;i++){org.json.JSONObject o=a.getJSONObject(i);labels[i]=(o.optJSONObject("version")==null?o.optString("name","原件"):o.optJSONObject("version").optString("name","原件"))+" · 第 "+(o.optInt("page",-1)+1)+" 页";}
    new AlertDialog.Builder(this).setTitle("选择来源").setItems(labels,(d,i)->openSourceAnchor(a.optJSONObject(i))).show();
   }catch(Exception e){msg("来源不可用");}
  }

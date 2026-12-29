@@ -9,6 +9,7 @@ adb shell am start -W -n studio.paper.workspace/.Home
 adb shell am force-stop studio.paper.workspace
 adb install -r test.apk
 bash ci/smoke.sh
+cp results.txt smoke-evidence/upgrade-results.txt
 adb exec-out screencap -p > smoke-evidence/post-smoke.png
 adb logcat -d -s PaperShot:I -v raw > smoke-evidence/screenshots.log || true
 # Fresh install with radios disabled: verify launch/legacy probes still work offline.
@@ -17,3 +18,5 @@ adb uninstall studio.paper.workspace
 adb shell svc wifi disable
 adb shell svc data disable
 bash ci/smoke.sh
+cp results.txt smoke-evidence/offline-results.txt
+adb logcat -d -s PaperProbe:I -v raw > smoke-evidence/module-log.txt || true

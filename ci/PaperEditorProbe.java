@@ -79,6 +79,55 @@ final class PaperEditorProbe {
   require(reopened.applyPatch(3,"editor-stale",mappedId,"agent stale").getString("status").equals("conflict")&&reopened.revision()==4,"stale patch rejected");
   reopened.restore(4,3);require(reopened.applyPatch(3,"editor-op",mappedId,"agent corrected").getBoolean("replayed")&&reopened.revision()==5,"replay remains durable after restore");
   require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"agent patch did not mutate source excerpt");
+  // Actual immutable rotated PDF crop: red is top-left in the unrotated crop box, blue everywhere else.
+  File regions=new File(root,"regions.pdf");
+  try(PDDocument document=new PDDocument()){
+   com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage(new com.tom_roush.pdfbox.pdmodel.common.PDRectangle(250,160));
+   p.setCropBox(new com.tom_roush.pdfbox.pdmodel.common.PDRectangle(10,20,200,100));p.setRotation(90);document.addPage(p);
+   try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream out=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(document,p)){
+    out.setNonStrokingColor(0,0,255);out.addRect(10,20,200,100);out.fill();
+    out.setNonStrokingColor(255,0,0);out.addRect(10,70,100,50);out.fill();
+   }document.save(regions);
+  }
+  byte[] originalBytes=java.nio.file.Files.readAllBytes(regions.toPath());
+  JSONObject regionVersion=store.importSource("w","synthetic://regions","regions.pdf","application/pdf",1,regions);
+  String vid=regionVersion.getString("version_id");
+  store.setPageGeometry(vid,0,new JSONArray().put(10).put(20).put(210).put(120),90,new JSONArray().put(.005).put(0).put(0).put(-.01).put(-.05).put(1.2));
+  JSONArray region=new JSONArray().put(.07).put(.07).put(.43).put(.43);
+  JSONObject selected=store.saveAnchor(vid,0,new JSONArray().put(region),"boxed exercise","boxed exercise",-1,-1);
+  String regionId=selected.getString("anchor_id");store.markRegionAnchor(regionId,region);
+  JSONObject regionBlock=store.createDraft("w","human","boxed exercise",new JSONArray().put(regionId));
+  String regionBid=regionBlock.getString("block_id");store.confirmBlock(regionBid,regionBlock.getLong("revision"),UUID.randomUUID().toString());
+  PaperEditor.Document cropDoc=PaperEditor.Document.fromStore(root,store,"w","boxed",new JSONArray().put(regionBid));
+  JSONArray cropBlocks=cropDoc.get().getJSONArray("blocks");require(cropBlocks.length()==2,"boxed text and crop retained");
+  JSONObject imageBlock=cropBlocks.getJSONObject(1);String imageLine=imageBlock.getString("text");
+  java.util.regex.Matcher imageRef=PaperEditor.IMAGE.matcher(imageLine);require(imageRef.matches(),"Markdown image path");
+  File attached=new File(cropDoc.assets,imageRef.group(2));
+  Bitmap actual=android.graphics.BitmapFactory.decodeFile(attached.getPath());require(actual!=null,"decoded attachment");
+  int center=actual.getPixel(actual.getWidth()/2,actual.getHeight()/2);actual.recycle();
+  require(android.graphics.Color.red(center)>200&&android.graphics.Color.blue(center)<50,"rotated canonical region selected red, not blue");
+  require(imageBlock.getJSONObject("source_crop").getString("anchor_id").equals(regionId)&&imageBlock.getJSONObject("source_crop").getString("version_id").equals(vid),"region provenance");
+  require(cropDoc.getSources(store,imageBlock.getString("block_id")).getJSONObject(0).getString("anchor_id").equals(regionId),"crop anchor resolves");
+  require(new String(java.nio.file.Files.readAllBytes(cropDoc.currentMd().toPath()),StandardCharsets.UTF_8).contains(imageLine),"MD export contains crop reference");
+  try(PDDocument resultDoc=PDDocument.load(cropDoc.currentPdf())){
+   boolean embeddedImage=false;for(com.tom_roush.pdfbox.cos.COSName name:resultDoc.getPage(0).getResources().getXObjectNames())if(resultDoc.getPage(0).getResources().isImageXObject(name))embeddedImage=true;
+   require(embeddedImage,"PDF embeds real crop");
+  }
+  ByteArrayOutputStream cropZip=new ByteArrayOutputStream();cropDoc.exportBundle(cropZip);boolean imageInZip=false;
+  try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(cropZip.toByteArray()))){java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null)if(entry.getName().equals("assets/"+attached.getName())){ByteArrayOutputStream data=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=zip.read(buffer))!=-1)data.write(buffer,0,n);require(java.util.Arrays.equals(data.toByteArray(),java.nio.file.Files.readAllBytes(attached.toPath())),"exported crop bytes");imageInZip=true;}}
+  require(imageInZip,"ZIP includes crop");
+  require(java.util.Arrays.equals(originalBytes,java.nio.file.Files.readAllBytes(store.openOriginal(vid).toPath())),"source bytes immutable");
+  // Image-only selection has no text; derive a single actual image block from the rendering surrogate.
+  Bitmap rawImage=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888);rawImage.eraseColor(0xff00ff00);
+  ByteArrayOutputStream imageBytes=new ByteArrayOutputStream();rawImage.compress(Bitmap.CompressFormat.PNG,100,imageBytes);rawImage.recycle();
+  JSONObject pngVersion=store.importSource("w","synthetic://image","image.png","image/png",1,new ByteArrayInputStream(imageBytes.toByteArray()));
+  JSONObject empty=store.saveAnchor(pngVersion.getString("version_id"),0,new JSONArray().put(region),"","",-1,-1);
+  JSONObject emptyBlock=store.createDraft("w","human","",new JSONArray().put(empty.getString("anchor_id")));
+  store.confirmBlock(emptyBlock.getString("block_id"),emptyBlock.getLong("revision"),UUID.randomUUID().toString());
+  PaperEditor.Document imageOnly=PaperEditor.Document.fromStore(root,store,"w","image only",new JSONArray().put(emptyBlock.getString("block_id")));
+  JSONArray onlyBlocks=imageOnly.get().getJSONArray("blocks");require(onlyBlocks.length()==1&&onlyBlocks.getJSONObject(0).getString("type").equals("image"),"empty-text excerpt retains image");
+  java.util.regex.Matcher onlyRef=PaperEditor.IMAGE.matcher(onlyBlocks.getJSONObject(0).getString("text"));require(onlyRef.matches(),"image source reference");
+  Bitmap green=android.graphics.BitmapFactory.decodeFile(new File(imageOnly.assets,onlyRef.group(2)).getPath());require(green!=null&&android.graphics.Color.green(green.getPixel(green.getWidth()/2,green.getHeight()/2))>200,"actual original image crop");green.recycle();
   store.close();
   File original=new File(root,"original.pdf");
   try(PDDocument doc=new PDDocument()){com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(p);try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream stream=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,p)){stream.beginText();stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,16);stream.newLineAtOffset(40,700);stream.showText("hello");stream.endText();}doc.save(original);}

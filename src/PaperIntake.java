@@ -16,14 +16,14 @@ final class PaperIntake {
  final PaperStore store;
  String versionId,workspaceId;
  File original;
- volatile String batchDecision="running"; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
+ int selectionMode=0; volatile String batchDecision="running"; boolean batchRunning; boolean enabled,loading,inkActive; PaperInk ink;
  PaperRecognition.Page recognized;
  int rotation,recognizedPage=-1;
  final ArrayList<RectF> highlight=new ArrayList<>();
  String pendingHighlight;
  int pendingPage=-1;
  PaperIntake(Home h){this.h=h;this.store=new PaperStore(h);}
- String workspace(){return h.root==null?"local":UUID.nameUUIDFromBytes(h.root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
+ String workspace(){return h.root==null?h.prefs.getString("managed_ws","local"):UUID.nameUUIDFromBytes(h.root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();}
  void clearDocument(){
   batchDecision="paused";enabled=false;loading=false;inkActive=false;ink=null;recognized=null;recognizedPage=-1;versionId=null;original=null;highlight.clear();pendingHighlight=null;pendingPage=-1;
  }
@@ -178,14 +178,33 @@ final class PaperIntake {
   ArrayList<PaperRecognition.Word> list=new ArrayList<>();list.add(word);
   add(list,null,true);
  }
+ void selectionOptions(){
+  new AlertDialog.Builder(h).setTitle("识别选区方式").setSingleChoiceItems(new String[]{"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"},selectionMode,(d,i)->{selectionMode=i;d.dismiss();h.msg("已设置选区方式");}).setNegativeButton("关闭",null).show();
+ }
+ void dragSelect(RectF box,List<PointF> displayed){
+  if(recognized==null){h.msg("请等待识别完成");return;}
+  if(selectionMode==0&&displayed!=null&&displayed.size()>=2){
+   PointF a=displayed.get(0),b=displayed.get(displayed.size()-1);
+   RectF ar=canonical(new RectF(a.x,a.y,a.x,a.y)),br=canonical(new RectF(b.x,b.y,b.x,b.y));
+   PaperRecognition.Word first=recognized.hit(ar.centerX(),ar.centerY()),last=recognized.hit(br.centerX(),br.centerY());
+   if(first!=null&&last!=null){add(recognized.range(first.id,last.id),null,false);return;}
+  }
+  if(selectionMode==2&&displayed!=null&&displayed.size()>=3){
+   ArrayList<PointF> canonical=new ArrayList<>();for(PointF p:displayed){RectF r=canonical(new RectF(p.x,p.y,p.x,p.y));canonical.add(new PointF(r.centerX(),r.centerY()));}
+   RectF bounds=canonical(box);add(recognized.selectPolygon(canonical),bounds,false,canonical);return;
+  }
+  selectRegion(box);
+ }
  void selectRegion(RectF box){
   if(!enabled)return;
   if(loading||recognized==null){h.msg("请等待识别完成");return;}
+  if(box.width()<.004f||box.height()<.004f){h.msg("请框选完整图文区域");return;}
   RectF can=canonical(box);
   List<PaperRecognition.Word> list=recognized.select(can);
   add(list,can,false);
  }
- void add(List<PaperRecognition.Word> words,RectF region,boolean toggle){
+ void add(List<PaperRecognition.Word> words,RectF region,boolean toggle){add(words,region,toggle,null);}
+ void add(List<PaperRecognition.Word> words,RectF region,boolean toggle,List<PointF> polygon){
   final String vid=versionId,ws=workspaceId; final int pg=h.page,ui=h.version;
   if(vid==null)return;
   if(words.isEmpty()&&region==null)return;
@@ -200,6 +219,7 @@ final class PaperIntake {
     StringBuilder context=new StringBuilder();if(snapshot!=null&&snapshot.index==pg)for(PaperRecognition.Word w:snapshot.words){if(context.length()>0)context.append(' ');context.append(w.text);if(context.length()>5000)break;}
     JSONObject a=store.saveAnchor(vid,pg,rects,originalText,context.toString(),-1,-1);
     String aid=a.getString("anchor_id");
+    if(region!=null)store.markRegionAnchor(aid,rect(region));
     JSONArray blocks=store.listBlocks(ws,false);
     JSONObject old=null;
     for(int j=0;j<blocks.length();j++){
@@ -259,7 +279,7 @@ final class PaperIntake {
      try{
       JSONObject changed=store.editBlock(id,revision,input.getText().toString(),"human",UUID.randomUUID().toString());
       JSONObject block=store.getBlock(id);
-      if(block==null||!input.getText().toString().equals(block.optString("text"))){h.msg("内容已变更，请重新校对");return;}
+      if("conflict".equals(changed.optString("result"))||block==null||!input.getText().toString().equals(block.optString("text"))){h.msg("内容已变更，请重新校对");return;}
       store.confirmBlock(id,block.getLong("revision"),UUID.randomUUID().toString());h.msg("已确认入库");refresh();
      }catch(Exception e){h.msg("保存失败："+e.getClass().getSimpleName());}
     }).create();dialog[0].show();

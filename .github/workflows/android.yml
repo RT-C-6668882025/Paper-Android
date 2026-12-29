@@ -56,7 +56,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [29, 33, 36]
+        include:
+          - api-level: 29
+            target: default
+          - api-level: 33
+            target: google_apis
+          - api-level: 36
+            target: google_apis
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,7 +88,10 @@ jobs:
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target }}
+          disk-size: 1536M
+          emulator-boot-timeout: 180
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           script: bash ci/smoke-upgrade.sh
       - if: always()
         uses: actions/upload-artifact@v4

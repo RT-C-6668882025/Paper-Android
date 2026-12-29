@@ -77,7 +77,7 @@ final class PaperAgentHost implements PaperWorkspaceBackend.Host {
    if(ok)ids.put(b.getString("block_id"));
   }
   if(ids.length()==0)throw new IOException("没有本授权文档的已确认摘录");
-  PaperEditor.Document d=PaperEditor.Document.fromStore(new File(home.getFilesDir(),"composer"),store,ws,"AI 复习讲义",ids);
+  PaperEditor.Document d=PaperEditor.Document.fromStore(home.composerRoot(ws),store,ws,"AI 复习讲义",ids);
   String kind=args.getString("format");long length;
   if("pdf".equals(kind))length=d.currentPdf().length();
   else if("md".equals(kind))length=d.currentMd().length();

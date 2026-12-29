@@ -13,7 +13,7 @@ final class Board extends View {
  final Paint paint=new Paint(3);
  final RectF page=new RectF(),selected=new RectF();
  float zoom=1,offsetX,offsetY,s,downX,downY,lastX,lastY,startScale,startDistance;
- boolean moving,resize,multi,pen; RectF intakeDrag; boolean intakeLong;
+ boolean moving,resize,multi,pen; RectF intakeDrag; final ArrayList<PointF> intakePoints=new ArrayList<>(); boolean intakeLong;
  String text;
  Bitmap photo;
  float x=.12f,y=.32f,size=1;
@@ -31,7 +31,7 @@ final class Board extends View {
   });pinch.setQuickScaleEnabled(false);
   gesture=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
-   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);invalidate();}}
+   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));invalidate();}}
    public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
    public boolean onSingleTapConfirmed(MotionEvent e){
     if(!h.editing&&!multi&&h.board==Board.this)tap(e.getX(),e.getY());return true;
@@ -139,7 +139,7 @@ final class Board extends View {
   }
   int k=e.getActionMasked();float px=e.getX(),py=e.getY();
   float u=(px-page.left)/s,v=(py-page.top)/s;
-  if(k==0){intakeLong=false;intakeDrag=null;multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
+  if(k==0){intakeLong=false;intakeDrag=null;intakePoints.clear();multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
   if(k==5){
    intakeLong=false;intakeDrag=null;
    if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
@@ -152,8 +152,9 @@ final class Board extends View {
    if(k==2||k==1){
     float ax=Math.max(0,Math.min(1,(downX-page.left)/page.width())),ay=Math.max(0,Math.min(1,(downY-page.top)/page.height()));
     float bx=Math.max(0,Math.min(1,(px-page.left)/page.width())),by=Math.max(0,Math.min(1,(py-page.top)/page.height()));
-    intakeDrag=new RectF(Math.min(ax,bx),Math.min(ay,by),Math.max(ax,bx),Math.max(ay,by));
-    if(k==1){if(intakeDrag.width()>.006f&&intakeDrag.height()>.006f)h.intake.selectRegion(intakeDrag);intakeLong=false;intakeDrag=null;}
+    intakePoints.add(new PointF(bx,by));intakeDrag=new RectF(Math.min(ax,bx),Math.min(ay,by),Math.max(ax,bx),Math.max(ay,by));
+    if(h.intake.selectionMode==2)for(PointF p:intakePoints){intakeDrag.union(p.x,p.y);}
+    if(k==1){if(intakeDrag.width()>.006f||intakeDrag.height()>.006f)h.intake.dragSelect(intakeDrag,new ArrayList<>(intakePoints));intakeLong=false;intakeDrag=null;intakePoints.clear();}
    }else if(k==3){intakeLong=false;intakeDrag=null;}
    invalidate();return true;
   }
