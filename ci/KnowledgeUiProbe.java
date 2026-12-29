@@ -87,7 +87,16 @@ final class KnowledgeUiProbe {
    check(k.view("calendar").toString().contains(today),"calendar assignment");
    main(ins,()->{switchView(u,0);click(u.rows,note);click(dialog(u.detailDialog),"创建复习卡");value(u,"Meaning?");closeDetail(u);click(u.body,"到期复习");});
    check(u.reviewDialog!=null&&u.reviewDialog.isShowing(),"review shown");
-   main(ins,()->{u.reviewDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();item(u.reviewDialog,3);});
+   // AlertDialog's positive button posts its DialogInterface listener to the main Handler.
+   // Run the first click, allow the real UI queue to deliver it, then interact with the new list.
+   AlertDialog question=u.reviewDialog;
+   main(ins,()->check(question.getButton(DialogInterface.BUTTON_POSITIVE).performClick(),"show review answer"));
+   main(ins,()->{
+    check(u.reviewDialog!=question&&!question.isShowing(),"answer replaced question dialog");
+    ListView options=u.reviewDialog.getListView();
+    check(options!=null&&options.getCount()==4&&"简单 · 5".contentEquals(String.valueOf(options.getItemAtPosition(3))),"actual answer rating choices");
+    item(u.reviewDialog,3);
+   });
    check(k.history(id).length()==1,"review score stored");
    main(ins,()->{u.tag.setText("");click(u.body,"重建搜索索引");u.selection.clear();ViewGroup row=(ViewGroup)find(u.rows,refText).getParent();((CheckBox)row.getChildAt(3)).performClick();click(u.rows,note);click(dialog(u.detailDialog),"链接所选");closeDetail(u);switchView(u,4);click(u.rows,refText);click(dialog(u.detailDialog),"来源 1 · "+refText);});
    check(opened.get()!=null&&aid.equals(opened.get().getString("anchor_id")),"source callback exact anchor");

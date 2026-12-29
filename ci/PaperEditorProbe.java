@@ -12,6 +12,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper;
 /** Real Android instrumented check. Call run(targetContext) after initializing PDFBox. */
 final class PaperEditorProbe {
  static void require(boolean ok,String label){if(!ok)throw new AssertionError("PaperEditor: "+label);}
+ static String codepoints(String text){StringBuilder out=new StringBuilder();text.codePoints().limit(200).forEach(cp->out.append(String.format(java.util.Locale.ROOT,"U+%04X ",cp)));return out.toString();}
  static void run(Context context)throws Exception{
   File root=new File(context.getCacheDir(),"editor-probe-"+UUID.randomUUID());
   PaperEditor.Document a=new PaperEditor.Document(root,"test","复习讲义","# 非谓语动词\nI want to learn English\n中文手写校对");
@@ -34,8 +35,15 @@ final class PaperEditorProbe {
     require(doc.getNumberOfPages()>1,"PDF multi-page");
     String extracted=new PDFTextStripper().getText(doc);
     require(extracted.contains("I want to learn English"),"English PDF text layer");
-    require(extracted.contains("非谓语动词"),"Chinese PDF text layer");require(extracted.indexOf("非谓语动词")==extracted.lastIndexOf("非谓语动词"),"Chinese text not duplicated");
+    require(extracted.contains("非谓语动词"),"Chinese PDF text layer; extracted first 200 codepoints="+codepoints(extracted)+"; text="+extracted.substring(0,Math.min(200,extracted.length())));require(extracted.indexOf("非谓语动词")==extracted.lastIndexOf("非谓语动词"),"Chinese text not duplicated");
     require(extracted.contains("Page content line 149"),"tail content retained");
+  }
+  File aliases=new File(root,"unicode-aliases.pdf");
+  String exactChars="非⾮ 食⻝ 谓语动词";
+  PaperEditor.renderLiteral(exactChars,aliases);
+  try(PDDocument aliasPdf=PDDocument.load(aliases)){
+   String actual=new PDFTextStripper().getText(aliasPdf).trim();
+   require(exactChars.equals(actual),"exact shared-glyph Unicode roundtrip; expected "+codepoints(exactChars)+"; actual "+codepoints(actual));
   }
   restarted.saveDraft(2,"草稿");
   require(restarted.draft().getString("markdown").equals("草稿"),"draft recovery");
