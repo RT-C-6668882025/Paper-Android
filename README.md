@@ -1,6 +1,6 @@
 # 纸页 Paper Android
 
-[下载单个 APK](https://github.com/RT-C-6668882025/Paper-Android/releases/latest) · [Actions](https://github.com/RT-C-6668882025/Paper-Android/actions)
+[下载单个 APK](https://github.com/RT-C-6668882025/Paper-Android/releases/latest) · [开发计划与验收手册](DEVELOPMENT.md) · [Actions](https://github.com/RT-C-6668882025/Paper-Android/actions)
 
 Paper 是一款面向 Android 手机和平板的本地图文工作区。目标是让你在 PDF 上直接阅读、筛选和编辑，让 AI 通过 MCP 读写同一份内容的 Markdown，并让每条摘录都能回到原件中的具体位置。
 
