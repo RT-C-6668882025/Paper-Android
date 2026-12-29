@@ -87,6 +87,14 @@ final class IntegrationProbe {
    if(result.currentPdf().length()==0||result.getSources(h.intake.store,block).length()!=1)throw new AssertionError("missing PDF or source");
    result.updateAnchoredBlock(result.revision(),block,"corrected phrase");
    if(!result.markdown().contains("corrected phrase")||result.getSources(h.intake.store,block).getJSONObject(0).getInt("page")!=0)throw new AssertionError("edit lost source");
+   Mcp.Library libraryProbe=new Mcp.Library(h.composerRoot(),false);
+   if(!libraryProbe.call("search",Mcp.obj("query","corrected phrase")).toString().contains(result.id))throw new AssertionError("library discovery");
+   JSONObject params=Mcp.obj("document_id",result.id,"block_id",block,"text","reviewed","expected_revision",result.revision(),"operation_id",java.util.UUID.randomUUID().toString());
+   if(!libraryProbe.call("read_blocks",params).toString().contains("corrected phrase")||libraryProbe.call("get_sources",params).getJSONArray("items").length()!=1)throw new AssertionError("library read");
+   try{libraryProbe.call("update_block",params);throw new AssertionError("readonly");}catch(SecurityException ok){}
+   Mcp.Library writer=new Mcp.Library(h.composerRoot(),true);
+   writer.call("update_block",params);if(!result.markdown().contains("reviewed"))throw new AssertionError("library write");
+   writer.revoked=true;try{writer.call("list_documents",Mcp.obj());throw new AssertionError("revocation");}catch(SecurityException ok){}
   }
   if(!"24. give up 放弃".equals(PageText.clean("24.give up放弃")))throw new AssertionError("numbered bilingual formatting");
   p.snap(h,"FULLTEXT");

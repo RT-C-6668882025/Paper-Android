@@ -11,8 +11,8 @@ android {
         applicationId 'studio.paper.workspace'
         minSdk 29
         targetSdk 33
-        versionCode 10
-        versionName '0.6.0-preview'
+        versionCode 11
+        versionName '0.6.1'
         testApplicationId 'studio.paper.probe'
         testInstrumentationRunner 'studio.paper.workspace.Probe'
     }

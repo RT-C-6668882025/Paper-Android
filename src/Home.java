@@ -58,7 +58,7 @@ public class Home extends Chrome {
    buildLabel.setTextColor(gray());buildLabel.setSingleLine();buildLabel.setPadding(dp(5),0,dp(10),0);
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
-  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.6.0-preview",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
+  TextView choose=glyph("folder","切换工作区",false,this::spaces);color(choose,blue());touch(choose,sheet(),24);top.addView(choose);top.addView(glyph("more","更多",false,()->popup("纸页 0.6.1",new String[]{"已导入资料","批量导入","备份 / 恢复"},i->{if(i==0)managedList();else if(i==1)pickBatch();else backupMenu();})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);TextView open=action("打开",()->pick(2));cell(bar,open);cell(bar,action("资料",this::managedList));
   TextView add=action("＋ 新建",()->popup("新建",new String[]{"空白 PDF","Markdown 讲义","打开已有讲义"},i->{if(i==0)create();else if(i==1)openComposer("新讲义","");else composerLibrary();}));primary(add);cell(bar,add);
@@ -574,6 +574,7 @@ public class Home extends Chrome {
  Relay relay;
  TextView shareButton,selectionPreview;
  void stopShare(){
+  if(libraryActive&&mcp!=null)mcp.close();libraryActive=false;libraryWrite=false;
   documentGrant=false;  if(relay!=null){relay.close();relay=null;}
   if(mcp!=null){mcp.close();mcp=null;}
   if(shareButton!=null)shareButton.setText("MCP");
@@ -588,26 +589,27 @@ public class Home extends Chrome {
    .setNegativeButton("取消",null).show();
  }
  void remote(){remote(false);}
- void remote(boolean document){
+ void remote(boolean document){remote(document,null,false);}
+ void remote(boolean document,File library,boolean write){
   LinearLayout l=box(1);EditText url=new EditText(this),key=new EditText(this);
   url.setHint("https://你的网关域名");url.setSingleLine();url.setText(prefs.getString("gateway",""));
   key.setHint("设备连接密钥");key.setSingleLine();key.setInputType(129);l.addView(url);l.addView(key);
   new AlertDialog.Builder(this).setTitle("连接私有 HTTPS 网关").setView(l)
    .setMessage("仅使用自己信任的 Paper 网关。密钥不保存在手机上。")
-   .setPositiveButton("连接",(d,i)->{String base=url.getText().toString().trim();if(!base.isEmpty())connect(base,key.getText().toString().trim(),document);})
+   .setPositiveButton("连接",(d,i)->{String base=url.getText().toString().trim();if(!base.isEmpty()){if(library==null)connect(base,key.getText().toString().trim(),document);else startLibrary(library,write,base,key.getText().toString().trim());}})
    .setNegativeButton("取消",null).show();
  }
  void showAccess(Mcp m){
   if(m!=mcp)return;
   String endpoint=relay==null?Mcp.URL:relay.base+"/mcp";
-  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(documentGrant?"已授权当前文档":"已共享第 "+(page+1)+" 页")
+  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(libraryActive?(libraryWrite?"知识库 · 可修改":"知识库 · 只读"):documentGrant?"已授权当前文档":"已共享第 "+(page+1)+" 页")
    .setMessage(endpoint+(relay==null?"\n\n使用 Bearer 令牌，仅限同设备客户端。":"\n\n请在客户端使用网关的独立访问令牌。"))
    .setPositiveButton("关闭窗口",null).setNegativeButton("停止共享",(d,i)->stopShare());
   if(relay==null)b.setNeutralButton("复制令牌",(d,i)->{
    android.content.ClipData clip=ClipData.newPlainText("Paper MCP",m.token);
    android.os.PersistableBundle flags=new android.os.PersistableBundle();flags.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(flags);
    getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("令牌已复制，请勿公开");
-  });b.show();
+  });else b.setNeutralButton("复制 MCP 地址",(d,i)->{getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Paper MCP",endpoint));msg("已复制地址，另需网关访问令牌");});b.show();
  }
  void shareDocument(){
   if(!intake.available()||!intake.original.equals(copy)||dirty){msg("请先回到已保留的原件");return;}
@@ -759,6 +761,69 @@ public class Home extends Chrome {
   });
  }
  void knowledge(){
+  File rootDir=composerRoot();int token=version;
+  work.execute(()->{
+   try{
+    org.json.JSONArray docs=PaperEditor.Document.list(rootDir);
+    runOnUiThread(()->{if(version!=token||isFinishing())return;
+     Dialog panel=new Dialog(this);panel.requestWindowFeature(Window.FEATURE_NO_TITLE);
+     LinearLayout body=box(1);body.setBackgroundColor(bg());body.setPadding(dp(12),dp(8),dp(12),dp(10));
+     LinearLayout top=box(0);top.addView(glyph("back","返回",false,panel::dismiss));cell(top,label("知识库",22));
+     top.addView(action("摘录",()->{panel.dismiss();notesLibrary();}));
+     top.addView(action("连接 AI",()->libraryGrant(rootDir)));body.addView(top);
+     EditText input=new EditText(this);input.setSingleLine();input.setHint("搜索 PDF 标题或正文");input.setTextSize(16);input.setBackground(round(sheet(),16));input.setPadding(dp(14),0,dp(12),0);body.addView(input,-1,dp(48));
+     ScrollView sc=new ScrollView(this);LinearLayout rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(body,sc);
+     Runnable refresh=()->{
+      rows.removeAllViews();String q=input.getText().toString().trim().toLowerCase(Locale.ROOT);
+      for(int i=0;i<docs.length();i++)try{
+       org.json.JSONObject state=docs.getJSONObject(i);if(!Mcp.Library.matches(state,q))continue;
+       String id=state.getString("document_id");LinearLayout row=box(1);touch(row,sheet(),16);
+       String name=state.optString("title","未命名");TextView title=label(name,17);truncate(title);row.addView(title);
+       java.io.File head=new File(new File(rootDir,id),"head.json");
+       TextView detail=label("PDF  ·  "+android.text.format.DateFormat.format("MM/dd HH:mm",head.lastModified())+"  ·  版本 "+state.optLong("revision"),13);
+       detail.setTextColor(gray());row.addView(detail);
+       row.setOnClickListener(v->{try{
+        PaperEditor.Document doc=PaperEditor.Document.existing(rootDir,id);
+        PaperEditor.previewLinked(this,doc,0,null);panel.dismiss();
+       }catch(Exception error){msg("PDF 打开失败，请查看原讲义");}});
+       gap(rows,10);rows.addView(row,-1,-2);
+      }catch(Exception ignored){}
+      if(rows.getChildCount()==0)rows.addView(label(docs.length()==0?"在原件中点「识别」再点「生成 PDF」，文档会自动出现在这里。":"没有匹配的文档",15));
+     };
+     input.addTextChangedListener(new android.text.TextWatcher(){
+      public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+      public void onTextChanged(CharSequence s,int a,int b,int c){}
+      public void afterTextChanged(android.text.Editable e){refresh.run();}
+     });
+     refresh.run();panel.setContentView(body);panel.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);panel.show();panel.getWindow().setLayout(-1,-1);
+    });
+   }catch(Exception e){runOnUiThread(()->msg("无法读取讲义库"));}
+  });
+ }
+ boolean libraryActive,libraryWrite;
+ void libraryGrant(File dir){
+  if(mcp!=null){showAccess(mcp);return;}
+  new AlertDialog.Builder(this).setTitle("授权当前知识库 · 15 分钟")
+   .setMessage("允许 Agent 检索和读取此工作区全部已保存讲义（含新生成的文档）及来源位置。开启修改后可直接改写内容并生成新版本。不会修改原件。退出当前页面可能断开。")
+   .setPositiveButton("只读",(d,i)->libraryRoute(dir,false))
+   .setNeutralButton("允许修改",(d,i)->libraryRoute(dir,true)).setNegativeButton("取消",null).show();
+ }
+ void libraryRoute(File dir,boolean write){
+  new AlertDialog.Builder(this).setTitle(write?"读写连接":"只读连接")
+    .setMessage("远程连接使用已部署的 Paper 网关，网关可见共享内容。")
+    .setPositiveButton("本机",(d,i)->startLibrary(dir,write,"",""))
+    .setNeutralButton("远程网关",(d,i)->remote(false,dir,write)).setNegativeButton("取消",null).show();
+ }
+ void startLibrary(File dir,boolean write,String url,String key){
+  if(!dir.equals(composerRoot()))return;
+  stopShare();Mcp m=new Mcp(new Mcp.Library(dir,write));mcp=m;libraryActive=true;libraryWrite=write;
+  Runnable ready=()->runOnUiThread(()->{if(mcp==m)showAccess(m);});
+  Runnable error=()->runOnUiThread(()->{if(mcp==m){stopShare();msg("连接失败，请检查网关或端口");}});
+  if(url.isEmpty())m.start(ready,error);
+  else try{relay=new Relay(url,key,m);prefs.edit().putString("gateway",url).apply();relay.start(ready,error);}catch(Exception e){error.run();}
+  new Handler(Looper.getMainLooper()).postDelayed(()->{if(mcp==m){stopShare();msg("知识库共享已到期");}},15*60*1000);
+ }
+ void notesLibrary(){
   try{String ws=intake.workspace();PaperKnowledgeUi.show(this,new PaperKnowledge(intake.store,ws),anchor->openSourceAnchor(anchor),(name,ids)->PaperEditor.openFromStore(this,composerRoot(),intake.store,ws,name,ids,()->{},this::exportComposer,this::showComposerSources));}
   catch(Exception e){msg("知识库打开失败："+e.getClass().getSimpleName());}
  }
@@ -778,9 +843,9 @@ public class Home extends Chrome {
  File composerRoot(String workspace){return new File(new File(getFilesDir(),"composer"),workspace);}
  private void openComposer(String name,String md){PaperEditor.openWithExports(this,composerRoot(),UUID.randomUUID().toString(),name,md,()->{},this::exportComposer,this::showComposerSources);}
  void pdfActions(PaperEditor.Document doc){
-  popup("已保存 PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","返回原件"},i->{
+  popup("已入知识库 · PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","打开知识库"},i->{
    if(i==2)PaperEditor.openDocument(this,doc,()->{},this::exportComposer,this::showComposerSources);
-   else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);
+   else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);else knowledge();
   });
  }
  private void composerLibrary(){PaperEditor.openLibrary(this,composerRoot(),()->{},this::exportComposer,this::showComposerSources);}

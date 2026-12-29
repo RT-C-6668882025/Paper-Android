@@ -168,12 +168,20 @@ final class PaperEditor {
     catch(RuntimeException e){b.recycle();throw e;}
    }
   }
+  static Document existing(File root,String id)throws Exception{
+   requireId(id);File dir=new File(root,id);
+   if(!dir.getCanonicalFile().getParentFile().equals(root.getCanonicalFile())||!new File(dir,"head.json").isFile())throw new IOException("讲义不存在");
+   return new Document(root,id,"","",false);
+  }
   static JSONArray list(File root)throws Exception{
+   synchronized(PaperEditor.class){return listPublished(root);}
+  }
+  static JSONArray listPublished(File root)throws Exception{
    JSONArray results=new JSONArray();File[] entries=root.listFiles();if(entries==null)return results;
    Arrays.sort(entries,(a,b)->Long.compare(new File(b,"head.json").lastModified(),new File(a,"head.json").lastModified()));
    for(File f:entries)if(f.isDirectory()&&ID.matcher(f.getName()).matches()){
     File state=new File(f,"head.json");if(!state.exists()&&!new File(state.getPath()+".bak").exists())continue;
-    results.put(read(state));
+    try{JSONObject doc=read(state);if(f.getName().equals(doc.optString("document_id"))&&doc.optJSONArray("blocks")!=null)results.put(doc);}catch(Exception bad){android.util.Log.w("Paper","Skipped unreadable document");}
    }return results;
   }
   JSONObject updateAnchoredBlock(long expected,String blockId,String text)throws Exception{
@@ -761,7 +769,7 @@ final class PaperEditor {
    return true;
   });
   ScrollView sc=new ScrollView(h);sc.addView(image);
-  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton(callback==null?"导出与编辑":"返回 Markdown",(q,z)->{if(callback==null)h.pdfActions(d);});
+  AlertDialog.Builder builder=new AlertDialog.Builder(h).setTitle("PDF "+(page+1)+"/"+count+" · 点选段落").setView(sc).setNeutralButton(callback==null?"已入库 · 更多":"返回 Markdown",(q,z)->{if(callback==null)h.pdfActions(d);});
   if(page>0)builder.setNegativeButton("上一页",(q,z)->{try{previewLinked(h,d,page-1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   if(page+1<count)builder.setPositiveButton("下一页",(q,z)->{try{previewLinked(h,d,page+1,callback);}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}});
   dialog[0]=builder.create();dialog[0].setOnDismissListener(q->{image.setImageDrawable(null);bitmap.recycle();});dialog[0].show();

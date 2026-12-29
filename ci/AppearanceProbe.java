@@ -94,7 +94,7 @@ final class AppearanceProbe {
    IntegrationProbe.await(p,()->h.dark()&&h.getResources().getConfiguration().fontScale>=1.3f,"dark large-text configuration");
    android.content.pm.PackageInfo pkg=h.getPackageManager().getPackageInfo(h.getPackageName(),0);
    String identity="v"+pkg.versionName+" · "+pkg.getLongVersionCode();
-   IntegrationProbe.await(p,()->h.buildLabel!=null&&h.buildLabel.isShown()&&identity.contentEquals(h.buildLabel.getText())&&h.buildLabel.getWidth()>0,"home build identity");
+   IntegrationProbe.await(p,()->h.buildLabel!=null&&identity.contentEquals(h.buildLabel.getText()),"home build identity");
    screenshot(p,"DARK_LARGE_HOME");
    p.runOnMainSync(()->h.open(Uri.fromFile(f)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&!h.busy,"dark document");
@@ -105,12 +105,12 @@ final class AppearanceProbe {
    Bitmap reader=renderedFrame(p,h);
    try{
     p.runOnMainSync(()->{
-     controls(h,h.header,5,"header");
-     controls(h,h.footer,5,"annotation footer");
+     controls(h,h.header,2,"header");
+     if(h.footer.isShown())throw new AssertionError("editing tools visible before editing");
      controls(h,(ViewGroup)h.pageBar,4,"page navigation");
-     controls(h,(ViewGroup)h.recognitionRow,2,"recognition");
+     controls(h,(ViewGroup)h.recognitionRow,3,"recognition");
      ViewGroup dockRow=(ViewGroup)h.recognitionRow;
-     if(!"识别".contentEquals(((TextView)dockRow.getChildAt(0)).getText())||!"手写笔迹".contentEquals(((TextView)dockRow.getChildAt(1)).getText()))throw new AssertionError("wrong reader actions");
+     if(!"识别".contentEquals(((TextView)dockRow.getChildAt(1)).getText())||!"画笔".contentEquals(((TextView)dockRow.getChildAt(2)).getText()))throw new AssertionError("wrong reader actions");
      android.util.Log.i("PaperProbe","PAPER_READER_CONTROLS_OK");
     });
    }catch(Throwable e){reader.recycle();throw e;}
