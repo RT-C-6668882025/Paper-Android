@@ -108,7 +108,7 @@ public class Probe extends Instrumentation {
    doc.save(f);
   }
  }
- boolean requireOffline; public void onCreate(Bundle b){super.onCreate(b);requireOffline=b!=null&&"true".equals(b.getString("require_offline"));start();}
+ boolean requireOffline; String restartPhase; public void onCreate(Bundle b){super.onCreate(b);requireOffline=b!=null&&"true".equals(b.getString("require_offline"));restartPhase=b==null?"":b.getString("restart_phase","");start();}
  void verifyOffline(android.content.Context ctx)throws Exception{if(!requireOffline)return;android.net.ConnectivityManager cm=(android.net.ConnectivityManager)ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);if(cm==null)throw new AssertionError("OFFLINE_NETWORK_STATE_UNAVAILABLE");for(int i=0;i<30;i++){android.net.Network active=cm.getActiveNetwork();android.net.NetworkCapabilities cap=active==null?null:cm.getNetworkCapabilities(active);if(active==null||cap==null||!cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)){android.util.Log.i("PaperProbe","PAPER_OFFLINE_NETWORK_OK");return;}Thread.sleep(1000);}throw new AssertionError("OFFLINE_NETWORK_STILL_ACTIVE");}
  interface ProbeStep{void run()throws Exception;}
  static void probe(String name,StringBuilder failures,ProbeStep step){try{step.run();android.util.Log.i("PaperProbe",name+" PASS");}catch(Throwable e){String error=name+" FAIL: "+android.util.Log.getStackTraceString(e);android.util.Log.e("PaperProbe",error);failures.append(error).append("\n");}}
@@ -117,6 +117,8 @@ public class Probe extends Instrumentation {
   try{
    android.content.Context ctx=getTargetContext(); verifyOffline(ctx);
    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx);
+   if("seed".equals(restartPhase)){IntegrationProbe.writeRestart(this,ctx);result.putString("status","PAPER_RESTART_SEED_OK");finish(0,result);return;}
+   if("verify".equals(restartPhase)){IntegrationProbe.verifyRestart(this,ctx);result.putString("status","PAPER_RESTART_VERIFY_OK");finish(0,result);return;}
    File root=ctx.getCacheDir();
    File a=new File(root,"a.pdf"),b=new File(root,"b.pdf"),c=new File(root,"c.pdf");
    try(PDDocument doc=new PDDocument()){

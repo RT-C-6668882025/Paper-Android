@@ -61,7 +61,7 @@ final class IntegrationProbe {
   for(int i=0;i<root.getChildCount();i++){AccessibilityNodeInfo found=find(root.getChild(i),label,edit);if(found!=null)return found;}return null;
  }
  static Home activity(Probe p,Context ctx){return (Home)p.startActivitySync(new Intent(ctx,Home.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));}
- static void run(Probe p,Context ctx)throws Exception{
+ static JSONObject seed(Probe p,Context ctx)throws Exception{
   File raw=File.createTempFile("paper-t02-ui-",".pdf",ctx.getCacheDir());fixture(raw);
   Home h=activity(p,ctx);
   p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
@@ -85,7 +85,18 @@ final class IntegrationProbe {
   JSONObject anchor0=h.intake.store.getSources(blockForPage(h,0).getString("block_id")).getJSONObject(0);
   JSONObject anchor1=h.intake.store.getSources(id).getJSONObject(0);
   String vid=h.intake.versionId;String sha=h.intake.store.getVersion(vid).getString("sha256");
-  p.runOnMainSync(h::finish);p.waitForIdleSync();
+  // Save an actual vector mark on the original and export a PDF snapshot without touching source bytes.
+  PaperInk ink=PaperInk.load(h.intake.store,vid,0);
+  ink.addStroke(PaperInk.Mode.PEN,Color.BLUE,.01f,Arrays.asList(new PaperInk.Sample(.2f,.1f,.4f),new PaperInk.Sample(.65f,.14f,1f)));
+  File original=h.intake.store.openOriginal(vid),export=PaperAnnotationExport.snapshot(ctx,h.intake.store,vid,original);
+  try{if(export.equals(original)||Engine.layers(export,0).length()<1||Engine.text(export,0,-1,null,null).stream().noneMatch(x->x.contains("reluctant")))throw new AssertionError("ink snapshot or searchable source lost");h.intake.store.openOriginal(vid);}finally{if(!export.equals(original))export.delete();}
+  JSONObject marker=new JSONObject().put("vid",vid).put("sha",sha).put("block_id",id).put("anchor0",anchor0).put("anchor1",anchor1).put("first",PaperIntake.rect(first)).put("second",PaperIntake.rect(second));
+  p.runOnMainSync(h::finish);p.waitForIdleSync();raw.delete();
+  return marker;
+ }
+ static void verify(Probe p,Context ctx,JSONObject m)throws Exception{
+  JSONObject anchor0=m.getJSONObject("anchor0"),anchor1=m.getJSONObject("anchor1");String vid=m.getString("vid");
+  RectF first=PaperIntake.rect(m.getJSONArray("first")),second=PaperIntake.rect(m.getJSONArray("second"));
   Home reopened=activity(p,ctx);
   try{
    p.runOnMainSync(()->reopened.openSourceAnchor(anchor0));
@@ -94,8 +105,20 @@ final class IntegrationProbe {
    p.runOnMainSync(()->reopened.openSourceAnchor(anchor1));
    await(p,()->reopened.preview!=null&&reopened.intake.highlight.size()==1&&reopened.page==1,"OCR source return");
    same(second,reopened.intake.highlight.get(0));p.snap(reopened,"SOURCE_SCAN");
-   if(!sha.equals(reopened.intake.store.getVersion(vid).getString("sha256")))throw new AssertionError("source changed");
+   if(!m.getString("sha").equals(reopened.intake.store.getVersion(vid).getString("sha256")))throw new AssertionError("source changed");
    reopened.intake.store.openOriginal(vid);
-  }finally{p.runOnMainSync(reopened::finish);raw.delete();}
+   JSONObject block=reopened.intake.store.getBlock(m.getString("block_id"));
+   if(!"reluctant corrected".equals(block.getString("text"))||!"reluctant".equalsIgnoreCase(block.getString("original_text")))throw new AssertionError("correction not retained");
+   if(PaperInk.load(reopened.intake.store,vid,0).strokes().size()!=1)throw new AssertionError("ink not retained");
+  }finally{p.runOnMainSync(reopened::finish);}
+ }
+ static void run(Probe p,Context ctx)throws Exception{verify(p,ctx,seed(p,ctx));}
+ static void writeRestart(Probe p,Context ctx)throws Exception{
+  JSONObject m=seed(p,ctx);File marker=new File(ctx.getFilesDir(),"paper-ci-restart.json");
+  try(FileOutputStream out=new FileOutputStream(marker)){out.write(m.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));out.getFD().sync();}
+ }
+ static void verifyRestart(Probe p,Context ctx)throws Exception{
+  File mark=new File(ctx.getFilesDir(),"paper-ci-restart.json");String text=new String(java.nio.file.Files.readAllBytes(mark.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+  verify(p,ctx,new JSONObject(text));mark.delete();
  }
 }
