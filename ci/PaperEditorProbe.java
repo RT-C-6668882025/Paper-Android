@@ -72,6 +72,8 @@ final class PaperEditorProbe {
   PaperEditor.Document reopened=new PaperEditor.Document(root,derived.id,"ignored","ignored");
   require(reopened.markdown().equals(derived.markdown()),"reopen derives current saved revision");
   require(reopened.getSources(store,mappedId).getJSONObject(0).getString("anchor_id").equals(anchorId),"authoritative source lookup");
+  reopened.saveDraft(3,"unsaved human correction");require(reopened.applyPatch(3,"editor-unsaved",mappedId,"agent premature").getString("reason").equals("unsaved_human_draft"),"human draft protected");
+  require(reopened.draft().getString("markdown").equals("unsaved human correction"),"draft retained");new android.util.AtomicFile(reopened.draft).delete();
   JSONObject applied=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(applied.getString("status").equals("applied")&&reopened.revision()==4,"direct block patch");
   JSONObject replay=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(replay.getBoolean("replayed")&&reopened.revision()==4,"operation replay");
   require(reopened.applyPatch(3,"editor-stale",mappedId,"agent stale").getString("status").equals("conflict")&&reopened.revision()==4,"stale patch rejected");
