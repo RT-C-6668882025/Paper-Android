@@ -54,7 +54,7 @@ final class PaperIntake {
   String[] labels={"钢笔","荧光笔","划线","整笔擦除","套索","移动选中笔迹","删除选中笔迹","撤销笔迹","重做笔迹","允许手指书写："+(ink.fingerDrawing?"是":"否"),"关闭手写模式"};
   new AlertDialog.Builder(h).setTitle("可编辑矢量批注").setItems(labels,(d,i)->{
    try{
-    if(i<5){enabled=false;h.select=false;h.styleSelect();inkActive=true;ink.mode=PaperInk.Mode.values()[i];if(i==1){ink.color=0x89ffcd00;ink.width=.022f;}else{ink.color=0xff142026;ink.width=.0035f;}
+    if(i<5){enabled=false;h.select=false;h.styleSelect();bar();inkActive=true;ink.mode=PaperInk.Mode.values()[i];if(i==1){ink.color=0x89ffcd00;ink.width=.022f;}else{ink.color=0xff142026;ink.width=.0035f;}
      h.msg("已启用"+labels[i]+"；手指默认平移/翻页");}
     else if(i==5){popupMoveInk();}
     else if(i==6)ink.deleteSelected();
@@ -86,16 +86,92 @@ final class PaperIntake {
    h.msg("批量识别已启动；再次点菜单可暂停或取消");
   }catch(Exception e){batchRunning=false;batchControl=null;h.msg("无法启动识别任务");}
  }
+ List<PaperRecognition.Word> span=Collections.emptyList();
+ int handle;
+ String chosen="";
+ int total;
+ void resetSpan(){span=Collections.emptyList();handle=0;}
+ PaperRecognition.Word nearest(float x,float y,boolean force){
+  if(recognized==null)return null;
+  float best=force?Float.MAX_VALUE:h.dp(15)*h.dp(15);
+  PaperRecognition.Word hit=null;
+  for(PaperRecognition.Word w:recognized.words){
+   RectF r=display(w.rect);
+   float dx=Math.max(0,Math.max(r.left-x,x-r.right))*h.board.page.width();
+   float dy=Math.max(0,Math.max(r.top-y,y-r.bottom))*h.board.page.height();
+   float d=dx*dx+dy*dy;
+   if(d<best){best=d;hit=w;}
+  }
+  return hit;
+ }
+ void range(float ax,float ay,float bx,float by){
+  PaperRecognition.Word a=nearest(ax,ay,true),b=nearest(bx,by,true);
+  if(a!=null&&b!=null){span=recognized.range(a.id,b.id);h.board.invalidate();}
+ }
+ boolean adjust(android.view.MotionEvent e,Board b){
+  if(span.isEmpty()||!enabled)return false;
+  int k=e.getActionMasked();
+  if(e.getPointerCount()>1){handle=0;return false;}
+  RectF l=display(span.get(0).rect),r=display(span.get(span.size()-1).rect);
+  float x=(e.getX()-b.page.left)/b.page.width(),y=(e.getY()-b.page.top)/b.page.height();
+  if(k==0){
+   double left=Math.hypot((x-l.left)*b.page.width(),(y-l.top)*b.page.height()+h.dp(5));
+   double right=Math.hypot((x-r.right)*b.page.width(),(y-r.bottom)*b.page.height()-h.dp(5));
+   handle=Math.min(left,right)<h.dp(22)?(left<right?1:2):0;
+  }
+  if(handle==0)return false;
+  if(k==2){
+   if(handle==1)range(x,y+h.dp(5)/b.page.height(),r.centerX(),r.centerY());
+   else range(l.centerX(),l.centerY(),x,y-h.dp(5)/b.page.height());
+  }
+  if(k==1||k==3){handle=0;bar();}
+  return true;
+ }
+ void button(String name,Runnable fn,boolean strong){
+  TextView t=h.action(name,fn);t.setTextSize(14);t.setSingleLine();t.setPadding(0,0,0,0);t.setMinHeight(h.dp(48));
+  if(strong)h.primary(t);
+  h.cell((LinearLayout)h.recognitionRow,t);
+ }
+ void copySelection(){
+  StringBuilder text=new StringBuilder();
+  for(PaperRecognition.Word w:span){if(text.length()>0)text.append(' ');text.append(w.text);}
+  String value=span.isEmpty()?chosen:text.toString();
+  if(value.isEmpty()){h.msg("请先选择文字");return;}
+  h.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Paper",value));h.msg("已复制");
+ }
+ void bar(){
+  if(h.recognitionRow==null||h.board==null||h.editing)return;
+  LinearLayout row=(LinearLayout)h.recognitionRow;row.removeAllViews();
+  row.setBackground(h.round(h.sheet(),26));row.setPadding(h.dp(4),h.dp(3),h.dp(4),h.dp(3));
+  h.footer.setVisibility(enabled?View.GONE:View.VISIBLE);
+  h.header.setVisibility(enabled?View.GONE:View.VISIBLE);
+  if(h.shareButton!=null)h.shareButton.setVisibility(enabled?View.GONE:View.VISIBLE);
+  if(!enabled){
+   button("识别",this::toggle,false);button("待校对",this::review,false);button("手写笔迹",this::inkMenu,false);return;
+  }
+  if(!span.isEmpty()){
+   button("取消",()->{resetSpan();bar();h.board.invalidate();},false);
+   button("复制",this::copySelection,false);
+   button("加入选区",()->{add(span,null,false);resetSpan();bar();},true);
+   return;
+  }
+  button("退出",this::toggle,false);
+  button(loading?"识别中…":recognized==null?"重试":new String[]{"取词 ▾","框选 ▾","套索 ▾"}[selectionMode],()->{if(!loading&&recognized==null)load();else selectionOptions();},false);
+  if(total>0)button("复制",this::copySelection,false);
+  button("AI",()->PaperModelAi.show(h),false);
+  button("校对 "+total,this::review,true);
+ }
  void toggle(){
+  if(enabled){enabled=false;resetSpan();bar();h.board.invalidate();return;}
   if(h.busy||h.preview==null)return;
   if(!available()){h.msg("尚未建立原件索引");return;}
   if(h.dirty||!original.equals(h.copy)){h.msg("请先另存编辑版，或从知识库回到原件再识别");return;}
   inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();
-  if(enabled){h.msg("识别模式：点词选择，再点取消；长按拖动框选；可跨页累计");load();}
+  if(enabled){h.msg("轻点取词，长按拖选句子");load();}
   else if(h.board!=null)h.board.invalidate();
  }
- void pageChanged(){
+ void pageChanged(){resetSpan();
   recognized=null;recognizedPage=-1;loading=false;recognitionFailure="";ink=null;highlight.clear();
  }
  void load(){
@@ -105,7 +181,7 @@ final class PaperIntake {
   if(!original.equals(h.copy)){enabled=false;return;}
   final int rev=h.version, pg=h.page; final String vid=versionId,ws=workspaceId; final File f=original;
   final Bitmap bmp=h.preview;
-  loading=true;recognitionFailure="";h.msg("正在识别本页…");
+  loading=true;recognitionFailure="";bar();
   h.work.execute(()->{
    String stage="page-geometry";try{
     int rot;
@@ -125,28 +201,30 @@ final class PaperIntake {
     stage="read-highlights";ArrayList<RectF> selected=readHighlights(vid,pg,ws);
     h.runOnUiThread(()->{
      if(rev!=h.version||!vid.equals(versionId))return;
-     rotation=rot;recognized=data;recognizedPage=pg;loading=false;highlight.clear();highlight.addAll(selected);
+     rotation=rot;recognized=data;recognizedPage=pg;loading=false;highlight.clear();highlight.addAll(selected);if(enabled)bar();
      h.board.invalidate();if(enabled&&data.words.isEmpty())h.msg("本页未识别到词，可框选原图；结果需校对");else if(enabled&&!data.warnings.isEmpty())h.msg("识别存在 "+data.warnings.size()+" 项提示，请核对原件");
     });
-   }catch(Exception|OutOfMemoryError e){String at=stage+":"+e.getClass().getSimpleName();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().startsWith("studio.paper.")){at+=" @"+frame.getClassName()+"."+frame.getMethodName()+":"+frame.getLineNumber();break;}final String detail=at;android.util.Log.e("PaperIntake","recognition failure "+detail);h.runOnUiThread(()->{if(rev==h.version){loading=false;recognitionFailure=detail;h.msg("识别失败，可重试或框选");}});}
+   }catch(Exception|OutOfMemoryError e){String at=stage+":"+e.getClass().getSimpleName();for(StackTraceElement frame:e.getStackTrace())if(frame.getClassName().startsWith("studio.paper.")){at+=" @"+frame.getClassName()+"."+frame.getMethodName()+":"+frame.getLineNumber();break;}final String detail=at;android.util.Log.e("PaperIntake","recognition failure "+detail);h.runOnUiThread(()->{if(rev==h.version){loading=false;recognitionFailure=detail;if(enabled)bar();h.msg("识别失败，可重试或框选");}});}
   });
  }
  static JSONArray rect(RectF r)throws JSONException{return new JSONArray().put((double)r.left).put((double)r.top).put((double)r.right).put((double)r.bottom);}
  static RectF rect(JSONArray a)throws JSONException{return new RectF((float)a.getDouble(0),(float)a.getDouble(1),(float)a.getDouble(2),(float)a.getDouble(3));}
  private ArrayList<RectF> readHighlights(String vid,int pg,String ws)throws Exception{
   ArrayList<RectF> result=new ArrayList<>();
-  JSONArray items=store.listBlocks(ws,false);
+  JSONArray items=store.listBlocks(ws,false);StringBuilder texts=new StringBuilder();int entries=0;
   for(int k=0;k<items.length();k++){
    JSONObject b=items.getJSONObject(k);
    JSONArray sources=store.getSources(b.getString("block_id"));
    for(int j=0;j<sources.length();j++){
     JSONObject a=sources.getJSONObject(j);
-    if(!vid.equals(a.optString("version_id"))||pg!=a.optInt("page"))continue;
+    if(!vid.equals(a.optString("version_id")))continue;
+    if(j==0&&"draft".equals(b.optString("status"))){entries++;if(texts.length()>0)texts.append('\n');texts.append(b.optString("text"));}
+    if(pg!=a.optInt("page"))continue;
     JSONArray rr=new JSONArray(a.getString("rects"));
     for(int n=0;n<rr.length();n++)result.add(rect(rr.getJSONArray(n)));
    }
   }
-  return result;
+  if(vid.equals(versionId)){chosen=texts.toString();total=entries;}return result;
  }
  RectF display(RectF r){return PaperRecognition.toDisplay(r,rotation);}
  RectF canonical(RectF r){return PaperRecognition.toCanonical(r,rotation);}
@@ -154,17 +232,23 @@ final class PaperIntake {
   if(b.paper==null||!available())return;
   if(!enabled&&highlight.isEmpty())return;
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-  if(enabled&&recognized!=null){
-   for(PaperRecognition.Word w:recognized.words){
-    RectF t=display(w.rect);
-    p.setColor(w.needsReview()?0x55ffcf00:0x220077ff);c.drawRect(t.left*b.W(),t.top*b.H(),t.right*b.W(),t.bottom*b.H(),p);
+  if(enabled&&!span.isEmpty()){
+   float unit=h.dp(1)/b.s;
+   for(PaperRecognition.Word w:span){
+    RectF t=display(w.rect);p.setColor(0x603084ff);
+    c.drawRoundRect(t.left*b.W()-unit,t.top*b.H()-unit,t.right*b.W()+unit,t.bottom*b.H()+unit,unit,unit,p);
+   }
+   for(int i=0;i<2;i++){
+    RectF t=display(span.get(i==0?0:span.size()-1).rect);
+    float x=(i==0?t.left:t.right)*b.W(),y=i==0?t.top*b.H()-5*unit:t.bottom*b.H()+5*unit;
+    p.setColor(0xff0066dc);p.setStrokeWidth(2*unit);c.drawLine(x,y,x,(i==0?t.bottom:t.top)*b.H(),p);c.drawCircle(x,y,5*unit,p);
    }
   }
   for(RectF r:highlight){
    RectF t=display(r);
    p.setColor(0x6600b65e);c.drawRect(t.left*b.W(),t.top*b.H(),t.right*b.W(),t.bottom*b.H(),p);
   }
-  if(b.intakeDrag!=null){
+  if(b.intakeDrag!=null&&span.isEmpty()){
    RectF t=b.intakeDrag;
    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(h.dp(2)/b.s);p.setColor(0xff0067d9);
    c.drawRect(t.left*b.W(),t.top*b.H(),t.right*b.W(),t.bottom*b.H(),p);
@@ -175,12 +259,12 @@ final class PaperIntake {
   if(loading||recognized==null){h.msg("正在识别，请稍候或再次点击识别");load();return;}
   RectF q=canonical(new RectF(x,y,x,y));
   PaperRecognition.Word word=recognized.hit(q.centerX(),q.centerY());
-  if(word==null){h.msg("此处无文字，可长按拖动选择区域");return;}
+  if(word==null)word=nearest(x,y,false);if(!span.isEmpty()){resetSpan();bar();h.board.invalidate();return;}if(word==null){h.msg("此处无文字，可长按拖动选择区域");return;}
   ArrayList<PaperRecognition.Word> list=new ArrayList<>();list.add(word);
   add(list,null,true);
  }
  void selectionOptions(){
-  new AlertDialog.Builder(h).setTitle("识别选区方式").setSingleChoiceItems(new String[]{"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"},selectionMode,(d,i)->{selectionMode=i;d.dismiss();h.msg("已设置选区方式");}).setNegativeButton("关闭",null).show();
+  new AlertDialog.Builder(h).setTitle("识别选区方式").setSingleChoiceItems(new String[]{"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"},selectionMode,(d,i)->{selectionMode=i;d.dismiss();bar();h.msg("已设置选区方式");}).setNegativeButton("关闭",null).show();
  }
  void dragSelect(RectF box,List<PointF> displayed){
   if(recognized==null){if(loading){h.msg("请等待识别完成");return;}RectF r=canonical(box);if(r.width()<.004f||r.height()<.004f){h.msg("请框选有效图像区域");return;}List<PointF> p=null;if(selectionMode==2&&displayed!=null&&displayed.size()>=3){p=new ArrayList<>();for(PointF pt:displayed){RectF c=canonical(new RectF(pt.x,pt.y,pt.x,pt.y));p.add(new PointF(c.centerX(),c.centerY()));}}add(Collections.emptyList(),r,false,p);h.msg("原图区域已选，识别结果需手动校对");return;}
@@ -234,7 +318,7 @@ final class PaperIntake {
     else store.createDraft(ws,"human",originalText,new JSONArray().put(aid));
     db.setTransactionSuccessful();}finally{db.endTransaction();}
     ArrayList<RectF> selected=readHighlights(vid,pg,ws);
-    h.runOnUiThread(()->{if(h.version==ui){highlight.clear();highlight.addAll(selected);h.board.invalidate();h.msg(oldMessage(toggle,originalText));}});
+    h.runOnUiThread(()->{if(h.version==ui){highlight.clear();highlight.addAll(selected);h.board.invalidate();if(enabled)bar();}});
    }catch(Exception e){h.runOnUiThread(()->h.msg("选择失败，原件未改变："+e.getClass().getSimpleName()));}
   });
  }
@@ -318,7 +402,7 @@ final class PaperIntake {
   }catch(Exception e){h.msg("无法打开内容");}
  }
  void refresh(){
-  if(h.board!=null&&available()){try{highlight.clear();highlight.addAll(readHighlights(versionId,h.page,workspaceId));h.board.invalidate();}catch(Exception ignored){}}
+  if(h.board!=null&&available()){try{highlight.clear();highlight.addAll(readHighlights(versionId,h.page,workspaceId));if(enabled)bar();h.board.invalidate();}catch(Exception ignored){}}
  }
  void openAnchor(JSONObject a){h.openSourceAnchor(a);}
  void setAnchorHighlight(JSONObject a)throws Exception{

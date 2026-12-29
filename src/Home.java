@@ -327,7 +327,7 @@ public class Home extends Chrome {
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
   gap(nav,14);shareButton=action(documentGrant&&mcp!=null?"共享中":"MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
   tools(l);
-  LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);
+  LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);intake.bar();
   work.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
     float s=2400f/Math.max(p.getWidth(),p.getHeight());
@@ -687,7 +687,7 @@ public class Home extends Chrome {
    }
   }
  }
- public void onBackPressed(){if(intake!=null&&intake.enabled){intake.enabled=false;if(board!=null)board.invalidate();return;}if(hidden&&board!=null)toggleBars();else if(select&&!editing&&current!=null&&preview!=null){select=false;styleSelect();board.invalidate();}else if(current!=null)leave();else super.onBackPressed();}
+ public void onBackPressed(){if(intake!=null&&intake.enabled){intake.toggle();return;}if(hidden&&board!=null)toggleBars();else if(select&&!editing&&current!=null&&preview!=null){select=false;styleSelect();board.invalidate();}else if(current!=null)leave();else super.onBackPressed();}
  protected void onDestroy(){stopShare();version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
 }
 

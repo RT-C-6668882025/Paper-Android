@@ -31,7 +31,7 @@ final class Board extends View {
   });pinch.setQuickScaleEnabled(false);
   gesture=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
-   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));invalidate();}}
+   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
    public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
    public boolean onSingleTapConfirmed(MotionEvent e){
     if(!h.editing&&!multi&&h.board==Board.this)tap(e.getX(),e.getY());return true;
@@ -145,6 +145,7 @@ final class Board extends View {
    if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
    multi=true;strokeActive=false;
   }
+  if(h.intake.adjust(e,this))return true;
   pinch.onTouchEvent(e);
   if(!h.editing)gesture.onTouchEvent(e);
   if(multi||pinch.isInProgress())return true;
@@ -154,7 +155,8 @@ final class Board extends View {
     float bx=Math.max(0,Math.min(1,(px-page.left)/page.width())),by=Math.max(0,Math.min(1,(py-page.top)/page.height()));
     intakePoints.add(new PointF(bx,by));intakeDrag=new RectF(Math.min(ax,bx),Math.min(ay,by),Math.max(ax,bx),Math.max(ay,by));
     if(h.intake.selectionMode==2)for(PointF p:intakePoints){intakeDrag.union(p.x,p.y);}
-    if(k==1){if(intakeDrag.width()>.006f||intakeDrag.height()>.006f)h.intake.dragSelect(intakeDrag,new ArrayList<>(intakePoints));intakeLong=false;intakeDrag=null;intakePoints.clear();}
+    if(h.intake.selectionMode==0)h.intake.range(ax,ay,bx,by);
+    if(k==1){if(!h.intake.span.isEmpty())h.intake.bar();else if(intakeDrag.width()>.006f||intakeDrag.height()>.006f)h.intake.dragSelect(intakeDrag,new ArrayList<>(intakePoints));intakeLong=false;intakeDrag=null;intakePoints.clear();}
    }else if(k==3){intakeLong=false;intakeDrag=null;}
    invalidate();return true;
   }
