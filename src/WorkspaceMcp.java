@@ -12,6 +12,7 @@ import org.json.*;
 final class WorkspaceMcp implements AutoCloseable {
  interface Backend {
   JSONObject call(String name, JSONObject args) throws Exception;
+  default JSONObject lookupReceipt(String id)throws Exception{return null;}
   default void revoke() {}
  }
  private final Backend backend;
@@ -58,10 +59,10 @@ final class WorkspaceMcp implements AutoCloseable {
   if(writable){
    t.put(tool("propose_selection","Propose candidate selections for human review.","operation_id:string","expected_revision:integer","candidate_ids:array","reason?:string"));
    t.put(tool("propose_patch","Propose a limited text patch; approval and durable receipt required.","operation_id:string","expected_revision:integer","block_id:string","text:string"));
-   t.put(tool("export_document","Request a document export with explicit device approval.","operation_id:string","expected_revision:integer","format:string"));
+   t.put(tool("export_document","Request a document export with explicit device approval; expected_revision is list_documents.document_revision.","operation_id:string","expected_revision:integer","format:string"));
    t.put(tool("change_status","Read a receipt for this grant.","operation_id:string"));
    t.put(tool("put_chunk","Stage a PNG/JPEG in bounded 256 KiB base64 chunks; exact offsets allow retry.","upload_id:string","offset:integer","total_bytes:integer","sha256:string","mime_type:string","data:string"));
-   t.put(tool("finish_upload","Verify staged checksum and propose an attachment; approval required.","operation_id:string","expected_revision:integer","upload_id:string"));
+   t.put(tool("finish_upload","Verify staged checksum and propose an attachment; expected_revision is list_documents.document_revision and approval required.","operation_id:string","expected_revision:integer","upload_id:string"));
   }
   return t;
  }
@@ -111,7 +112,7 @@ final class WorkspaceMcp implements AutoCloseable {
   }
   if(name.equals("finish_upload"))return finish(a,signature);
   if(name.equals("get_job")||name.equals("cancel_job"))if(!jobs.contains(a.getString("job_id")))throw new SecurityException("job outside grant");
-  if(name.equals("change_status")&&!operations.containsKey(a.getString("operation_id")))throw new SecurityException("receipt outside grant");
+  if(name.equals("change_status")&&!operations.containsKey(a.getString("operation_id"))){JSONObject persisted=backend.lookupReceipt(a.getString("operation_id"));if(persisted==null)throw new SecurityException("receipt outside grant");return persisted;}
   if(name.equals("recognize")&&jobs.size()>=256)throw new IllegalStateException("job limit");
   if(a.has("operation_id")&&!operations.containsKey(a.getString("operation_id"))&&operations.size()>=1024)throw new IllegalStateException("receipt limit");
   if(name.equals("export_document")&&!Arrays.asList("pdf","md","bundle").contains(a.getString("format")))throw new IllegalArgumentException("format");

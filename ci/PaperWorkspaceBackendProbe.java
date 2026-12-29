@@ -23,14 +23,23 @@ final class PaperWorkspaceBackendProbe {
    JSONObject local=s.createDraft(w,"human","secret1",new JSONArray().put(a1.getString("anchor_id")));
    JSONObject hidden=s.createDraft(other,"human","secret2",new JSONArray().put(a2.getString("anchor_id")));
    String localId=local.getString("block_id"),hiddenId=hidden.getString("block_id");
-   final Runnable[] confirmation={null};
+   final Runnable[] confirmation={null};final int[] effects={0,0};
    PaperWorkspaceBackend.Host host=new PaperWorkspaceBackend.Host(){
     public JSONArray selectedIds(){return new JSONArray();}
     public void confirm(String id,String title,JSONObject preview,Runnable approve,Runnable reject){confirmation[0]=approve;}
     public JSONObject recognizePage(String id,int p)throws Exception{return Mcp.obj("engine","test-fixture","engine_version","1","fragments",new JSONArray().put(Mcp.obj("original_text","abc","confidence",0.99,"rects",rect)));}
     public JSONObject approveSelection(JSONObject a){throw new UnsupportedOperationException();}
-    public JSONObject approveAttachment(JSONObject a){throw new UnsupportedOperationException();}
-    public JSONObject approveExport(JSONObject a){throw new UnsupportedOperationException();}
+    public JSONObject approveAttachment(JSONObject a)throws Exception{
+     effects[0]++;String id=a.getString("attachment_id");byte[] raw=android.util.Base64.decode(a.getString("base64"),android.util.Base64.NO_WRAP);
+     JSONObject src=s.importSource(w,"test://attachment/"+id,id+".png","image/png",1,new ByteArrayInputStream(raw));String source=src.getString("version_id");
+     JSONObject anchor=s.saveAnchor(source,0,rect,"","",-1,-1);JSONObject draft=s.createDraft(w,"agent","",new JSONArray().put(anchor.getString("anchor_id")));
+     return Mcp.obj("attachment_id",id,"source_version_id",source,"block_id",draft.getString("block_id"));
+    }
+    public JSONObject approveExport(JSONObject a)throws Exception{
+     effects[1]++;java.io.File file=java.io.File.createTempFile("mcp-export-",".md",c.getCacheDir());
+     try(java.io.FileOutputStream out=new java.io.FileOutputStream(file)){out.write(s.getBlock(localId).getString("text").getBytes(StandardCharsets.UTF_8));}
+     long bytes=file.length();file.delete();return Mcp.obj("document_id",UUID.randomUUID().toString(),"format",a.getString("format"),"bytes",bytes,"revision",1);
+    }
    };
    b=new PaperWorkspaceBackend(s,w,version,host);
    final PaperWorkspaceBackend test=b;
@@ -61,6 +70,25 @@ final class PaperWorkspaceBackendProbe {
    check(b.call("change_status",args(w,version,"operation_id","selectionop")).getString("state").equals("applied"));
    check(s.listBlocks(w,false).length()==2);b.revoke();b=new PaperWorkspaceBackend(s,w,version,host);
    check(b.call("propose_selection",proposal).getString("state").equals("applied"));check(s.listBlocks(w,false).length()==2);
+   long rev=b.call("list_documents",args(w,version)).getJSONArray("items").getJSONObject(0).getLong("document_revision");
+   JSONObject staleExport=args(w,version,"operation_id","stale_export","expected_revision",rev,"format","md");
+   check(b.call("export_document",staleExport).getString("state").equals("pending"));
+   s.editBlock(localId,2,"human correction","human","humanop");confirmation[0].run();
+   for(int i=0;i<100&&!"conflict".equals(b.call("change_status",args(w,version,"operation_id","stale_export")).getString("state"));i++)Thread.sleep(20);
+   check("conflict".equals(b.call("change_status",args(w,version,"operation_id","stale_export")).getString("state"))&&effects[1]==0);
+   rev=b.call("list_documents",args(w,version)).getJSONArray("items").getJSONObject(0).getLong("document_revision");
+   JSONObject export=args(w,version,"operation_id","export1","expected_revision",rev,"format","md");
+   check("pending".equals(b.call("export_document",export).getString("state")));confirmation[0].run();
+   for(int i=0;i<100&&!"applied".equals(b.call("change_status",args(w,version,"operation_id","export1")).getString("state"));i++)Thread.sleep(20);
+   check("applied".equals(b.call("change_status",args(w,version,"operation_id","export1")).getString("state"))&&effects[1]==1);
+   android.graphics.Bitmap png=android.graphics.Bitmap.createBitmap(8,8,android.graphics.Bitmap.Config.ARGB_8888);java.io.ByteArrayOutputStream stream=new java.io.ByteArrayOutputStream();png.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);png.recycle();byte[] raw=stream.toByteArray();StringBuilder sha=new StringBuilder();for(byte x:java.security.MessageDigest.getInstance("SHA-256").digest(raw))sha.append(String.format(java.util.Locale.ROOT,"%02x",x&255));
+   JSONObject attachment=args(w,version,"operation_id","attachment1","expected_revision",rev,"upload_id","file1","total_bytes",raw.length,"sha256",sha.toString(),"mime_type","image/png","attachment_id",UUID.randomUUID().toString(),"base64",android.util.Base64.encodeToString(raw,android.util.Base64.NO_WRAP));
+   check("pending".equals(b.call("finish_upload",attachment).getString("state")));confirmation[0].run();
+   for(int i=0;i<100&&!"applied".equals(b.call("change_status",args(w,version,"operation_id","attachment1")).getString("state"));i++)Thread.sleep(20);
+   check("applied".equals(b.call("change_status",args(w,version,"operation_id","attachment1")).getString("state"))&&effects[0]==1);
+   b.revoke();b=new PaperWorkspaceBackend(s,w,version,host);
+   check("applied".equals(b.lookupReceipt("attachment1").getString("state")));check("applied".equals(b.call("export_document",export).getString("state")));attachment.put("attachment_id",UUID.randomUUID().toString());check("applied".equals(b.call("finish_upload",attachment).getString("state")));
+   check(effects[0]==1&&effects[1]==1&&s.listBlocks(w,false).length()==3);
   }finally{if(b!=null)b.revoke();s.close();c.deleteDatabase(db);}
  }
 }
