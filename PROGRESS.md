@@ -135,3 +135,7 @@
 - T02 实际 8/8 页面触控选择、重复提交两次、修订保存；强制停止进程后实际 8/8 页准确来源锚点，仅第二处绿色像素验证通过。Android 10 100 页实际批处理、断网均通过；API36 平板、真实阅读像素与主要触控控件通过。无真机/实际外部服务冒充。
 - 新签名 APK 71,246,619 B，SHA-256 `107da81cc2ceb6162e0cb6a17cd66125fb56b6a7c198f192c00a0aae16b80093`，离线 apksigner/zipalign、包名版本校验及原始 APK 全 640 项解压 SHA 完全一致，原无签名候选 SHA `a48b5fe84b2cd10daf441202be73bfdfd1884e86450219c3e4b6fce9a1c1ffca`。
 - [GitHub 私有发布草稿](https://github.com/RT-C-6668882025/Paper-Android/releases/edit/untagged-11ba522c4b41b786e631) 已保存，尚未公开。独立 CI 从草稿下载实际资产、核对签名与已验收内容并全新安装，新签名不能覆盖 0.4.0。实体手机/平板及真实云盘/Muse 仍需实际资源验收。
+
+### 12:55 正式签名包验证完成（仍为草稿，等待用户决定）
+- [独立签名验证](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52451956392) 两个任务通过。实际从 GitHub 私有草稿下载的唯一 APK SHA-256 与离线正式签名包完全相同，`PAPER_TEST_RUN_VERIFIED`、`PAPER_NEW_SIGNER_OK`、`PAPER_SIGNED_PAYLOAD_OK 640`，实际新签名 APK 在 API29 断网全新安装并启动 `PAPER_PRODUCTION_SIGNED_CLEAN_INSTALL_OK`；冷启动 1537 ms、崩溃日志为空。
+- 用户已收到同一签名包供实体设备试用。设备测试与真实 Muse/WordTok/Google Drive 联调仍标明未验证，等待用户选择先真机验收或确认注明未验收项后正式发布。不会将草稿或模拟器验收冒充正式发布或实体设备验收。
