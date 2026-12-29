@@ -70,7 +70,14 @@ final class PaperEditorProbe {
   require(derived.revision()==3&&derived.listConflicts().length()==1,"overlap saved for comparison, latest unchanged");
   require(PaperEditor.Document.list(root).length()>=2,"composer reopening library");
   PaperEditor.Document reopened=new PaperEditor.Document(root,derived.id,"ignored","ignored");
-  require(reopened.markdown().equals(derived.markdown()),"reopen derives current saved revision");store.close();
+  require(reopened.markdown().equals(derived.markdown()),"reopen derives current saved revision");
+  require(reopened.getSources(store,mappedId).getJSONObject(0).getString("anchor_id").equals(anchorId),"authoritative source lookup");
+  JSONObject applied=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(applied.getString("status").equals("applied")&&reopened.revision()==4,"direct block patch");
+  JSONObject replay=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(replay.getBoolean("replayed")&&reopened.revision()==4,"operation replay");
+  require(reopened.applyPatch(3,"editor-stale",mappedId,"agent stale").getString("status").equals("conflict")&&reopened.revision()==4,"stale patch rejected");
+  reopened.restore(4,3);require(reopened.applyPatch(3,"editor-op",mappedId,"agent corrected").getBoolean("replayed")&&reopened.revision()==5,"replay remains durable after restore");
+  require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"agent patch did not mutate source excerpt");
+  store.close();
   File original=new File(root,"original.pdf");
   try(PDDocument doc=new PDDocument()){com.tom_roush.pdfbox.pdmodel.PDPage p=new com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(p);try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream stream=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,p)){stream.beginText();stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,16);stream.newLineAtOffset(40,700);stream.showText("hello");stream.endText();}doc.save(original);}
   File candidate=new File(root,"guarded.pdf");PaperPdfEdit.Preview result=PaperPdfEdit.preview(original,0,0,"hello","world",new android.graphics.RectF(.05f,.08f,.24f,.16f),candidate);require(result.changedPixels>0,"safe original replacement");
