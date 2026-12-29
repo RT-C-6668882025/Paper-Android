@@ -10,35 +10,35 @@
 
 | ID | 范围 | 负责人/分支 | 状态 | 提交 | 测试/证据 | 遗留问题 |
 |---|---|---|---|---|---|---|
-| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 构建通过；设备矩阵继续 | df82878b | #20 APK/网关；#19 三 API 启动和覆盖安装 | 正式签名、断网/真机升级未验收 |
-| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 模块探针未报错，整体验收中 | 1a0e056e | #19 三 API 识别/图像探针未列入错误 | 需独立 T03 指标、离线及真实手写 |
-| A03 | 文档布局与可重排编辑 | paper/p1-editor | 阻断，修复中 | df82878b | #19 三 API 中文 PDF 文字层失败；#20 新 T04 待结果 | 共享字形 Unicode 映射修复 |
-| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 模块探针未报错，增强待验收 | df82878b | #19 存储探针未列入错误；#20 故障注入进行中 | 真实 SAF 撤权/空间/云盘 |
-| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 网关通过；本机探针未报错 | df82878b | #19 / #20 gateway PASS、#19 工作区 MCP 无报告错误 | #20 >25 秒/大图；真实 Muse |
-| P0-01 | 工作区与导入 | paper/p0-store + integration | 首批探针未报错；故障增强待验收 | df82878b | #19 受管导入/存储；#20 格式校验 | 物理空间、SAF 撤权 |
-| P0-02 | 文字层与 OCR | paper/p0-recognition | 首批识别探针未报错 | 1a0e056e | #19 三 API T03 识别图像探针未列入错误 | 记录实际测量；复杂手写/无框表格保留原图 |
-| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 首批 UI 探针未报错 | 1a0e056e | #19 原生识别超时不再报错；跨页选择探针未列入错误 | 平板、旋转/缩放全覆盖 |
-| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 首批 UI 探针未报错 | 1a0e056e | #16 第二处高亮实际截图，#19 跨页 UI 无报告错误 | 断网重启和多来源最终验收 |
-| P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 首批 MCP 探针未报错 | df82878b | #19 网关，本机授权、候选/草稿探针无报告错误 | 实际 Muse 及设备连接 |
-| P1-01 | 段落连续编辑 | paper/p1-editor + integration | 整体验收中 | df82878b | #19 editor 探针失败但旧 UI 无报告错误 | 连续编辑与输入法真机检查 |
-| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 整体验收中 | df82878b | 安全原版预览、重排副本已集成 | 复杂布局及字体真实外部 PDF |
-| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 阻断，修复中 | df82878b | #19 中文文字层失败；#20 讲义来源/布局 | 精确 Unicode、导出 |
-| P1-04 | 版本、同步与历史 | paper/p0-store + paper/p1-editor | 增强已集成待验证 | df82878b | #20 版本头原子提交、笔迹跟随、冲突 | 实际云盘/断网恢复 |
-| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | UI 测试失败修复中 | df82878b | #19 评分对话框测试竞态；#20 版本树新探针 | 等待严格测试通过 |
-| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 模块探针未报错；UI 未完整验收 | df82878b | #19 知识数据探针无报告错误；UI 竞态 | 跨视图真实测试 |
-| P2-03 | 手写、标注、套索与自由布局 | integration | 向量笔迹模块无报告错误 | df82878b | #19 Ink Probe 无报告错误；#20 块内墨迹 | 真机手写/自由布局 |
-| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 增强待验收 | df82878b | #20 双来源与 PDF/MD 引用探针 | 真实 UI 跨来源导出 |
-| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | UI 测试失败修复中 | df82878b | #19 评分对话框竞态；WordTok host mapping | 实际 Android 和真实 WordTok |
-| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 模块探针未报错；增强待验收 | df82878b | #19 知识数据库探针无报告错误；#20 相邻上下文 | 撤权/语义检索可选 |
-| T01 | 1/5/19 绘制片段 | integration | 首批探针无报告错误 | 1a0e056e | #19 三 API recognition / 旧 UI | 连续输入、实体设备 |
-| T02 | 八页重复词及旋转，重启原位高亮 | integration | 首批 UI/识别探针无报告错误 | 1a0e056e | #19；#16 高亮截图 | force-stop 持久回跳未执行 |
-| T03 | 混合页、CJK、双栏、表格与手写 | integration | 首批探针无报告错误 | 1a0e056e | #19 | 独立实测指标、低置信人工回退 |
-| T04 | 两页插入、MD/PDF、笔迹和恢复 | integration | 阻断 | df82878b | #19 中文文字层失败；#20 新探针待结果 | 严格修复 |
-| T05 | 断网、撤权、原件移动/替换、空间与冲突 | integration | 故障注入集成，待验证 | df82878b | #20 Android 矩阵进行中 | 实际云盘/SAF/物理空间 |
-| T06 | 本机与远程 MCP、安全传输与回执 | integration | Gateway PASS；Android 新探针待验证 | df82878b | #20 gateway | 实际 Muse 客户端 |
-| T07 | P2 与 100 页混合讲义 | integration | 阻断 / 待执行 | df82878b | #19 knowledge-ui 评分竞态；100 页阶段未执行 | 修复 UI，记录性能 |
-| T08 | Android 10 / 13 / 16、手机/平板 | integration | 三版本启动成功；完整测试失败 | 1a0e056e | #19 三 API 两项失败 | 断网、物理设备、正式签名升级 |
-| R | 验证签名连续性与正式 Release | integration | 待执行 | — | — | 待真实验收 |
+| A01 | Gradle、依赖、CI 与签名连续性 | paper/a01-build | 构建与三版本模拟器 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 正式同签名升级、实体设备未验收 |
+| A02 | PDFBox、OCR、坐标与选择 | paper/p0-recognition | 识别/图像探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实试卷 OCR 和自动手写准确率未验证 |
+| A03 | 文档布局与可重排编辑 | paper/p1-editor | 编辑器与视觉连续编辑 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 复杂外部排版和实体输入法未验证 |
+| A04 | SQLite 数据合同、原件和事务 | paper/p0-store | 存储/恢复/故障探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 SAF 撤权、物理盘满、云盘未验证 |
+| A05 | 授权、本机/网关、回执 | paper/a05-mcp | 本机与网关实际 HTTP PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 Muse 和外部服务未联调 |
+| P0-01 | 工作区与导入 | paper/p0-store + integration | 导入、存储和故障探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实际云盘提供方权限未验证 |
+| P0-02 | 文字层与 OCR | paper/p0-recognition | 实际合成识别探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 劣化扫描可能误读；复杂手写/合并格人工回退 |
+| P0-03 | 识别交互、跨页多选 | integration + paper/p0-recognition | 识别、选择、平板 UI 探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实际触笔和真实试卷 |
+| P0-04 | 校对、确认与回跳 | integration + paper/p0-store | 识别定位、校对、两页实际重启 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 八页整链重启独立加强中 |
+| P0-05 | AI 候选和混合草稿 | paper/a05-mcp + integration | 模型实际本机 HTTP、MCP、草稿 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实模型地址和 Muse 未联调 |
+| P1-01 | 段落连续编辑 | paper/p1-editor + integration | 视觉 1/5/19、编辑探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体输入法/组合文本未验证 |
+| P1-02 | 原版安全修改与重排副本 | paper/p1-editor | 安全替换、原件不变探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 复杂排版、字体缺失采用可重排副本 |
+| P1-03 | Markdown 转 PDF、资源与布局 | paper/p1-editor | 中文、图片原像素、PDF/MD 探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实文档多样版式未覆盖 |
+| P1-04 | 版本、同步与历史 | paper/p0-store + paper/p1-editor | 同步模拟、版本恢复、墨迹探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实际 Google Drive SAF 同步未验证 |
+| P2-01 | 快记、块、大纲与文档树 | paper/p2-knowledge | 知识数据和 UI 探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体设备体验 |
+| P2-02 | 标签、属性、多视图与双链 | paper/p2-knowledge | 知识/多视图 UI 探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实大工作区 |
+| P2-03 | 手写、标注、套索与自由布局 | integration | 向量笔迹、平板与外观 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体笔压延迟和 IME 组合输入 |
+| P2-04 | 摘录卡与多来源回跳 | paper/p2-knowledge | 双来源、导出 UI/数据探针 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实材料 |
+| P2-05 | 间隔复习、附件、导出映射 | paper/p2-knowledge | 复习/附件/WordTok 数据映射 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 WordTok 远端未联调 |
+| P2-06 | 全文检索与上下文 | paper/p2-knowledge | 全文、授权上下文/检索 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 可选语义检索未宣称完成 |
+| T01 | 1/5/19 绘制片段 | integration | 真实视觉 1/5/19 连续编辑 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 实体 IME |
+| T02 | 八页重复词及旋转，重启原位高亮 | integration | 8 页几何识别、2 页实际重启 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 完整 8 页重复提交/回跳加强中 |
+| T03 | 混合页、CJK、双栏、表格与手写 | integration | 合成实际识别 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实试卷、劣化样本误读、手写需人工核对 |
+| T04 | 两页插入、MD/PDF、笔迹和恢复 | integration | 同版本、两页插入、来源/墨迹恢复 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实材料复杂版式 |
+| T05 | 断网、撤权、原件移动/替换、空间与冲突 | integration | 断网、确定性故障注入 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 SAF 撤权/物理磁盘/云盘 |
+| T06 | 本机与远程 MCP、安全传输与回执 | integration | 实际本机与网关 HTTP PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实 Muse/WordTok 外部客户端 |
+| T07 | P2 与 100 页混合讲义 | integration | P2 模块和 100 页实际离线 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 真实大语料设备性能 |
+| T08 | Android 10 / 13 / 16、手机/平板 | integration | Android 10/13/16 全模拟器 PASS | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 手机、平板实体设备和正式签名升级未验证 |
+| R | 验证签名连续性与正式 Release | integration | 待签名与实体资源 | 3fdb68a0 | [#23 实际 CI](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288) | 同签名密钥未找到；未发版 |
 
 ## 发布门禁
 - T01–T08 逐项验收，不能将桌面/模拟数据当作 Android 实测。
@@ -108,3 +108,7 @@
 - [T03 实测表](ci/T03-MEASURED.md) 记录 API36 覆盖安装/断网两次实际识别数据：混合三种层各两个目标词，旋转表格完整单元格，复杂合并格不猜测，低质量照片仍可能高置信误读，必须支持人工校对。
 
 - 11:53：[#23 API36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/job/162225813072) 和 [API33](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288/job/162225813003) 两次（覆盖安装/首次断网）完整模块、引擎、UI、MCP 均通过；API36 软件平板/外观通过，实际深色阅读页和来源高亮已目视核对。API29 最终矩阵仍运行。增加 [0.5.0 候选交接说明](RELEASE-0.5.0.md) 及网关撤销说明。原签名文件未发现，已向用户询问；真实实体设备、Google Drive 与 Muse/WordTok 仍未验证。未发版。
+
+### 11:55 最终 CI 候选（尚未正式签名）
+- [构建与网关、API29/33/36 五个 jobs 全部成功](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52441050288)，代码 `3fdb68a0ec5016a52e7dfc1b9d68c0ec34e4ddac`；所有 Android 模块在覆盖验证安装及首次断网均通过，API29 额外重启及 100 页批处理均通过；API36 软件平板/外观通过。崩溃日志为空。100 页批处理实测 88,912 ms，首页 9,022 ms，采样 PSS 143,403 KB，10 扫描页。
+- 候选 unsigned APK 71,239,903 B，SHA-256 `85c12de2e8d34ab647d778c8a2843b2b6bd619418dc8c264fe2abaa2dfe7fb44`。[交接说明](RELEASE-0.5.0.md) 已备。正式生产签名、真实手机/平板、实际云盘和 Muse/WordTok 仍需资源；不擅自换签名或宣称真机验收。将原本分别验证 8 页几何和 2 页真实重启的 T02 加强为 8 页整链实际重启验证，继续开发。
