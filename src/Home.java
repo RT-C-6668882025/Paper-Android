@@ -326,6 +326,9 @@ public class Home extends Chrome {
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
   gap(nav,14);shareButton=action(documentGrant&&mcp!=null?"共享中":"MCP",this::share);shareButton.setTextSize(14);touch(shareButton,sheet(),24);nav.addView(shareButton);
+  selectionPreview=label("",14);selectionPreview.setTextColor(blue());truncate(selectionPreview);selectionPreview.setVisibility(View.GONE);
+  selectionPreview.setGravity(Gravity.CENTER_VERTICAL);selectionPreview.setMaxWidth(dp(280));selectionPreview.setPadding(0,0,dp(8),0);
+  nav.addView(selectionPreview,new LinearLayout.LayoutParams(0,dp(48),1));
   tools(l);
   LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;TextView recognize=action("识别",()->intake.toggle()), drafts=action("待校对",()->intake.review()),ink=action("手写笔迹",()->intake.inkMenu());cell(recognitionBar,recognize);cell(recognitionBar,drafts);cell(recognitionBar,ink);narrow(l,recognitionBar,520,8);intake.bar();
   work.execute(()->{
@@ -406,7 +409,7 @@ public class Home extends Chrome {
  }
  volatile Mcp mcp; boolean documentGrant;
  Relay relay;
- TextView shareButton;
+ TextView shareButton,selectionPreview;
  void stopShare(){
   documentGrant=false;  if(relay!=null){relay.close();relay=null;}
   if(mcp!=null){mcp.close();mcp=null;}

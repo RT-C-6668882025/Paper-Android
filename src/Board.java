@@ -24,19 +24,41 @@ final class Board extends View {
  List<Hit> hits=Collections.emptyList();
  final ScaleGestureDetector pinch;
  final GestureDetector gesture;
+ final GestureDetector.SimpleOnGestureListener gestures;
+ float lensX,lensY;
+ void lens(Canvas c){
+  if(!h.intake.enabled||h.intake.span.isEmpty()||(!intakeLong&&h.intake.handle==0))return;
+  float w=Math.min(h.dp(168),getWidth()-h.dp(16)),a=h.dp(60),r=h.dp(18);
+  float x=Math.max(w/2+6,Math.min(getWidth()-w/2-6,lensX));
+  float y=lensY<h.dp(108)?lensY+h.dp(72):lensY-h.dp(72);
+  RectF box=new RectF(x-w/2,y-a/2,x+w/2,y+a/2);
+  Paint p=new Paint(3);p.setColor(0x24000000);c.drawRoundRect(box.left-3,box.top-2,box.right+3,box.bottom+5,r,r,p);
+  Path clip=new Path();clip.addRoundRect(box,r,r,Path.Direction.CW);c.save();c.clipPath(clip);c.drawColor(Color.WHITE);
+  c.save();c.translate(x,y);c.scale(1.85f,1.85f);c.translate(-lensX,-lensY);
+  p.setColor(Color.WHITE);c.drawBitmap(paper,null,page,p);
+  p.setColor(0x443788ff);
+  for(PaperRecognition.Word word:h.intake.span){
+   RectF t=h.intake.display(word.rect);
+   c.drawRect(page.left+t.left*page.width(),page.top+t.top*page.height(),page.left+t.right*page.width(),page.top+t.bottom*page.height(),p);
+  }
+  c.restore();p.setColor(0xff007aff);p.setStrokeWidth(h.dp(1));c.drawLine(x,y-a*.32f,x,y+a*.32f,p);c.restore();
+  p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(h.dp(1));p.setColor(0xffbbc9da);c.drawRoundRect(box,r,r,p);
+ }
  Board(Home a){
   super(a);h=a;setContentDescription("PDF 页面，双击缩放，左右滑动翻页");setClickable(true);
   pinch=new ScaleGestureDetector(a,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
    public boolean onScale(ScaleGestureDetector d){scaleAt(d.getFocusX(),d.getFocusY(),zoom*d.getScaleFactor());return true;}
   });pinch.setQuickScaleEnabled(false);
-  gesture=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){
+  gestures=new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
-   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
+   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
    public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
+   public boolean onSingleTapUp(MotionEvent e){if(h.intake.enabled&&!multi&&!h.editing&&h.board==Board.this)tap(e.getX(),e.getY());return true;}
    public boolean onSingleTapConfirmed(MotionEvent e){
-    if(!h.editing&&!multi&&h.board==Board.this)tap(e.getX(),e.getY());return true;
+    if(!h.intake.enabled&&!h.editing&&!multi&&h.board==Board.this)tap(e.getX(),e.getY());return true;
    }
-  });
+  };
+  gesture=new GestureDetector(a,gestures);
  }
  void scaleAt(float fx,float fy,float z){
   float next=Math.max(1,Math.min(6,z)),f=next/zoom;
@@ -115,7 +137,7 @@ final class Board extends View {
   if(h.editing){
    c.save();c.clipRect(0,0,W(),H());paintLayer(c);c.restore();if(!pen)drawSelection(c);
   }
-  c.restore();
+  c.restore();if(!h.editing)lens(c);
  }
  boolean strokeHistory(boolean forward){
   List<Path> from=forward?undone:strokes;if(from.isEmpty())return false;
@@ -141,10 +163,12 @@ final class Board extends View {
   float u=(px-page.left)/s,v=(py-page.top)/s;
   if(k==0){intakeLong=false;intakeDrag=null;intakePoints.clear();multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
   if(k==5){
-   intakeLong=false;intakeDrag=null;
+   intakeLong=false;intakeDrag=null;invalidate();
    if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
    multi=true;strokeActive=false;
   }
+  lensX=px;lensY=py;
+  if(k==0)gesture.setOnDoubleTapListener(h.intake.enabled?null:gestures);
   if(h.intake.adjust(e,this))return true;
   pinch.onTouchEvent(e);
   if(!h.editing)gesture.onTouchEvent(e);

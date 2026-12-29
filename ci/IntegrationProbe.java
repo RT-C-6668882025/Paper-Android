@@ -80,6 +80,16 @@ final class IntegrationProbe {
   p.runOnMainSync(()->{
    p.event(h.board,MotionEvent.ACTION_UP,xy[0],xy[1]);
    if(h.intake.span.isEmpty()||h.footer.getVisibility()!=android.view.View.GONE)throw new AssertionError("long press did not enter focused selection");
+   Board live=h.board;
+   RectF tip=h.intake.display(pressed.rect);
+   float rx=live.page.left+tip.right*live.page.width(),ry=live.page.top+tip.bottom*live.page.height()+h.dp(5);
+   p.event(live,MotionEvent.ACTION_DOWN,rx,ry);
+   if(h.intake.handle==0)throw new AssertionError("no handle");
+   p.event(live,MotionEvent.ACTION_MOVE,rx-1,ry);
+   p.event(live,MotionEvent.ACTION_UP,rx-1,ry);
+   if(h.intake.handle!=0||h.intake.span.isEmpty())throw new AssertionError("grip lost");
+   h.intake.all();
+   if(h.intake.span.size()!=h.intake.recognized.words.size())throw new AssertionError("select all");
    ((android.view.ViewGroup)h.recognitionRow).getChildAt(0).performClick();
    if(!h.intake.span.isEmpty())throw new AssertionError("selection did not cancel");
   });
