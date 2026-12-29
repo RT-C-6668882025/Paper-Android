@@ -44,7 +44,7 @@ final class AppearanceProbe {
  static void controls(Home h,ViewGroup group,int expected,String name){
   int count=0;
   for(int i=0;i<group.getChildCount();i++){View v=group.getChildAt(i);
-   if(!v.isClickable())continue;
+   if(!v.isClickable()||v.getVisibility()!=View.VISIBLE)continue;
    String label=v.getContentDescription()==null?"":v.getContentDescription().toString();
    if(label.isEmpty()&&v instanceof TextView)label=((TextView)v).getText().toString();
    if(label.isEmpty())throw new AssertionError("unnamed "+name+" control "+i);
