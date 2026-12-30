@@ -161,9 +161,9 @@ final class PaperIntake {
    });
    v.setTextSize(15);v.setTextColor(Color.WHITE);v.setPadding(0,0,0,0);
    v.setEnabled(!span.isEmpty()||i==2||i==1);if(!v.isEnabled())v.setAlpha(.4f);
-   row.addView(v,new LinearLayout.LayoutParams(0,h.dp(48),1));
+   row.addView(v,new LinearLayout.LayoutParams(0,-1,1));
   }
-  int width=Math.min(h.dp(256),b.getWidth()-h.dp(12)),height=h.dp(48);
+  int width=Math.min(h.dp(256),b.getWidth()-h.dp(12)),height=Math.max(h.dp(48),Math.round(26*h.getResources().getDisplayMetrics().scaledDensity));
   bubble=new PopupWindow(row,width,height,false);bubble.setElevation(h.dp(5));bubble.setTouchModal(false);
   RectF first=display(pendingRegion!=null?pendingRegion:span.get(0).rect);
   RectF last=display(pendingRegion!=null?pendingRegion:span.get(span.size()-1).rect);
@@ -447,7 +447,7 @@ final class PaperIntake {
    ScrollView scroll=new ScrollView(h);LinearLayout lay=new LinearLayout(h);lay.setOrientation(LinearLayout.VERTICAL);scroll.addView(lay);
    final AlertDialog dlg=new AlertDialog.Builder(h).setTitle("待校对 · "+drafts.size()+" 条").setView(scroll).setPositiveButton("关闭",null).setNeutralButton("合并选区",(d,i)->chooseMerge(drafts)).create();
    for(JSONObject b:drafts){
-    TextView item=new TextView(h);item.setPadding(h.dp(16),h.dp(14),h.dp(12),h.dp(14));item.setText(b.optString("text").isEmpty()?"图像区域":b.optString("text"));
+    TextView item=h.label("",16);h.touch(item,0,12);item.setFocusable(true);item.setPadding(h.dp(16),h.dp(14),h.dp(12),h.dp(14));item.setText(b.optString("text").isEmpty()?"图像区域":b.optString("text"));
     item.setOnClickListener(v->{dlg.dismiss();reviewOne(b);});lay.addView(item,-1,-2);
    }
    dlg.show();
@@ -494,15 +494,15 @@ final class PaperIntake {
   if(h.tabletReviewAvailable()){h.tabletReviewOpen=true;h.tabletReviewId=b.optString("block_id");h.tabletPendingText=null;populateTabletReview();h.setTabletReviewVisible();return;}
   try{
    final String id=b.getString("block_id");long revision=b.getLong("revision");JSONArray src=store.getSources(id);
-   EditText input=new EditText(h);input.setText(b.optString("text"));input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);
+   EditText input=new EditText(h);input.setContentDescription("修订识别正文");input.setTextSize(17);input.setMinHeight(h.dp(96));input.setText(b.optString("text"));input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);
    final AlertDialog[] dialog={null};LinearLayout view=new LinearLayout(h);view.setOrientation(LinearLayout.VERTICAL);
-   TextView original=new TextView(h);original.setText("原识别："+b.optString("original_text"));view.addView(original);view.addView(input);
+   view.setPadding(h.dp(18),0,h.dp(18),h.dp(6));TextView original=h.label("",15);original.setTextColor(h.gray());original.setTextIsSelectable(true);original.setText("原识别："+b.optString("original_text"));view.addView(original);view.addView(input);
    Button split=new Button(h);split.setText("在光标处拆分");split.setOnClickListener(v->{try{int offset=input.getSelectionStart();if(!input.getText().toString().equals(b.optString("text"))){h.msg("请先确认编辑或撤销后拆分");return;}store.splitDraft(id,revision,offset,"human",UUID.randomUUID().toString());if(dialog[0]!=null)dialog[0].dismiss();refresh();review();}catch(Exception e){h.msg("请选择正文中间拆分");}});view.addView(split);
    for(int i=0;i<src.length();i++){
     final JSONObject a=src.getJSONObject(i);Button btn=new Button(h);btn.setText("查看原件 · 第 "+(a.getInt("page")+1)+" 页");
     btn.setOnClickListener(v->{if(dialog[0]!=null)dialog[0].dismiss();h.openSourceAnchor(a);});view.addView(btn);
    }
-   dialog[0]=new AlertDialog.Builder(h).setTitle("校对选中内容").setView(view).setNegativeButton("返回",(d,i)->review())
+   dialog[0]=new AlertDialog.Builder(h).setTitle("校对选中内容").setView(h.scrollForm(view)).setNegativeButton("返回",(d,i)->review())
     .setNeutralButton("取消选择",(d,i)->{try{store.removeDraft(id,revision,UUID.randomUUID().toString());refresh();}catch(Exception e){h.msg("取消失败");}})
     .setPositiveButton("确认入库",(d,i)->{
      try{

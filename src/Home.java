@@ -260,17 +260,17 @@ public class Home extends Chrome {
    }catch(Exception e){msg("读取资料库失败");return;}
    dialog=new Dialog(Home.this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
    LinearLayout layout=box(1);layout.setBackgroundColor(bg());layout.setPadding(dp(10),dp(6),dp(10),dp(6));
-   LinearLayout top=box(0);top.addView(glyph("back","返回",false,dialog::dismiss));TextView heading=label(libraryName==null?"管理文档":libraryName,21);truncate(heading);cell(top,heading);
+   LinearLayout top=box(0);top.addView(glyph("back","返回",false,dialog::dismiss));TextView heading=label(libraryName==null?"管理文档":libraryName,21);heading.setAccessibilityHeading(true);truncate(heading);cell(top,heading);
    selectMany=action("多选",()->{multiple=!multiple;checked.clear();refresh();});top.addView(selectMany);
    top.addView(glyph("more","知识库菜单",false,()->popup("更多",new String[]{"新建文件夹","批量导入","Book 权限","备份 / 恢复"},i->{
     if(i==0)newFolder();else if(i==1){dialog.dismiss();pickBatch();}else if(i==2)libraryGrant(composerRoot(),libraryName);else {dialog.dismiss();backupMenu();}
    })));layout.addView(top);
 
-   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(sheet(),16));search.setPadding(dp(14),0,dp(10),0);layout.addView(search,-1,dp(48));
+   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(sheet(),16));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
    LinearLayout options=box(0);filter=action("全部",()->popup("查看",filters,i->{mode=i;folder="";checked.clear();order=i==2?3:0;refresh();}));
    truncate(filter);cell(options,filter);sort=action("排序",()->popup("排序",orders,i->{order=i;refresh();}));options.addView(sort);layout.addView(options);
    ScrollView sc=new ScrollView(Home.this);rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(layout,sc);
-   bar=box(0);layout.addView(bar);
+   bar=box(0);layout.addView(bar);for(int child=0;child<layout.getChildCount();child++)limitWidth(layout.getChildAt(child),720);
    search.addTextChangedListener(new android.text.TextWatcher(){
     public void beforeTextChanged(CharSequence s,int a,int b,int c){}
     public void onTextChanged(CharSequence s,int a,int b,int c){}
@@ -586,10 +586,10 @@ public class Home extends Chrome {
   field.setOnEditorActionListener((v,i,e)->{done.run();return true;});dialog.setContentView(l);
   Window w=dialog.getWindow();w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));w.setGravity(Gravity.BOTTOM);w.setDimAmount(.18f);
   w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-  field.requestFocus();dialog.show();w.setLayout(Math.min(dp(560),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);
+  field.requestFocus();dialog.show();w.setLayout(Math.min(dp(520),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);
  }
  void jump(){
-  EditText e=new EditText(this);e.setInputType(2);
+  EditText e=new EditText(this);e.setContentDescription("跳转页码");e.setHint("1 – "+count);e.setInputType(2);
   new AlertDialog.Builder(this).setTitle("跳转到页码").setView(e).setPositiveButton("跳转",(d,i)->{
    try{int p=Integer.parseInt(e.getText().toString());if(p>0&&p<=count){page=p-1;render();}else msg("页码超出范围");}catch(Exception ex){msg("请输入页码");}
   }).show();

@@ -22,17 +22,17 @@ final class PaperModelAi {
   }).show();
  }
  static EditText input(Context c,String hint,String text,int type){
-  EditText field=new EditText(c);field.setHint(hint);field.setInputType(type);field.setText(text);return field;
+  EditText field=new EditText(c);field.setHint(hint);field.setContentDescription(hint);field.setMinHeight(Math.round(48*c.getResources().getDisplayMetrics().density));field.setInputType(type);field.setText(text);return field;
  }
  static void settings(Home h,PaperModelClient.Credentials cfg){
-  LinearLayout l=new LinearLayout(h);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,12,24,12);
+  LinearLayout l=new LinearLayout(h);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(h.dp(20),h.dp(8),h.dp(20),h.dp(8));
   EditText endpoint=input(h,"https://api.example.com/v1/chat/completions",cfg.endpoint(),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
   EditText model=input(h,"模型名称",cfg.model(),InputType.TYPE_CLASS_TEXT);
   EditText token=input(h,"API token（可为空）","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
   token.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
   CheckBox keep=new CheckBox(h);keep.setText("留空时保留已有密钥（同一 API 地址）");keep.setChecked(cfg.hasToken());keep.setEnabled(cfg.hasToken());
   l.addView(endpoint);l.addView(model);l.addView(token);l.addView(keep);
-  AlertDialog dialog=new AlertDialog.Builder(h).setTitle("模型 API（可选）").setView(l).setNegativeButton("取消",null).setPositiveButton("保存并继续",null).create();
+  AlertDialog dialog=new AlertDialog.Builder(h).setTitle("模型 API（可选）").setView(h.scrollForm(l)).setNegativeButton("取消",null).setPositiveButton("保存并继续",null).create();
   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    try{PaperModelClient.Config saved=cfg.save(endpoint.getText().toString(),model.getText().toString(),token.getText().toString(),keep.isChecked());token.setText("");dialog.dismiss();chooseScope(h,saved);}
    catch(Exception e){h.msg("配置无效：检查 HTTPS 地址、模型和密钥；换地址时不得复用旧密钥");}
@@ -116,7 +116,7 @@ final class PaperModelAi {
   try{
    StringBuilder content=new StringBuilder("发送到：").append(cfg.endpoint).append("\n模型：").append(cfg.model).append("\n第 ").append(snap.page+1).append(" 页，").append(snap.candidates.length()).append(" 个词。\n只发送下方 ID、文字及筛选要求；不发送 PDF、图片、文件名或其他页。\n\n筛选要求：").append(instruction).append("\n\n");
    for(int i=0;i<snap.candidates.length();i++){JSONObject row=snap.candidates.getJSONObject(i);content.append(row.getString("id")).append("｜").append(row.getString("text")).append("\n");}
-   ScrollView scroll=new ScrollView(h);TextView details=new TextView(h);details.setText(content.toString());details.setTextIsSelectable(true);details.setPadding(20,12,20,12);scroll.addView(details);
+   ScrollView scroll=new ScrollView(h);TextView details=new TextView(h);details.setText(content.toString());details.setTextIsSelectable(true);details.setPadding(h.dp(20),h.dp(12),h.dp(20),h.dp(12));scroll.addView(details);
    new AlertDialog.Builder(h).setTitle("确认本次网络上传").setView(scroll).setNegativeButton("取消",(d,i)->grant.close()).setOnCancelListener(d->grant.close()).setPositiveButton("确认发送",(d,i)->send(h,cfg,instruction,snap,grant)).show();
   }catch(Exception e){grant.close();h.msg("无法显示完整发送范围");}
  }

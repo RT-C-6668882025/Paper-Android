@@ -773,12 +773,13 @@ final class PaperEditor {
  static void openDocument(Home h,Document d,Runnable done,ExportHandler export){openDocument(h,d,done,export,null);}
  static void openDocument(Home h,Document d,Runnable done,ExportHandler export,SourceHandler source){
   try{String title=d.get().optString("title","未命名讲义");
-   Dialog dialog=new Dialog(h,android.R.style.Theme_DeviceDefault_DialogWhenLarge);LinearLayout shell=new LinearLayout(h);shell.setOrientation(1);shell.setPadding(12,12,12,12);
-   TextView header=new TextView(h);header.setText(title);header.setTextSize(20);shell.addView(header);
-   EditText edit=new EditText(h);edit.setTextSize(16);edit.setGravity(Gravity.TOP);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);edit.setSingleLine(false);
+   Dialog dialog=new Dialog(h,android.R.style.Theme_DeviceDefault_DialogWhenLarge);LinearLayout shell=new LinearLayout(h);shell.setOrientation(1);shell.setPadding(h.dp(12),h.dp(8),h.dp(12),h.dp(8));shell.setBackgroundColor(h.bg());dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+   LinearLayout top=h.box(0);shell.addView(top);h.limitWidth(top,720);top.addView(h.glyph("back","返回并保留草稿",false,dialog::dismiss));
+   TextView header=h.label(title,18);header.setTypeface(Typeface.DEFAULT_BOLD);header.setAccessibilityHeading(true);header.setMaxLines(2);header.setEllipsize(TextUtils.TruncateAt.END);h.cell(top,header);
+   EditText edit=new EditText(h);edit.setContentDescription("讲义正文");edit.setTextColor(h.ink());edit.setBackground(h.round(h.sheet(),16));edit.setPadding(h.dp(16),h.dp(12),h.dp(16),h.dp(12));edit.setLineSpacing(h.dp(4),1);edit.setTextSize(17);edit.setGravity(Gravity.TOP);edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);edit.setSingleLine(false);
    long[] revision={d.revision()};JSONObject draft=d.draft();
    edit.setText(draft==null?d.markdown():draft.getString("markdown"));if(draft!=null)revision[0]=draft.getLong("base_revision");
-   shell.addView(edit,new LinearLayout.LayoutParams(-1,0,1));
+   shell.addView(edit,new LinearLayout.LayoutParams(-1,0,1));h.limitWidth(edit,720);
    ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();String[] previous={edit.getText().toString()};boolean[] applying={false},jumping={false};
    edit.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable s){
      String md=s.toString();if(!applying[0]&&!md.equals(previous[0])){undo.push(previous[0]);if(undo.size()>100)undo.removeLast();redo.clear();}
@@ -788,24 +789,25 @@ final class PaperEditor {
    Runnable save=()->{try{
     JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");header.setText(title+" · 已保存 r"+revision[0]);
    }catch(Exception e){header.setText("未发布："+e.getMessage());}};
-   LinearLayout row=new LinearLayout(h);row.addView(button(h,"撤销",()->{if(!undo.isEmpty()){redo.push(edit.getText().toString());set.accept(undo.pop());}}));row.addView(button(h,"重做",()->{if(!redo.isEmpty()){undo.push(edit.getText().toString());set.accept(redo.pop());}}));
-   row.addView(button(h,"保存",save));
-   if(source!=null)row.addView(button(h,"本行来源",()->{try{
+   java.util.LinkedHashMap<String,Runnable> actions=new java.util.LinkedHashMap<>();
+   actions.put("撤销",()->{if(!undo.isEmpty()){redo.push(edit.getText().toString());set.accept(undo.pop());}});actions.put("重做",()->{if(!redo.isEmpty()){undo.push(edit.getText().toString());set.accept(redo.pop());}});
+   
+   if(source!=null)actions.put("本行来源",()->{try{
     if(!edit.getText().toString().equals(d.markdown())){header.setText("请先保存段落，再查看来源");return;}
     int line=0;String md=edit.getText().toString();int cursor=Math.max(0,edit.getSelectionStart());
     for(int p=0;p<cursor;p++)if(md.charAt(p)=='\n')line++;
     JSONObject b=d.get().getJSONArray("blocks").getJSONObject(line);
     if(b.getJSONArray("sources").length()==0){header.setText("本行是新内容，没有直接来源");return;}
     jumping[0]=true;dialog.dismiss();source.show(d,b.getString("block_id"));
-   }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row);
-   LinearLayout row2=new LinearLayout(h);row2.addView(button(h,"预览 PDF",()->{try{
+   }catch(Exception e){header.setText(e.getMessage());}});
+   actions.put("预览 PDF",()->{try{
     if(!edit.getText().toString().equals(d.markdown())){header.setText("先保存，再在 PDF 上点选段落编辑");return;}
     previewLinked(h,d,0,newState->{try{revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · PDF 与 Markdown 同步 r"+revision[0]);}catch(Exception e){header.setText(e.getMessage());}});
-   }catch(Exception e){header.setText("预览失败："+e.getMessage());}}));
-   row2.addView(button(h,"版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
+   }catch(Exception e){header.setText("预览失败："+e.getMessage());}});
+   actions.put("版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
     new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
-   }catch(Exception e){header.setText(e.getMessage());}}));
-   row2.addView(button(h,"对照冲突",()->{try{
+   }catch(Exception e){header.setText(e.getMessage());}});
+   actions.put("对照冲突",()->{try{
     JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}
     String[] labels=new String[entries.length()];for(int i=0;i<labels.length;i++){JSONObject c=entries.getJSONObject(i);labels[i]="基线 r"+c.getLong("base_revision")+" / 当时当前 r"+c.getLong("current_revision")+" · "+android.text.format.DateFormat.format("MM/dd HH:mm",c.getLong("saved_at"));}
     new AlertDialog.Builder(h).setTitle("选择已保留的冲突").setItems(labels,(q,k)->{try{
@@ -814,8 +816,8 @@ final class PaperEditor {
       .setNeutralButton("关闭",null).setNegativeButton("保留当前",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(latest);header.setText(title+" · 当前版本保留");}catch(Exception e){header.setText(e.getMessage());}})
       .setPositiveButton("载入冲突为草稿",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(incoming);header.setText("冲突副本仅载入草稿；确认无误后保存");}catch(Exception e){header.setText(e.getMessage());}}).show();
     }catch(Exception e){header.setText(e.getMessage());}}).show();
-   }catch(Exception e){header.setText(e.getMessage());}}));
-   row2.addView(button(h,"移动段落",()->{try{
+   }catch(Exception e){header.setText(e.getMessage());}});
+   actions.put("移动段落",()->{try{
     if(!edit.getText().toString().equals(d.markdown())){header.setText("先保存草稿，再移动带来源的段落");return;}
     int line=0;String md=edit.getText().toString();for(int p=0;p<Math.max(0,edit.getSelectionStart());p++)if(md.charAt(p)=='\n')line++;
     final int from=line;JSONArray items=d.get().getJSONArray("blocks");String[] modes={"向上移动","向下移动"};
@@ -825,11 +827,11 @@ final class PaperEditor {
      JSONArray order=new JSONArray();for(String id:ids)order.put(id);
      JSONObject newState=d.reorderBlocks(revision[0],order);revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · 顺序已保存");
     }catch(Exception e){header.setText(e.getMessage());}}).show();
-   }catch(Exception e){header.setText(e.getMessage());}}));shell.addView(row2);
-   LinearLayout row3=new LinearLayout(h);row3.addView(button(h,"插图",()->pick(h,PICK_IMAGE,uri->{
+   }catch(Exception e){header.setText(e.getMessage());}});
+   actions.put("插图",()->pick(h,PICK_IMAGE,uri->{
     try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取图片");String img=d.addImage(in);int pos=Math.max(0,edit.getSelectionStart());edit.getText().insert(pos,"\n"+img+"\n");}
-   })));
-   row3.addView(button(h,"导入 MD",()->{
+   }));
+   actions.put("导入 MD",()->{
     try{
      if(!edit.getText().toString().equals(d.markdown())){header.setText("请先保存当前草稿，再导入外部 Markdown");return;}
      List<Long> history=d.history();String[] labels=new String[history.size()+1];labels[0]="未知基线（只保存为冲突供比较）";for(int i=0;i<history.size();i++)labels[i+1]="来源版本 r"+history.get(i);
@@ -841,8 +843,8 @@ final class PaperEditor {
       }catch(Exception e){header.setText("未覆盖当前内容："+e.getMessage());}});
      }).show();
     }catch(Exception e){header.setText(e.getMessage());}
-   }));
-   row3.addView(button(h,"导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP","同步到授权工作区","同步状态 / 检查"};String[] choices={"pdf","md","bundle","sync","sync-status"};
+   });
+   actions.put("导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP","同步到授权工作区","同步状态 / 检查"};String[] choices={"pdf","md","bundle","sync","sync-status"};
     new AlertDialog.Builder(h).setTitle("导出与同步").setItems(labels,(x,k)->{try{
       if("sync-status".equals(choices[k])){export.export(d,"sync-status");return;}
       if(!edit.getText().toString().equals(d.markdown())){JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");}
@@ -850,7 +852,14 @@ final class PaperEditor {
        new AlertDialog.Builder(h).setTitle("同步已保存版本").setMessage("只同步当前讲义及其附件到授权工作区。若失败可重试；若冲突则保留双方版本，不自动覆盖，先查看冲突后选择处理。").setNegativeButton("取消",null).setPositiveButton("同步",(q,z)->export.export(d,"sync")).show();
       }else export.export(d,choices[k]);
     }catch(Exception e){header.setText("导出失败："+e.getMessage());}}).show();
-   }));shell.addView(row3);
+   });
+   LinearLayout commands=h.dock(shell);
+   commands.addView(h.glyph("undo","撤销",false,actions.remove("撤销")));
+   commands.addView(h.glyph("redo","重做",false,actions.remove("重做")));
+   h.cell(commands,h.action("预览 PDF",actions.remove("预览 PDF")));
+   String[] labelsMenu=actions.keySet().toArray(new String[0]);
+   commands.addView(h.glyph("more","更多讲义操作",false,()->h.popup("讲义",labelsMenu,i->actions.get(labelsMenu[i]).run())));
+   top.addView(h.action("保存",save));
    dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
@@ -1008,7 +1017,7 @@ final class PaperEditor {
   }
  }
  static Dialog full(Home h,View body){
-  Dialog win=new Dialog(h,android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+  Dialog win=new Dialog(h,h.dark()?android.R.style.Theme_DeviceDefault_NoActionBar:android.R.style.Theme_DeviceDefault_Light_NoActionBar);
   win.requestWindowFeature(Window.FEATURE_NO_TITLE);win.setContentView(body);
   Window w=win.getWindow();w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   w.setStatusBarColor(h.sheet());w.setNavigationBarColor(h.sheet());
@@ -1219,13 +1228,13 @@ final class PaperEditor {
   }
 
   LinearLayout body=h.box(1);body.setBackgroundColor(h.bg());
-  LinearLayout nav=h.box(0);nav.setBackgroundColor(h.sheet());body.addView(nav,-1,h.dp(54));
+  LinearLayout nav=h.box(0);nav.setBackgroundColor(h.sheet());nav.setMinimumHeight(h.dp(54));body.addView(nav,-1,-2);h.limitWidth(nav,720);
 
   ImageView image=new ImageView(h);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
   PaperZoom sc=new PaperZoom(h,image);h.fill(body,sc);
   boolean pending=state.optBoolean("pending_review");
   image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
-  LinearLayout bottom=h.box(0);bottom.setBackgroundColor(h.sheet());body.addView(bottom,-1,h.dp(52));
+  LinearLayout bottom=h.box(0);bottom.setBackgroundColor(h.sheet());bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);
   Dialog dialog=full(h,body);
   dialog.setOnDismissListener(q->{if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);bitmap.recycle();});
   nav.addView(h.glyph("back","返回",false,dialog::dismiss));
@@ -1283,7 +1292,9 @@ final class PaperEditor {
   bottom.setGravity(Gravity.CENTER);
   bottom.addView(next);
   LinearLayout zoom=h.box(0);zoom.setTag("zoom");zoom.setGravity(Gravity.CENTER);
-  zoom.addView(h.zoomKey("−","缩小",()->sc.step(.8f)));zoom.addView(h.zoomKey("复位","适合宽度",()->sc.step(0)));zoom.addView(h.zoomKey("＋","放大",()->sc.step(1.25f)));bottom.addView(zoom);
+  if(h.getResources().getConfiguration().screenWidthDp<400||h.getResources().getConfiguration().fontScale>1.25f){
+   zoom.addView(h.glyph("more","缩放选项",false,()->h.popup("缩放",new String[]{"缩小","适合宽度","放大"},i->sc.step(i==0?.8f:i==1?0f:1.25f))));
+  }else{zoom.addView(h.zoomKey("−","缩小",()->sc.step(.8f)));zoom.addView(h.zoomKey("复位","适合宽度",()->sc.step(0)));zoom.addView(h.zoomKey("＋","放大",()->sc.step(1.25f)));}bottom.addView(zoom);
   if(pending&&state.has("recognition_version"))bottom.addView(h.action("结构",()->{
    HashMap<String,Integer> dest=new HashMap<>();
    for(int i=0;i<locations.length();i++){

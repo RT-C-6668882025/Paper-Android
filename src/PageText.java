@@ -77,7 +77,7 @@ final class PageText extends LinearLayout {
   });
   tools=h.glyph("more","校对工具",false,this::reviewTools);head.addView(tools);
   fold=h.action("收起",()->{folded=!folded;resize();});head.addView(fold);
-  field=new EditText(h);field.setBackground(null);field.setTextColor(h.ink());field.setHintTextColor(h.gray());field.setTextSize(17);
+  field=new EditText(h);field.setContentDescription("页面文字");field.setBackground(null);field.setTextColor(h.ink());field.setHintTextColor(h.gray());field.setTextSize(17);
   field.setPadding(h.dp(16),0,h.dp(16),h.dp(16));field.setGravity(Gravity.TOP|Gravity.START);
   field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
   field.setLineSpacing(h.dp(5),1.05f);field.setContentDescription("可编辑的整页识别文字");field.setVerticalScrollBarEnabled(true);h.fill(this,field);
@@ -212,7 +212,7 @@ final class PageText extends LinearLayout {
   h.popup("生成 PDF",new String[]{"当前页","全部 "+h.count+" 页","自选页码"},i->{
    if(i==0){generateOne();return;}
    if(i==1){generatePages(parsePages("1-"+h.count,h.count));return;}
-   EditText input=new EditText(h);input.setSingleLine();input.setHint("例如 1、3、5-7");
+   EditText input=new EditText(h);input.setSingleLine();input.setContentDescription("页码范围");input.setHint("例如 1、3、5-7");
    android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(h).setTitle("自选页码（按原页顺序）").setView(input).setPositiveButton("生成",null).setNegativeButton("取消",null).show();
    dialog.getButton(-1).setOnClickListener(v->{try{
     int[] pages=parsePages(input.getText().toString(),h.count);dialog.dismiss();generatePages(pages);

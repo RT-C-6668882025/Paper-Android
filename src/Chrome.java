@@ -32,7 +32,7 @@ class Chrome extends android.app.Activity {
   if(size>19)t.setTypeface(Typeface.DEFAULT_BOLD);return t;
  }
  TextView action(String s,Runnable r){
-  TextView t=label(s,16);t.setGravity(Gravity.CENTER);t.setTextColor(blue());t.setOnClickListener(v->r.run());
+  TextView t=label(s,16);t.setGravity(Gravity.CENTER);t.setTextColor(blue());t.setOnClickListener(v->r.run());t.setFocusable(true);t.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo n){super.onInitializeAccessibilityNodeInfo(v,n);n.setClassName(Button.class.getName());}});
   touch(t,0,20);return t;
  }
  void primary(TextView t){touch(t,0xff0063d4,25);t.setTextColor(Color.WHITE);t.setTypeface(Typeface.DEFAULT_BOLD);}
@@ -61,11 +61,25 @@ class Chrome extends android.app.Activity {
   LinearLayout b=box(0);b.setBackground(round(sheet(),31));b.setElevation(dp(3));b.setPadding(dp(5),dp(4),dp(5),dp(4));
   narrow(l,b,520,10);return b;
  }
+ ScrollView scrollForm(View body){
+  ScrollView scroll=new ScrollView(this);scroll.setClipToPadding(false);scroll.addView(body);return scroll;
+ }
+ void limitWidth(View view,int max){
+  View parent=(View)view.getParent();
+  parent.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+   int w=Math.min(dp(max),r-l-v.getPaddingLeft()-v.getPaddingRight());
+   if(w<=0)return;
+   view.post(()->{if(view.getParent()!=parent)return;
+    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)view.getLayoutParams();
+    if(lp.width!=w){lp.width=w;lp.gravity=Gravity.CENTER_HORIZONTAL;view.setLayoutParams(lp);}
+   });
+  });
+ }
  void popup(String title,String[] options,java.util.function.IntConsumer run){
   android.app.Dialog dialog=new android.app.Dialog(this);
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout stack=box(1);stack.setPadding(dp(14),dp(8),dp(14),dp(12));stack.setBackground(round(sheet(),25));
-  TextView heading=label(title,19);heading.setTypeface(Typeface.DEFAULT_BOLD);stack.addView(heading);
+  TextView heading=label(title,19);heading.setAccessibilityHeading(true);heading.setTypeface(Typeface.DEFAULT_BOLD);stack.addView(heading);
   for(int j=0;j<options.length;j++){
    int id=j;TextView t=action(options[j],()->{dialog.dismiss();run.accept(id);});t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
    t.setTextColor(options[j].startsWith("删除")?red():ink());stack.addView(t,-1,-2);
