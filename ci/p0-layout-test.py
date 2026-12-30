@@ -25,7 +25,7 @@ class PaperRecognition{
  static RectF toCanonical(RectF r,int rotation){return r;}
  static class Page {List<PaperLayout.Group> lines;}
  static class Word{
-  String id,text;RectF rect;
+  String sourceBlock="";String id,text;RectF rect;
   Word(String id,String text,float x,float y,float width){this.id=id;this.text=text;rect=new RectF(x,y,x+width,y+.018f);}
  }
 }
@@ -34,6 +34,14 @@ class Check{
 """+image[image.index(' static boolean faded('):image.index(' private static Bitmap shadowNormalize')]+page[page.index(' static int[] parsePages('):page.index(' void generatePages(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
  static void eq(String a,String b){if(!a.equals(b))throw new AssertionError(a+" != "+b);}
  public static void main(String[] args){
+  List<PaperRecognition.Word> nativeWords=new ArrayList<>();
+  for(int i=0;i<5;i++){
+   PaperRecognition.Word w=new PaperRecognition.Word("native"+i,"sample",.1f,.1f+i*.08f,.2f);
+   w.sourceBlock=new String[]{"pdf:1","pdf:1","","pdf:1","pdf:2"}[i];nativeWords.add(w);
+  }
+  PaperLayout.Analysis nativeLayout=PaperLayout.analyze(nativeWords,null,0);
+  if(nativeLayout.paragraphs.size()!=3||nativeLayout.paragraphs.get(0).wordIds.size()!=2
+     ||nativeLayout.lines.size()!=5)throw new AssertionError("native block grouping");
   if(!continues(1,"pdf:2",1,"pdf:2")||continues(2,"pdf:2",1,"pdf:2")
      ||continues(1,"",1,"")||continues(1,"pdf:1",1,"pdf:2")
      ||continues(1,"pdf:1",1,"")||continues(1,"latin:1",1,"chinese:1"))throw new AssertionError();

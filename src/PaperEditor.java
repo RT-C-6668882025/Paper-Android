@@ -85,7 +85,7 @@ final class PaperEditor {
      JSONArray rects=new JSONArray().put(PaperIntake.rect(g.rect));
      JSONObject a=store.saveAnchor(vid,pg,rects,g.text,g.text,-1,-1);
      String id=a.getString("anchor_id");refs.put(id);
-     sources.put(id,new JSONObject(a.toString()).put("source_block",page.sourceBlock(g)).put("rects",rects).put("name",version.optString("name",title)).put("sha256",version.getString("sha256")));
+     sources.put(id,new JSONObject(a.toString()).put("source_block",g.sourceBlock).put("rects",rects).put("name",version.optString("name",title)).put("sha256",version.getString("sha256")));
     }
     if(refs.length()>0)item.put("source_scope","derived");
     blocks.put(item);offset=end+1;

@@ -8,6 +8,7 @@ import java.util.*;
 final class PaperLayout {
  static final class Group {
   final String kind,text,joinedText;
+  String sourceBlock="";
   final int column;
   final RectF rect;
   final List<String> wordIds;
@@ -51,10 +52,17 @@ final class PaperLayout {
   int col;
   void add(PaperRecognition.Word w){if(words.isEmpty())bounds.set(w.rect);else bounds.union(w.rect);words.add(w);}
   void sort(){words.sort(Comparator.comparingDouble(w->w.rect.left));}
+  String sourceBlock(){
+   if(words.isEmpty())return "";
+   String key=words.get(0).sourceBlock;
+   for(PaperRecognition.Word w:words)if(!key.equals(w.sourceBlock))return "";
+   return key;
+  }
   Group line(){
    ArrayList<String> ids=new ArrayList<>();
    for(PaperRecognition.Word w:words)ids.add(w.id);
-   return new Group("line",col,bounds,ids,join(words),join(words));
+   Group g=new Group("line",col,bounds,ids,join(words),join(words));
+   g.sourceBlock=sourceBlock();return g;
   }
  }
  private static boolean han(int ch){return Character.UnicodeScript.of(ch)==Character.UnicodeScript.HAN;}
@@ -143,16 +151,14 @@ final class PaperLayout {
  }
  private static List<Group> paragraphs(List<Row> lines){
   ArrayList<Group> out=new ArrayList<>();ArrayList<Row> current=new ArrayList<>();
+  String previous="";
   for(Row line:lines){
-   if(!current.isEmpty()){
-    Row last=current.get(current.size()-1);
-    float delta=line.bounds.top-last.bounds.bottom;
-    if(line.col!=last.col||delta<-.008f||delta>Math.max(line.bounds.height(),last.bounds.height())*1.35f||
-      Math.abs(line.bounds.left-last.bounds.left)>Math.max(.025f,line.bounds.height()*1.5f)){
-     out.add(paragraph(current));current.clear();
-    }
+   String key=line.sourceBlock();
+   if(!current.isEmpty()&&!key.equals(previous)){
+    out.add(paragraph(current));current.clear();
    }
-   current.add(line);
+   if(!key.isEmpty())current.add(line);
+   previous=key;
   }
   if(!current.isEmpty())out.add(paragraph(current));return out;
  }
@@ -168,7 +174,8 @@ final class PaperLayout {
    }
    raw.append(line.text);candidate.append(line.text);
   }
-  return new Group("paragraph",lines.get(0).col,rect,ids,raw.toString(),candidate.toString());
+  Group g=new Group("paragraph",lines.get(0).col,rect,ids,raw.toString(),candidate.toString());
+  g.sourceBlock=lines.get(0).sourceBlock();return g;
  }
  /** A line segment, in coordinates of a bounded raster sample. */
  private static final class GridLine {
