@@ -108,7 +108,7 @@ public class Probe extends Instrumentation {
    doc.save(f);
   }
  }
- boolean requireOffline,benchmark,tabletReview,uiAppearance; String restartPhase; public void onCreate(Bundle b){super.onCreate(b);requireOffline=b!=null&&"true".equals(b.getString("require_offline"));restartPhase=b==null?"":b.getString("restart_phase","");benchmark=b!=null&&"true".equals(b.getString("benchmark"));tabletReview=b!=null&&"true".equals(b.getString("tablet_review"));uiAppearance=b!=null&&"true".equals(b.getString("ui_appearance"));start();}
+ boolean requireOffline,benchmark,tabletReview,uiAppearance; String restartPhase, approvalCert; public void onCreate(Bundle b){super.onCreate(b);approvalCert=b==null?"":b.getString("approval_cert","");requireOffline=b!=null&&"true".equals(b.getString("require_offline"));restartPhase=b==null?"":b.getString("restart_phase","");benchmark=b!=null&&"true".equals(b.getString("benchmark"));tabletReview=b!=null&&"true".equals(b.getString("tablet_review"));uiAppearance=b!=null&&"true".equals(b.getString("ui_appearance"));start();}
  void verifyOffline(android.content.Context ctx)throws Exception{if(!requireOffline)return;android.net.ConnectivityManager cm=(android.net.ConnectivityManager)ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);if(cm==null)throw new AssertionError("OFFLINE_NETWORK_STATE_UNAVAILABLE");for(int i=0;i<30;i++){android.net.Network active=cm.getActiveNetwork();android.net.NetworkCapabilities cap=active==null?null:cm.getNetworkCapabilities(active);if(active==null||cap==null||!cap.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)){android.util.Log.i("PaperProbe","PAPER_OFFLINE_NETWORK_OK");return;}Thread.sleep(1000);}throw new AssertionError("OFFLINE_NETWORK_STILL_ACTIVE");}
  interface ProbeStep{void run()throws Exception;}
  static void probe(String name,StringBuilder failures,ProbeStep step){try{step.run();android.util.Log.i("PaperProbe",name+" PASS");}catch(Throwable e){String error=name+" FAIL: "+android.util.Log.getStackTraceString(e);android.util.Log.e("PaperProbe",error);failures.append(error).append("\n");}}
@@ -117,6 +117,7 @@ public class Probe extends Instrumentation {
   try{
    android.content.Context ctx=getTargetContext(); verifyOffline(ctx);
    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx);PaperRegions.assets=ctx.getAssets();
+   if("approval".equals(restartPhase)){SlowApprovalProbe.run(this,ctx);result.putString("status","PAPER_SLOW_APPROVAL_OK");finish(0,result);return;}
    if("seed".equals(restartPhase)){T02RestartProbe.writeRestart(this,ctx);result.putString("status","PAPER_RESTART_SEED_OK");finish(0,result);return;}
    if("verify".equals(restartPhase)){T02RestartProbe.verifyRestart(this,ctx);result.putString("status","PAPER_RESTART_VERIFY_OK");finish(0,result);return;}
    if(uiAppearance){AppearanceProbe.run(this,ctx);result.putString("status","PAPER_UI_APPEARANCE_OK");finish(0,result);return;}
