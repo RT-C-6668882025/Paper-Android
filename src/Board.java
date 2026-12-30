@@ -76,7 +76,7 @@ final class Board extends View {
   if(paper==null)return;
   float u=(px-page.left)/page.width(),v=(py-page.top)/page.height();
   if(h.intake.enabled){if(page.contains(px,py))h.intake.hit(u,v);return;}
-  if(h.select||!hits.isEmpty()){
+  if(h.select){
    Hit best=null;float dist=Float.MAX_VALUE;
    for(Hit hit:hits){
     if(!hit.layer&&!h.select)continue;
@@ -274,4 +274,5 @@ final class Board extends View {
   return out;
  }
 }
+
 

@@ -881,14 +881,14 @@ final class PaperEditor {
   if(!names.isEmpty())body.addView(h.action("选择已有知识库",()->{
    String[] options=names.toArray(new String[0]);h.popup("选择已有知识库",options,i->name.setText(options[i]));
   }),-1,-2);
-  AlertDialog picker=new AlertDialog.Builder(h).setTitle("保存到知识库").setView(body).setNegativeButton("稍后再说",null).setPositiveButton("保存",null).create();
+  AlertDialog picker=new AlertDialog.Builder(h).setTitle("保存到知识库").setView(body).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
   picker.show();android.widget.Button save=picker.getButton(AlertDialog.BUTTON_POSITIVE);
   Runnable update=()->{String s=name.getText().toString().trim();save.setEnabled(!s.isEmpty()&&s.length()<=64);save.setText(names.contains(s)?"加入此库":"创建并入库");};
   name.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(Editable s){update.run();}});update.run();
   save.setOnClickListener(v->{
    String library=name.getText().toString().trim();save.setEnabled(false);picker.dismiss();
    h.work.execute(()->{try{JSONObject saved=d.confirmReview(expected,library);
-    h.runOnUiThread(()->{h.recentDocs();if(callback!=null)callback.edited(saved);h.msg("已加入「"+Document.libraryName(saved)+"」");});
+    h.runOnUiThread(()->{h.refreshLibraries();if(callback!=null)callback.edited(saved);h.msg("已加入「"+Document.libraryName(saved)+"」");});
    }catch(Exception err){h.runOnUiThread(()->h.msg("尚未入库，请在待确认中核对最新版本"));}});
   });
  }
@@ -1005,6 +1005,7 @@ final class PaperEditor {
  }
  // The PDF remains the only visible document. EditText is the IME connection.
  static void inline(Home h,Document d,JSONObject state,int pos,Dialog win,int page,LinkedEdit callback,ImageView image,ScrollView sc,LinearLayout nav,LinearLayout bottom,LinearLayout body,JSONArray locations,View.OnTouchListener restore)throws Exception{
+  if(state.optBoolean("pending_review"))return;
   long rev=state.getLong("revision");JSONArray blocks=state.getJSONArray("blocks");
   String original=Document.toMarkdown(blocks);JSONObject draft=d.draft();
   if(draft!=null&&!original.equals(draft.optString("markdown"))){h.msg("请先处理未保存的草稿");return;}
@@ -1023,7 +1024,7 @@ final class PaperEditor {
   LinearLayout bar=h.box(0);bar.setBackgroundColor(h.sheet());nav.setVisibility(View.GONE);body.addView(bar,0,new LinearLayout.LayoutParams(-1,h.dp(54)));
   TextView cancel=h.action("取消",()->{}),done=h.action("完成",()->{}),status=h.label("",14);status.setGravity(Gravity.CENTER);
   bar.addView(cancel);h.cell(bar,status);bar.addView(done);
-  bottom.setVisibility(View.INVISIBLE);
+  for(int i=0;i<bottom.getChildCount();i++)if(!"zoom".equals(bottom.getChildAt(i).getTag()))bottom.getChildAt(i).setVisibility(View.GONE);
   android.graphics.drawable.ColorDrawable caret=new android.graphics.drawable.ColorDrawable(Color.rgb(0,105,245));
   image.getOverlay().add(caret);
   android.view.inputmethod.InputMethodManager ime=h.getSystemService(android.view.inputmethod.InputMethodManager.class);
@@ -1035,6 +1036,8 @@ final class PaperEditor {
     if(!active||!win.isShowing())return;
     float[] p={cx*image.getDrawable().getIntrinsicWidth(),cy*image.getDrawable().getIntrinsicHeight(),0,(cy+ch)*image.getDrawable().getIntrinsicHeight()};
     image.getImageMatrix().mapPoints(p);int y=Math.round(p[1]),x=Math.round(p[0]);
+    PaperZoom viewport=(PaperZoom)sc;
+    if(x+viewport.pan<0||x+viewport.pan>sc.getWidth()-h.dp(6))viewport.move(sc.getWidth()/2f-x);
     caret.setBounds(x,y,x+Math.max(2,h.dp(2)),Math.round(p[3]));
     if(y<sc.getScrollY()+h.dp(10))sc.scrollTo(0,Math.max(0,y-h.dp(32)));
     else if(p[3]>sc.getScrollY()+sc.getHeight()-h.dp(12))sc.scrollTo(0,(int)p[3]-sc.getHeight()+h.dp(36));
@@ -1115,11 +1118,11 @@ final class PaperEditor {
     }catch(Exception ignored){}});
    }
    final View.OnLayoutChangeListener resize=(v,a,b,c,e,f,g,i,j)->{if(ch>0)draw();};
-   void stop(){sc.removeOnLayoutChangeListener(resize);active=false;image.removeCallbacks(blink);image.removeCallbacks(refresh);ime.hideSoftInputFromWindow(field.getWindowToken(),0);}
-   void discard(){stop();image.setImageBitmap(originalPage);image.getOverlay().remove(caret);body.removeView(field);body.removeView(bar);nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);win.setCancelable(true);win.setOnKeyListener(null);image.setOnTouchListener(normal);}
+   void stop(){((PaperZoom)sc).onZoom=null;sc.removeOnLayoutChangeListener(resize);active=false;image.removeCallbacks(blink);image.removeCallbacks(refresh);ime.hideSoftInputFromWindow(field.getWindowToken(),0);}
+   void discard(){stop();image.setImageBitmap(originalPage);image.getOverlay().remove(caret);body.removeView(field);body.removeView(bar);nav.setVisibility(View.VISIBLE);for(int i=0;i<bottom.getChildCount();i++)bottom.getChildAt(i).setVisibility(View.VISIBLE);((PaperZoom)sc).onZoom=null;win.setCancelable(true);win.setOnKeyListener(null);image.setOnTouchListener(normal);}
    View.OnTouchListener normal;
   }
-  Session s=new Session();s.normal=restore;
+  Session s=new Session();s.normal=restore;((PaperZoom)sc).onZoom=()->{if(s.ch>0)s.draw();};
   GestureDetector taps=new GestureDetector(h,new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
    public boolean onSingleTapUp(MotionEvent e){s.tap(e.getX(),e.getY());return true;}
@@ -1145,14 +1148,53 @@ final class PaperEditor {
      updated=copy(latest).put("revision",rev+1).put("blocks",tracker.finish(text));d.publish(updated);new AtomicFile(d.draft).delete();
     }
     h.runOnUiThread(()->{if(!win.isShowing())return;s.stop();win.dismiss();try{
-     if(callback!=null)callback.edited(updated);previewLinked(h,d,s.pg,callback,sc.getScrollY());
+     if(callback!=null)callback.edited(updated);previewLinked(h,d,s.pg,callback,sc.getScrollY(),((PaperZoom)sc).scale,((PaperZoom)sc).pan);
     }catch(Exception e){h.msg("已保存，请重新打开文档");}});
    }catch(Exception error){h.runOnUiThread(()->{s.saving=false;field.setEnabled(true);done.setEnabled(true);cancel.setEnabled(true);status.setText("未保存");h.msg(error.getMessage());});}});
   });
   field.requestFocus();field.post(()->ime.showSoftInput(field,0));s.request();image.postDelayed(s.blink,520);
  }
+ static final class PaperZoom extends ScrollView {
+  final ImageView paper;final FrameLayout frame;final ScaleGestureDetector pinch;
+  float scale=1,pan,down,last,startY;boolean dragging,scaling;Runnable onZoom;
+  PaperZoom(Home h,ImageView page){
+   super(h);paper=page;frame=new FrameLayout(h);addView(frame,-1,-2);frame.addView(page,-1,-2);
+   setFillViewport(false);setClipToPadding(true);page.setPivotX(0);page.setPivotY(0);
+   pinch=new ScaleGestureDetector(h,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+    public boolean onScale(ScaleGestureDetector d){zoom(scale*d.getScaleFactor(),d.getFocusX(),d.getFocusY());return true;}
+   });pinch.setQuickScaleEnabled(false);
+  }
+  protected void onSizeChanged(int w,int height,int old,int oldHeight){
+   super.onSizeChanged(w,height,old,oldHeight);if(w!=old&&w>0)post(()->zoom(scale,w/2f,0));
+  }
+  void move(float target){pan=Math.min(0,Math.max(getWidth()*(1-scale),target));paper.setTranslationX(pan);}
+  void zoom(float requested,float x,float y){
+   if(getWidth()==0)return;
+   float z=Math.max(1,Math.min(5,requested)),mult=z/scale;
+   int sy=Math.max(0,Math.round((getScrollY()+y)*mult-y));scale=z;
+   int pw=Math.round(getWidth()*z),ph=Math.round(pw*842f/595);
+   frame.setLayoutParams(new FrameLayout.LayoutParams(-1,ph));
+   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(pw,ph);lp.gravity=Gravity.LEFT|Gravity.TOP;
+   paper.setLayoutParams(lp);move(x+(pan-x)*mult);
+   post(()->{scrollTo(0,sy);if(onZoom!=null)onZoom.run();});
+  }
+  void step(float factor){zoom(factor==0?1:scale*factor,getWidth()/2f,getHeight()/2f);}
+  public boolean onInterceptTouchEvent(MotionEvent e){
+   if(e.getActionMasked()==MotionEvent.ACTION_DOWN){down=last=e.getX();startY=e.getY();dragging=false;scaling=false;}
+   if(e.getPointerCount()>1){scaling=true;return true;}
+   if(e.getActionMasked()==MotionEvent.ACTION_MOVE&&scale>1&&Math.abs(e.getX()-down)>ViewConfiguration.get(getContext()).getScaledTouchSlop()&&Math.abs(e.getX()-down)>Math.abs(e.getY()-startY)){dragging=true;return true;}
+   return super.onInterceptTouchEvent(e);
+  }
+  public boolean dispatchTouchEvent(MotionEvent e){pinch.onTouchEvent(e);return super.dispatchTouchEvent(e);}
+  public boolean onTouchEvent(MotionEvent e){
+   if(scaling||pinch.isInProgress())return true;
+   if(dragging){if(e.getActionMasked()==MotionEvent.ACTION_MOVE){move(pan+e.getX()-last);last=e.getX();}return true;}
+   return super.onTouchEvent(e);
+  }
+ }
  static void previewLinked(Home h,Document d,int requested,LinkedEdit callback)throws Exception{previewLinked(h,d,requested,callback,0);}
- static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll)throws Exception{
+ static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll)throws Exception{previewLinked(h,d,requested,callback,scroll,1,0);}
+ static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll,float level,float left)throws Exception{
   JSONObject state=d.get();long expected=state.getLong("revision");File file=d.currentPdf();
   JSONArray layout=state.optJSONArray("layout");
   if(layout==null){file=new File(d.directory,"preview.pdf");layout=renderLayout(state.getJSONArray("blocks"),d.assets,file);}
@@ -1166,26 +1208,27 @@ final class PaperEditor {
 
   LinearLayout body=h.box(1);body.setBackgroundColor(h.bg());
   LinearLayout nav=h.box(0);nav.setBackgroundColor(h.sheet());body.addView(nav,-1,h.dp(54));
-  ScrollView sc=new ScrollView(h);sc.setFillViewport(false);h.fill(body,sc);
+
   ImageView image=new ImageView(h);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-  image.setContentDescription("点文字编辑，长按查看来源或手写批注");sc.addView(image,-1,-2);
+  PaperZoom sc=new PaperZoom(h,image);h.fill(body,sc);
   boolean pending=state.optBoolean("pending_review");
+  image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
   LinearLayout bottom=h.box(0);bottom.setBackgroundColor(h.sheet());body.addView(bottom,-1,h.dp(52));
   Dialog dialog=full(h,body);
-  dialog.setOnDismissListener(q->{if(h.current==null)h.recentDocs();image.setImageDrawable(null);bitmap.recycle();});
+  dialog.setOnDismissListener(q->{if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);bitmap.recycle();});
   nav.addView(h.glyph("back","返回",false,dialog::dismiss));
-  TextView title=h.label(pending?"待确认":state.optString("title","PDF"),16);title.setGravity(Gravity.CENTER);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);h.cell(nav,title);
-  nav.addView(h.action(pending?"确认 PDF":callback==null?"更多":"返回",(()->{
-   dialog.dismiss();if(pending)chooseLibrary(h,d,expected,callback);else if(callback==null)h.pdfActions(d);
+  TextView title=h.label(pending?"预览":state.optString("title","PDF"),16);title.setGravity(Gravity.CENTER);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);h.cell(nav,title);
+  nav.addView(h.action(pending?"确认入库":callback==null?"更多":"返回",(()->{
+   if(pending){chooseLibrary(h,d,expected,updated->{dialog.dismiss();if(callback!=null)callback.edited(updated);try{previewLinked(h,d,page,callback,sc.getScrollY(),sc.scale,sc.pan);}catch(Exception ex){h.msg("已保存，请从知识库打开");}});}else{dialog.dismiss();if(callback==null)h.pdfActions(d);}
   })));
-  sc.post(()->sc.scrollTo(0,scroll));View.OnTouchListener[] restore=new View.OnTouchListener[1];
+  sc.post(()->{sc.zoom(level,0,0);sc.move(left);sc.post(()->sc.scrollTo(0,scroll));});View.OnTouchListener[] restore=new View.OnTouchListener[1];
   class Tap extends GestureDetector.SimpleOnGestureListener {
    boolean locating;
    public boolean onDown(MotionEvent e){return true;}
    public void onLongPress(MotionEvent e){hit(e,true);}
    public boolean onSingleTapUp(MotionEvent e){hit(e,false);return true;}
    void hit(MotionEvent event,boolean menu){
-    if(locating||!dialog.isShowing())return;
+    if(pending||locating||!dialog.isShowing())return;
     try{
      Matrix inv=new Matrix();if(!image.getImageMatrix().invert(inv)||image.getDrawable()==null)return;
      float[] xy={event.getX(),event.getY()};inv.mapPoints(xy);
@@ -1221,15 +1264,19 @@ final class PaperEditor {
   }
   GestureDetector detector=new GestureDetector(h,new Tap());
   restore[0]=(v,event)->detector.onTouchEvent(event);image.setOnTouchListener(restore[0]);
-  java.util.function.IntConsumer jump=dest->{try{dialog.dismiss();previewLinked(h,d,dest,callback);}catch(Exception e){h.msg(e.getMessage());}};
+  java.util.function.IntConsumer jump=dest->{try{dialog.dismiss();previewLinked(h,d,dest,callback,0,sc.scale,sc.pan);}catch(Exception e){h.msg(e.getMessage());}};
   TextView prev=h.glyph("back","上一页",false,()->jump.accept(page-1)),next=h.glyph("next","下一页",false,()->jump.accept(page+1));
   prev.setEnabled(page>0);prev.setAlpha(page>0?1:.25f);next.setEnabled(page+1<count);next.setAlpha(page+1<count?1:.25f);
-  bottom.addView(prev);TextView number=h.label((page+1)+" / "+count,14);number.setGravity(Gravity.CENTER);h.cell(bottom,number);
-  bottom.addView(h.action("编辑",()->{try{
+  bottom.addView(prev);TextView number=h.label((page+1)+" / "+count,14);number.setGravity(Gravity.CENTER);number.setPadding(0,0,0,0);number.setSingleLine();h.cell(bottom,number);
+  bottom.setGravity(Gravity.CENTER);
+  bottom.addView(next);
+  LinearLayout zoom=h.box(0);zoom.setTag("zoom");zoom.setGravity(Gravity.CENTER);
+  zoom.addView(h.zoomKey("−","缩小",()->sc.step(.8f)));zoom.addView(h.zoomKey("复位","适合宽度",()->sc.step(0)));zoom.addView(h.zoomKey("＋","放大",()->sc.step(1.25f)));bottom.addView(zoom);
+  if(!pending)bottom.addView(h.action("编辑",()->{try{
    int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==page){id=locations.getJSONObject(i).getString("block_id");break;}
    for(int i=0;id!=null&&i<blocks.length();i++){JSONObject b=blocks.getJSONObject(i);if(id.equals(b.getString("block_id")))break;pos+=b.getString("text").length()+1;}
    inline(h,d,state,pos,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);
-  }catch(Exception e){h.msg("无法打开编辑器");}}));bottom.addView(next);
+  }catch(Exception e){h.msg("无法打开编辑器");}}));
  }
  static void preview(Context context,File pdf,int page)throws IOException{
   try(ParcelFileDescriptor p=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer=new PdfRenderer(p);PdfRenderer.Page pr=renderer.openPage(page)){
@@ -1241,3 +1288,4 @@ final class PaperEditor {
   }
  }
 }
+

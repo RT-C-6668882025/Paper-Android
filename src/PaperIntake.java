@@ -147,11 +147,11 @@ final class PaperIntake {
   Board b=h.board;
   if(!enabled||!hasSelection()||b==null||!b.isAttachedToWindow()||b.getWidth()<h.dp(160))return;
   LinearLayout row=h.box(0);row.setBackground(h.round(0xff242528,12));
-  String[] names={"复制","全选","摘录","分享"};
-  for(int i=0;i<4;i++){
+  String[] names={"复制","全选","分享"};
+  for(int i=0;i<names.length;i++){
    final int n=i;
    TextView v=h.action(names[i],()->{
-    if(n==0)copySelection();else if(n==1)all();else if(n==2)excerpt(true);else sendText();
+    if(n==0)copySelection();else if(n==1)all();else sendText();
    });
    v.setTextSize(15);v.setTextColor(Color.WHITE);v.setPadding(0,0,0,0);
    v.setEnabled(!span.isEmpty()||i==2||i==1);if(!v.isEnabled())v.setAlpha(.4f);
@@ -246,17 +246,12 @@ final class PaperIntake {
   h.header.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(h.shareButton!=null)h.shareButton.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(!enabled){
-   button(h.expandedTools?"完成":"编辑",()->{
-    h.expandedTools=!h.expandedTools;
-    if(!h.expandedTools){h.select=false;h.styleSelect();h.board.invalidate();}
-    bar();
-   },false);
-   button("识别",this::toggle,true);button("画笔",this::inkMenu,false);return;
+   button("识别文字",this::toggle,true);return;
   }
   if(hasSelection()){
    button("取消",this::cancelSelection,false);
-   button("存草稿",()->excerpt(false),false);
-   button("摘录",()->excerpt(true),true);
+   button("复制",()->copySelection(),true);
+
    floatMenu();return;
   }
   button("退出",this::toggle,false);
@@ -522,3 +517,4 @@ final class PaperIntake {
   JSONArray rr=new JSONArray(a.getString("rects"));highlight.clear();for(int n=0;n<rr.length();n++)highlight.add(rect(rr.getJSONArray(n)));
  }
 }
+

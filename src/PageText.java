@@ -61,7 +61,7 @@ final class PageText extends LinearLayout {
   commands=h.box(0);addView(commands,-1,h.dp(48));
   command("复制全文",()->{if(valid()){h.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("纸页",text()));h.msg("已复制全文");}});
   command("分享",()->{if(valid())h.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text()),"分享全文"));});
-  command("写入笔记",this::save);command("生成 PDF",this::generatePdf);
+  command("生成 PDF",this::generatePdf);
  }
  void command(String name,Runnable job){TextView t=h.action(name,job);t.setPadding(0,0,0,0);t.setTextSize(14);h.cell(commands,t);}
  String text(){return field.getText().toString();}
@@ -179,3 +179,4 @@ final class PageText extends LinearLayout {
   });
  }
 }
+
