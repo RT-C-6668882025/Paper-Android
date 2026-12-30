@@ -58,6 +58,7 @@ final class PaperEditor {
   /** Construct a derived document from confirmed store blocks with immutable source references.
    * The store remains authoritative for the source/excerpt text; editing this document changes derivatives only.
    */
+  static Document unpublished(File root,String id)throws Exception{return new Document(root,id,"","",false);}
   static Document newDraft(File root,String title,String markdown)throws Exception{
    Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("revision",0).put("pending_review",true).put("blocks",reconcile(new JSONArray(),markdown));
@@ -228,6 +229,9 @@ final class PaperEditor {
   }
   /** Apply an AI edit with expected revision and operation ID; receipts are part of same head commit. */
   JSONObject applyPatch(long expected,String operationId,String blockId,String text)throws Exception{
+   return applyPatch(expected,operationId,blockId,text,()->{});
+  }
+  JSONObject applyPatch(long expected,String operationId,String blockId,String text,BookText.Guard guard)throws Exception{
    requireId(operationId);if(text.indexOf('\n')>=0)throw new IOException("单块修改不允许换行");
    synchronized(PaperEditor.class){
     JSONObject state=get();JSONObject receipts=state.optJSONObject("receipts");if(receipts==null)receipts=new JSONObject();
@@ -242,7 +246,7 @@ final class PaperEditor {
      if(b.getJSONArray("sources").length()>0)b.put("source_scope","derived");
      JSONObject receipt=new JSONObject().put("expected_revision",expected).put("revision",rev+1).put("block_id",blockId).put("text",text).put("status","applied");
      receipts.put(operationId,receipt);state.put("receipts",receipts).put("revision",rev+1);
-     publish(state);return receipt;
+     stage(state);guard.check();publishHead(state);return receipt;
     }throw new IOException("内容块不存在");
    }
   }

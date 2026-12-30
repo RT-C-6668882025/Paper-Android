@@ -1,0 +1,35 @@
+package studio.paper.workspace;
+import java.io.*;
+import org.json.*;
+import static studio.paper.workspace.Mcp.obj;
+
+final class BookTextProbe {
+ static void check(boolean ok){if(!ok)throw new AssertionError("Book text");}
+ static void deny(Mcp.Library lib,String name,JSONObject a)throws Exception{
+  try{lib.call(name,a);throw new AssertionError(name);}catch(SecurityException expected){}
+ }
+ static void run(android.content.Context ctx)throws Exception{
+  File root=new File(ctx.getCacheDir(),"book-"+java.util.UUID.randomUUID());check(root.mkdirs());
+  Mcp.Library l=new Mcp.Library(root,true,null,"英语"),ro=new Mcp.Library(root,false,null,"英语");
+  String body="# Test\n\n中文 é あ 😀\n";
+  JSONObject a=obj("book","英语","operation_id","new1","title","第一课","content",body);
+  deny(ro,"create_document",a);
+  deny(new Mcp.Library(root,true,null,"其他"),"create_document",a);
+  l.textApi.approval=(s,t)->false;deny(l,"create_document",a);
+  l.textApi.approval=(s,t)->true;
+  String id=l.call("create_document",a).getString("document_id");
+  check(l.call("create_document",a).getBoolean("replayed"));
+  JSONObject ref=obj("document_id",id);
+  check(ro.call("read_text",ref).getString("content").equals(body));
+  File pdf=l.existing(id).currentPdf();
+  check(pdf.length()>0&&new File(pdf.getParentFile(),"document.md").length()==BookText.bytes(body));
+  JSONObject append=obj("document_id",id,"expected_revision",1,"operation_id","append1","content","END");
+  l.call("append_text",append);l.call("append_text",append);
+  check(ro.call("read_text",ref).getString("content").equals(body+"END"));
+  check(l.call("append_text",append.put("operation_id","append2")).getString("status").equals("conflict"));
+  for(int i=0;i<2;i++)l.call("write_chunk",obj("upload_id","u","operation_id","part"+i,"index",i,"content","段"+i));
+  String other=l.call("finish_document",obj("book","英语","title","分段","upload_id","u","count",2,"operation_id","finish")).getString("document_id");
+  check(ro.call("read_text",obj("document_id",other)).getString("content").equals("段0段1"));
+  new Mcp(l).close();deny(l,"read_text",ref);
+ }
+}
