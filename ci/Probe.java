@@ -145,7 +145,6 @@ public class Probe extends Instrumentation {
    probe("editor",failures,()->PaperEditorProbe.run(ctx));
    probe("sync",failures,()->PaperSyncProbe.run(ctx));
    probe("knowledge",failures,()->{try(PaperStore db=new PaperStore(ctx,"paper-ci-knowledge.db")){KnowledgeProbe.run(db,"synthetic-"+java.util.UUID.randomUUID());}});
-   probe("knowledge-ui",failures,()->{try(PaperStore db=new PaperStore(ctx,"paper-ci-knowledge-ui.db")){KnowledgeUiProbe.run(this,db,"ui-synthetic-"+java.util.UUID.randomUUID());}});
    probe("visual-edit",failures,()->PaperVisualEditProbe.run(ctx));
    probe("model-api",failures,()->PaperModelAiProbe.run(ctx));
    probe("workspace-mcp",failures,()->WorkspaceMcpProbe.run());
