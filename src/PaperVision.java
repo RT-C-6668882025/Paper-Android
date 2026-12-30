@@ -18,6 +18,47 @@ final class PaperVision implements AutoCloseable {
   if(!loaded)loaded=OpenCVLoader.initLocal();
   if(!loaded)throw new IllegalStateException("OpenCV unavailable");
  }
+ // PDFBox sorts by baseline. Use OpenCV projection segmentation for untagged
+ // parallel text flows. A spanning line remains in the engine's original position.
+ static Map<String,Integer> columns(List<PaperRecognition.Word> words){
+  Map<String,Integer> result=new HashMap<>();
+  if(words.isEmpty()||!words.get(0).sourceLine.startsWith("pdf:"))return result;
+  init();
+  final int n=1024;
+  Mat mask=Mat.zeros(n,n,CvType.CV_8UC1),projection=new Mat(),profile=new Mat(),labels=new Mat(),kernel=new Mat();
+  try{
+   List<Float> heights=new ArrayList<>();
+   for(PaperRecognition.Word w:words)if(w.sourceLine.startsWith("pdf:")){
+    RectF b=w.rect;heights.add(b.height());
+    Imgproc.rectangle(mask,new Point(b.left*n,b.top*n),new Point(b.right*n,b.bottom*n),new Scalar(255),-1);
+   }
+   Collections.sort(heights);
+   Core.reduce(mask,projection,0,Core.REDUCE_SUM,CvType.CV_32F);
+   Core.normalize(projection,profile,0,255,Core.NORM_MINMAX,CvType.CV_8U);
+   Imgproc.threshold(profile,profile,0,255,Imgproc.THRESH_BINARY|Imgproc.THRESH_OTSU);
+   int span=Math.max(1,Math.round(heights.get(heights.size()/2)*n))|1;
+   kernel.create(1,span,CvType.CV_8U);kernel.setTo(new Scalar(1));
+   Imgproc.morphologyEx(profile,profile,Imgproc.MORPH_CLOSE,kernel);
+   int count=Imgproc.connectedComponents(profile,labels)-1;
+   if(count<2)return result;
+   int[] ids=new int[n];labels.get(0,0,ids);
+   Map<String,Set<Integer>> byLine=new HashMap<>();
+   for(PaperRecognition.Word w:words){
+    if(!w.sourceLine.startsWith("pdf:"))continue;
+    int id=ids[Math.min(n-1,Math.max(0,(int)(n*w.rect.centerX())))];
+
+    result.put(w.id,id);
+    byLine.computeIfAbsent(w.sourceLine,k->new HashSet<>()).add(id);
+   }
+   for(PaperRecognition.Word w:words){
+    Set<Integer> line=byLine.get(w.sourceLine);
+    if(line!=null&&line.contains(0))result.put(w.id,0);
+   }
+   // Only group columns if PDFBox actually placed parallel runs on shared lines.
+   if(byLine.values().stream().filter(v->!v.contains(0)&&v.size()==count).count()<2)return Collections.emptyMap();
+   return result;
+  }finally{mask.release();projection.release();profile.release();labels.release();kernel.release();}
+ }
  final Mat gray;
  PaperVision(Bitmap bitmap){
   init();

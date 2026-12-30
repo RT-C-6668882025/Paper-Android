@@ -428,6 +428,12 @@ final class PaperRecognition {
   if(result.isEmpty())warnings.add("未识别到文字；可框选原图并人工校对");
   int low=0;for(Word v:result)if(v.needsReview())low++;
   if(low>0)warnings.add(low+" 个 OCR 词置信度较低，请对照原图校对");
+  // Different engines count from zero. Give merged words a single stable sequence.
+  for(int i=0;i<result.size();i++){
+   Word w=result.get(i);if(w.order==i)continue;
+   Word copy=new Word(w.id,w.text,w.engine,w.rect,w.confidence,i,w.polygon);
+   copy.sourceBlock=w.sourceBlock;copy.sourceLine=w.sourceLine;result.set(i,copy);
+  }
   PaperLayout.Analysis layout=PaperLayout.analyze(result,rendered,rotation);
   return new Page(index,rotation,x,y,w,h,layout,warnings,transform,preprocess);
  }

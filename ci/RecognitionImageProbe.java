@@ -25,6 +25,12 @@ final class RecognitionImageProbe {
   Matrix matrix=new Matrix();require(matrix.setPolyToPoly(new float[]{0,0,600,0,600,800,0,800},0,destination,0,4),"fixture homography");
   new Canvas(photo).drawBitmap(paper,matrix,new Paint(Paint.FILTER_BITMAP_FLAG));
   try{
+   PaperRecognition.Word titleWord=new PaperRecognition.Word("title","Unit One","fixture",
+    new RectF(.1f,.1f,.5f,.2f),1f,0);
+   List<PaperRegions.Region> fixtures=Arrays.asList(
+    new PaperRegions.Region(11,new RectF(0,0,1,.25f),.95f),
+    new PaperRegions.Region(8,new RectF(0,.5f,1,1),.9f));
+   require(PaperRegions.apply(fixtures,Collections.singletonList(titleWord))&&titleWord.sourceBlock.startsWith("heading:"),"map model roles");
    PaperRegions.infer(paper,0); // offline smoke test including output decoding
    require(!PaperImage.valid(new float[]{0,0,1,1,1,0,0,1}),"reject crossing quadrilateral");
    require(PaperImage.detectPaperQuad(paper)==null,"no guessed perspective on white crop");

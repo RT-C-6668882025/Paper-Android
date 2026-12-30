@@ -8,6 +8,23 @@
 
 交接给 dot · 起点为 Android 0.4.0 · 目标是一次正式发布，用户只安装一个可覆盖升级的 APK。本文描述待开发能力。P0、P1、P2 表示依赖顺序，均在目标范围内。下面的技术选型和性能指标是建议基线，允许根据实测替换，保留理由和回归结果。
 
+## 0.6.14 识别选型与验证
+
+优先复用已打包的 PDFBox-Android 和 ML Kit。文字层使用 PDFTextStripper 的行、段回调；图像使用 ML Kit TextBlock 和 Line。ML Kit 是 Google SDK，不能将整条识别链描述为全开源。Paper 负责页面坐标、原文锚点、校对与导出。
+
+| 任务 | 接入 | 能力边界 |
+| --- | --- | --- |
+| 标题与版面 | [PP-DocLayout-S](https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX) + ONNX Runtime Android 1.22.0 | 480×480 RGB，按模型卡归一化。0 和 11 标题，2、4、5 正文类，8 表格。仅处理有渲染图的页。模型不输出阅读顺序。 |
+| 分栏 | PDFBox 顺序 + OpenCV reduce、Otsu、connectedComponents | 对齐的多栏 PDF 通过投影连通域拆分。跨栏行保留位置。扫描件使用 ML Kit 原顺序。复杂排版需要人工复核。 |
+| 页面校正 | OpenCV 4.12.0 阈值、轮廓、多边形拟合和背景除法 + Android Matrix | 保留逆向映射，OCR 候选质量未改善时保留原图。 |
+| 表格 | [OpenCV 形态学线提取](https://docs.opencv.org/3.4.20/dd/dd7/tutorial_morph_lines_detection.html) + 轮廓层级 | 应用层只组装校验通过的网格、关联词框。无框表格仅提示，不推断缺失单元格。 |
+
+Tabula Java 主要处理原生 PDF，无法直接覆盖扫描图片。完整 PP-StructureV3 还需额外模型和运行环境，本次采用轻量版面检测模型。两者均未在真机上跑分。
+
+模型来源为第三方导出，构建时校验 4,917,852 字节和 SHA-256，文件不匹配时停止构建。手机端不下载模型。初次引入依赖后，包含测试包和报告的通用构建压缩包从约 39 MiB 增到 129 MiB。保留原有 ABI。
+
+本地运行 `python3 ci/p0-layout-test.py` 检查引擎顺序、重复词、选页和分组。该测试替身不执行原生推理。Android 端使用 RecognitionProbe 和 RecognitionImageProbe 检查同一批双栏、断词、旋转表格、缺线表格、阴影、透视和回映样本，另运行离线模型加载和输出解码。不得用编译通过代替识别精度验收。
+
 ## Book、Page 与自动标签（规划中）
 
 - **Book** 取代「知识库」，组织内容并独立设置 AI 权限。

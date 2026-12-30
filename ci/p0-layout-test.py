@@ -33,6 +33,7 @@ class PaperImage implements AutoCloseable{
  Bitmap bitmap;static PaperImage raw(Bitmap b){throw new AssertionError();}public void close(){}
 }
 class PaperVision implements AutoCloseable{
+ static Map<String,Integer> columns(List<PaperRecognition.Word> words){return Collections.emptyMap();}
  PaperVision(Bitmap b){throw new AssertionError();}
  List<PaperLayout.Table> grids(int r,List<PaperRecognition.Word> w,List<String> s){throw new AssertionError();}
  public void close(){}
