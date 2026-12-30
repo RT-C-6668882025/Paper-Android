@@ -1,6 +1,6 @@
 # Paper 单用户网关
 
-> Paper 0.6.16 选择「WordTok 方式 · 固定 MCP 地址」时，请按 [Book 中继部署指南](../book-relay/README.md) 操作。本文仅适用于「原远程网关」。
+> Paper 0.6.18 请使用 [Book 中继升级指南](../book-relay/README.md)。本文只适用于旧 OAuth 网关，不要用它升级 Paper Book 中继。
 
 只用于自己控制的服务器。需要 Node.js 24 和 HTTPS 反向代理，单进程运行，代理到本机 8307。支持 OAuth 动态客户端注册与授权码 PKCE。连接状态和令牌只存内存，重启后需重新连接。代理必须禁用正文日志和缓存，读取超时至少 30 秒。切勿向第三方提供两个口令。
 

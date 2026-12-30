@@ -1,9 +1,8 @@
 # 纸页 Paper Android
 
-## 0.6.16 · 外部 Agent 生成文字
+## 0.6.18 · 连接 AI
 
-首页更多 → 连接 AI → 选择或新建 Book → 只读、每次编辑前询问或完全编辑。默认私密。仅共享所选 Book 的已入库内容，不开放草稿、回收站和其他库。选择 WordTok 方式需单独部署 [中继](book-relay/README.md)，也保留本机和原网关。外部模型生成文字，Paper 保存 PDF 和 Markdown 原文，暂不解析 Markdown 样式。笔记功能二次加工后置。
-
+首页更多 → 连接 AI → 连接 → 复制 MCP 地址。每个 Book 在手机内单独授权。变更权限不需要重新配对。首次使用前服务端需升级 [Paper 中继](book-relay/README.md)。
 
 Paper 是一个用于阅读、整理和编辑图文资料的 Android 应用。人可以在 PDF 上校对文字，Agent 可以通过 MCP 处理同一份文档的内容块。原件单独保留，方便回到原图核对。
 
