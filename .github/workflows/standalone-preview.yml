@@ -1,0 +1,61 @@
+name: Standalone Preview
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'preview/standalone-0616'
+    paths-ignore:
+      - 'gateway/**'
+      - 'README.md'
+      - 'TRACKING.md'
+      - 'PROGRESS.md'
+      - 'DEVELOPMENT.md'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Build standalone preview with the release code
+        run: bash gradlew --no-daemon assembleRelease testReleaseUnitTest
+      - name: Sign and validate temporary preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          apk=$(find build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
+          out=Paper-0.6.16-preview.apk
+          export PREVIEW_PASS="$(openssl rand -hex 24)"
+          ks="$RUNNER_TEMP/preview.p12"
+          trap 'rm -f "$ks"' EXIT
+          keytool -genkeypair -keystore "$ks" -storepass:env PREVIEW_PASS -keypass:env PREVIEW_PASS -alias preview -dname 'CN=Paper Preview' -keyalg RSA -keysize 3072 -validity 3650
+          "$BT/apksigner" sign --ks "$ks" --ks-pass env:PREVIEW_PASS --out "$out" "$apk"
+          "$BT/apksigner" verify --verbose --print-certs "$out"
+          "$BT/zipalign" -c 4 "$out"
+          "$BT/aapt" dump badging "$out" > badging.txt
+          grep -F "package: name='studio.paper.workspace.preview016' versionCode='26' versionName='0.6.16'" badging.txt
+          grep -F "launchable-activity: name='studio.paper.workspace.Home'" badging.txt
+          grep -F "application-label:'纸页试用'" badging.txt
+          sha256sum "$out" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paper-preview
+          path: |
+            Paper-0.6.16-preview.apk
+            SHA256SUMS
+            badging.txt
+          retention-days: 2

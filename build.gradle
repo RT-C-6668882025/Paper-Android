@@ -8,7 +8,7 @@ android {
     compileSdk 35
     buildToolsVersion '35.0.0'
     defaultConfig {
-        applicationId 'studio.paper.workspace'
+        applicationId 'studio.paper.workspace.preview016'
         minSdk 29
         targetSdk 33
         versionCode 26
@@ -44,6 +44,7 @@ android {
         }
     }
     packaging {
+        jniLibs { useLegacyPackaging = true }
         resources {
             merges += ['META-INF/DEPENDENCIES','META-INF/LICENSE*','META-INF/NOTICE*']
             excludes += ['META-INF/*.SF','META-INF/*.RSA','META-INF/*.DSA']
