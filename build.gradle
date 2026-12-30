@@ -11,8 +11,8 @@ android {
         applicationId 'studio.paper.workspace'
         minSdk 29
         targetSdk 33
-        versionCode 23
-        versionName '0.6.13'
+        versionCode 24
+        versionName '0.6.14'
         testApplicationId 'studio.paper.probe'
         testInstrumentationRunner 'studio.paper.workspace.Probe'
     }
@@ -23,7 +23,7 @@ android {
             java.srcDirs = ['src']
             java.exclude '**/test/**'
             res.srcDirs = ['src/res']
-            assets.srcDirs = ['src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile, layout.buildDirectory.dir('generated/paper-fonts').get().asFile, layout.buildDirectory.dir('generated/paper-runtime-notices').get().asFile]
+            assets.srcDirs = [layout.buildDirectory.dir("generated/paper-layout").get().asFile, 'src/assets', layout.buildDirectory.dir('generated/paper-notices').get().asFile, layout.buildDirectory.dir('generated/paper-fonts').get().asFile, layout.buildDirectory.dir('generated/paper-runtime-notices').get().asFile]
         }
         androidTest {
             java.srcDirs = ['ci']
@@ -82,8 +82,19 @@ tasks.named('preBuild').configure { dependsOn('copyPaperNotices', 'preparePaperF
 tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'mergeDebugAssets' }.configureEach { dependsOn('prepareRuntimeNotices') }
 
 dependencies {
+    implementation 'org.opencv:opencv:4.12.0'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
     testImplementation 'junit:junit:4.13.2'
 }
+
+def layoutAssets = layout.buildDirectory.dir('generated/paper-layout')
+tasks.register('prepareLayoutModel', Exec) {
+    inputs.file('ci/layout-model.py')
+    outputs.dir(layoutAssets)
+    commandLine 'python3', 'ci/layout-model.py', layoutAssets.get().asFile.absolutePath
+}
+tasks.named('preBuild').configure { dependsOn('prepareLayoutModel') }
+tasks.matching { it.name == 'mergeReleaseAssets' || it.name == 'mergeDebugAssets' }.configureEach { dependsOn('prepareLayoutModel') }

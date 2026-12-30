@@ -1,0 +1,5 @@
+PP-DocLayout-S (PaddlePaddle), Apache-2.0
+ONNX conversion by stefanj0, https://huggingface.co/stefanj0/PP-DocLayout-S-ONNX
+OpenCV 4.12.0, Apache-2.0, https://opencv.org/
+Apache License included in LICENSE-Apache.txt
+ONNX Runtime 1.22.0, Microsoft, MIT, https://github.com/microsoft/onnxruntime
