@@ -80,7 +80,7 @@ public class Home extends Chrome {
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
-  LinearLayout top=box(0);TextView head=label("知识库",31);truncate(head);cell(top,head);
+  LinearLayout top=box(0);TextView head=label("知识库",31);head.setAccessibilityHeading(true);truncate(head);cell(top,head);
   try{
    android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
    buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
@@ -88,10 +88,8 @@ public class Home extends Chrome {
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.18",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.19",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
-  TextView add=action("＋",()->popup("添加",new String[]{"导入图片或 PDF","新建讲义"},i->{if(i==0)pick(2);else openComposer("新讲义","");}));
-  add.setTextSize(25);add.setPadding(0,0,0,0);add.setContentDescription("导入或新建");top.addView(add,1,new LinearLayout.LayoutParams(dp(48),dp(48)));
   refreshLibraries();
  }
  void refreshLibraries(){
@@ -107,18 +105,29 @@ public class Home extends Chrome {
     String name=PaperEditor.Document.libraryName(doc);groups.put(name,groups.getOrDefault(name,0)+1);
    }
    runOnUiThread(()->{if(token!=version||current!=null)return;
-    list.removeAllViews();gap(list,16);
+    list.removeAllViews();
+    LinearLayout quick=box(getResources().getConfiguration().screenWidthDp<345||getResources().getConfiguration().fontScale>1.35f?1:0);
+    TextView importButton=action("导入资料",()->pick(2)),create=action("新建讲义",()->openComposer("新讲义",""));
+    primary(importButton);touch(create,tint(),25);create.setTypeface(Typeface.DEFAULT_BOLD);
+    if(quick.getOrientation()==0){cell(quick,importButton);gap(quick,12);cell(quick,create);}
+    else{quick.addView(importButton,-1,-2);gap(quick,8);quick.addView(create,-1,-2);}
+    list.addView(quick,-1,-2);gap(list,22);
     if(groups.isEmpty()){
-     gap(list,60);TextView title=label("还没有知识库",22);title.setGravity(Gravity.CENTER);list.addView(title,-1,-2);
-     TextView desc=label("导入资料，核对 PDF 后命名入库",16);desc.setGravity(Gravity.CENTER);desc.setTextColor(gray());list.addView(desc,-1,-2);
-     gap(list,18);TextView start=action("导入资料",()->pick(2));primary(start);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(164),dp(48));lp.gravity=Gravity.CENTER_HORIZONTAL;list.addView(start,lp);return;
+     LinearLayout empty=box(1);empty.setPadding(dp(12),dp(24),dp(12),dp(24));empty.setBackground(round(sheet(),20));
+     TextView title=label("还没有知识库",21);title.setGravity(Gravity.CENTER);empty.addView(title,-1,-2);
+     TextView desc=label("导入图片或 PDF，也可以新建讲义。核对内容后，给知识库命名并保存。",15);
+     desc.setTextColor(gray());desc.setLineSpacing(dp(3),1);desc.setGravity(Gravity.CENTER);empty.addView(desc,-1,-2);
+     list.addView(empty,-1,-2);return;
     }
+    TextView summary=label(groups.size()+" 个知识库",14);summary.setTextColor(gray());summary.setPadding(dp(4),0,0,dp(9));list.addView(summary);
     LinearLayout group=box(1);group.setBackground(round(sheet(),18));list.addView(group,-1,-2);
     for(Map.Entry<String,Integer> entry:groups.entrySet()){
-     if(group.getChildCount()>0){View divider=new View(this);divider.setBackgroundColor(gray());divider.setAlpha(.18f);group.addView(divider,-1,1);}
-     String name=entry.getKey();LinearLayout row=box(0);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(66));row.setPadding(dp(6),0,dp(4),0);
-     TextView title=label(name,18);truncate(title);cell(row,title);
-     TextView amount=label(entry.getValue()+" 份   ›",15);amount.setTextColor(gray());row.addView(amount);
+     if(group.getChildCount()>0){View divider=new View(this);divider.setBackgroundColor(gray());divider.setAlpha(.18f);LinearLayout.LayoutParams sep=new LinearLayout.LayoutParams(-1,1);sep.setMarginStart(dp(68));group.addView(divider,sep);}
+     String name=entry.getKey();LinearLayout row=box(0);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(66));row.setPadding(dp(12),dp(6),dp(8),dp(6));touch(row,0,16);
+     TextView icon=glyph("folder","",false,()->{});icon.setClickable(false);icon.setFocusable(false);icon.setBackground(round(tint(),12));color(icon,blue());icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,dp(44),dp(44));
+     LinearLayout info=box(1);TextView title=label(name,17);title.setTypeface(Typeface.DEFAULT_BOLD);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(dp(12),dp(5),0,0);info.addView(title);
+     TextView amountLabel=label(entry.getValue()+" 份文档",14);amountLabel.setTextColor(gray());amountLabel.setPadding(dp(12),dp(2),0,dp(5));info.addView(amountLabel);cell(row,info);row.setFocusable(true);row.setContentDescription(name+"，"+entry.getValue()+" 份文档");
+     TextView amount=label("›",21);amount.setTextColor(gray());row.addView(amount);
      row.setOnClickListener(v->{LibraryPanel panel=new LibraryPanel();panel.libraryName=name;panel.show();});group.addView(row,-1,-2);
     }
    });
@@ -524,7 +533,7 @@ public class Home extends Chrome {
  void render(){
   preview=null;editing=false;hidden=false;busy=false;intake.pageChanged();
   LinearLayout l=screen(true);int token=version,index=page;File f=copy;
-  header=box(0);header.setPadding(dp(2),0,dp(2),0);l.addView(header);
+  header=box(0);header.setPadding(dp(2),0,dp(2),0);narrow(l,header,720,4);
   header.addView(glyph("back","返回首页",false,this::leave));
   LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty)names.addView(state);cell(header,names);
@@ -537,12 +546,16 @@ public class Home extends Chrome {
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
   pageText=new PageText(this);readerRow.addView(pageText);
   tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
-  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);l.addView(nav,-1,-2);
+  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);nav.setBackground(round(sheet(),24));narrow(l,nav,520,6);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
-  nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);truncate(pages);nav.addView(pages);nav.addView(next);
+  nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);pages.setPadding(0,0,0,0);pages.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");pages.setTypeface(Typeface.DEFAULT_BOLD);cell(nav,pages);nav.addView(next);
+  View split=new View(this);split.setBackgroundColor(gray());split.setAlpha(.24f);nav.addView(split,1,dp(20));
 
-  nav.addView(zoomKey("−","缩小",()->boardZoom(.8f)));nav.addView(zoomKey("复位","适合窗口",()->boardZoom(0)));nav.addView(zoomKey("＋","放大",()->boardZoom(1.25f)));
+  if(getResources().getConfiguration().screenWidthDp<355||getResources().getConfiguration().fontScale>1.3f){
+   nav.addView(glyph("more","缩放选项",false,()->popup("缩放",new String[]{"缩小","适合窗口","放大"},i->boardZoom(i==0?.8f:i==1?0f:1.25f))));
+  }else{
+  nav.addView(zoomKey("−","缩小",()->boardZoom(.8f)));nav.addView(zoomKey("复位","适合窗口",()->boardZoom(0)));nav.addView(zoomKey("＋","放大",()->boardZoom(1.25f)));}
   selectionPreview=label("",14);selectionPreview.setTextColor(blue());truncate(selectionPreview);selectionPreview.setVisibility(View.GONE);
   selectionPreview.setGravity(Gravity.CENTER_VERTICAL);selectionPreview.setMaxWidth(dp(280));selectionPreview.setPadding(0,0,dp(8),0);
   nav.addView(selectionPreview,new LinearLayout.LayoutParams(0,dp(48),1));
@@ -712,19 +725,27 @@ public class Home extends Chrome {
    }).setNeutralButton("Book 权限",(d,i)->libraryGrant(dir,null)).setNegativeButton("取消",null).show();
  }
  void aiPanel(String endpoint){
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("连接 AI").setMessage(AiConnectionService.status)
-   .setPositiveButton("复制 MCP 地址",(d,i)->{
+  Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout body=box(1);body.setPadding(dp(18),dp(10),dp(18),dp(14));body.setBackground(round(sheet(),24));
+  TextView heading=label("连接 AI",22);heading.setAccessibilityHeading(true);body.addView(heading);
+  TextView status=label(AiConnectionService.status,15);status.setTextColor(blue());status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status,-1,-2);
+  TextView hint=label("只把地址交给可信的 AI。你可以随时调整每个知识库的权限，无需更换地址。",14);hint.setTextColor(gray());hint.setLineSpacing(dp(3),1);body.addView(hint,-1,-2);gap(body,10);
+  TextView copyLink=action("复制 MCP 地址",()->{
     ClipData clip=ClipData.newPlainText("Paper MCP",endpoint);PersistableBundle extras=new PersistableBundle();
     extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
     getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
-   }).setNeutralButton("Book 权限",(d,i)->libraryGrant(composerRoot(),null))
-   .setNegativeButton("解除配对",(d,i)->new AlertDialog.Builder(this).setMessage("解除后原地址失效，所有 Book 恢复私密。")
+  });primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
+  body.addView(action("Book 权限",()->{dialog.dismiss();libraryGrant(composerRoot(),null);}),-1,-2);
+  View rule=new View(this);rule.setBackgroundColor(gray());rule.setAlpha(.2f);body.addView(rule,-1,1);
+  TextView unlink=action("解除配对",()->new AlertDialog.Builder(this).setTitle("解除配对？").setMessage("原地址将失效，所有 Book 恢复私密。")
     .setPositiveButton("解除配对",(x,j)->{
-     BookLink.grants(this).edit().clear().apply();AiConnectionService.resetGrants();
+     dialog.dismiss();BookLink.grants(this).edit().clear().apply();AiConnectionService.resetGrants();
      stopService(new Intent(this,AiConnectionService.class));BookLink.connect(this,null,false,true);
-    }).setNegativeButton("取消",null).show()).create();
-  AiConnectionService.Observer observer=event->{if(event.has("message"))dialog.setMessage(event.optString("message"));};
-  AiConnectionService.observer=observer;dialog.setOnDismissListener(d->{if(AiConnectionService.observer==observer)AiConnectionService.observer=null;});dialog.show();
+    }).setNegativeButton("取消",null).show());unlink.setTextColor(red());body.addView(unlink,-1,-2);
+  body.addView(action("完成",dialog::dismiss),-1,-2);
+  AiConnectionService.Observer observer=event->{if(event.has("message")&&!event.optString("message").contentEquals(status.getText()))status.setText(event.optString("message"));};
+  AiConnectionService.observer=observer;dialog.setOnDismissListener(d->{if(AiConnectionService.observer==observer)AiConnectionService.observer=null;});
+  showSheet(dialog,body);
  }
  void libraryGrant(File dir,String scope){
 

@@ -71,6 +71,9 @@ class Chrome extends android.app.Activity {
    t.setTextColor(options[j].startsWith("删除")?red():ink());stack.addView(t,-1,-2);
   }
   stack.addView(action("取消",dialog::dismiss),-1,-2);
+  showSheet(dialog,stack);
+ }
+ void showSheet(android.app.Dialog dialog,LinearLayout stack){
   ScrollView sc=new ScrollView(this);sc.addView(stack);dialog.setContentView(sc);
   Window win=dialog.getWindow();win.setBackgroundDrawable(new ColorDrawable(0));win.setGravity(Gravity.BOTTOM);win.setDimAmount(.24f);
   dialog.show();win.setLayout(Math.min(dp(520),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);

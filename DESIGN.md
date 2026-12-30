@@ -1,15 +1,15 @@
-# 纸页 0.4 · 编辑交互
+# 纸页 0.6.19 · 编辑交互
 
 以 [Apple HIG 布局](https://developer.apple.com/design/human-interface-guidelines/layout)、[工具栏](https://developer.apple.com/design/human-interface-guidelines/toolbars)、[手势](https://developer.apple.com/design/human-interface-guidelines/gestures) 和 [撤销重做](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo) 为评审依据。Android 实现使用平台字体、文件选择器、返回行为和窗口边界。下列尺寸是项目选择，非 Apple 规定值。
 
 |场景|操作与反馈|退出路径|
 |---|---|---|
-|工作区|左侧显示目录，右侧文件夹切换来源，文件按修改时间排序|打开单份 PDF 无需先选目录|
+|首页|导入资料、新建讲义常驻。窄屏或大字号时纵排。知识库按名称和文档数展示|更多菜单管理文档、连接 AI 和备份|
 |阅读|单击空白收起工具，再点恢复。双击缩放，双指捏合，放大后单指拖动。适合窗口时左右滑动翻页|返回工作区，未另存时提示|
 |修改原文|点选择，蓝色标记出可识别范围。点对应段落的片段，在键盘上方输入。无法定位时用更多菜单里的原文片段列表|完成后可撤销，不改变原字体|
 |图文层|点文字或图片创建。拖动移动，拖动右下角等比缩放。文字可改色。选中已有层后提供删除|完成提交一次，取消保留先前版本|
 |画笔|颜色与荧光笔常驻，撤销、重做先针对单笔|完成后整组并入文档历史，图层列表可删除|
-|MCP|点击 MCP 授权当前页。手机确认远程写入，翻页或开始编辑结束共享|点击共享中停止授权|
+|MCP|更多 → 连接 AI。底部面板显示实时状态，复制地址与 Book 权限分开，解除配对需要二次确认|完成仅关闭面板，不断开连接|
 
 ## 布局与触控
 
