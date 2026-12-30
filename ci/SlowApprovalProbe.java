@@ -72,6 +72,12 @@ final class SlowApprovalProbe {
   if(init[0]!=null)throw init[0];BookLink link=links[0];
   ExecutorService exec=Executors.newSingleThreadExecutor();
   try{
+   link.base="https://127.0.0.1:18789";
+   log("health="+link.request("/health","",null));
+   // Check pairing request separately, with full failure detail, then use actual BookLink.
+   JSONObject pair=new JSONObject(link.request("/pair","paper-test-only-pair-key-0123456789012345",obj("tools",link.m.tools())));
+   check(pair.has("agentToken")&&pair.has("deviceToken"),"fixture pair shape");
+   log("fixture pair accepted");
    link.start("https://127.0.0.1:18789","paper-test-only-pair-key-0123456789012345");
    IntegrationProbe.await(p,()->link.agent!=null,"HTTPS pair");
    Thread.sleep(1500);
