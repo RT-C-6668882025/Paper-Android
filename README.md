@@ -4,6 +4,12 @@ Paper 是一个用于阅读、整理和编辑图文资料的 Android 应用。�
 
 [构建记录](https://github.com/RT-C-6668882025/Paper-Android/actions) · [开发计划](DEVELOPMENT.md) · [界面设计](DESIGN.md)
 
+## 0.6.6 · 离线多语言
+
+新增 21 份字体资源，包括韩文字体子集与 Noto 多语种字体。授权及修改说明在 src/assets/lang 下。讲义生成与编辑共用字体。复杂文字按行绘制，双向文字使用系统排版，右向正文靠右。部分 PDF 阅读器可能无法提取图片形式的文字。原始字符保留在 Markdown。
+
+[多语言测试样本](ci/languages.txt) 覆盖 56 组常用文本。字符覆盖检查通过不代表所有连写、断行、光标或阅读器均已验证。
+
 ## 0.6.5 · 多语言与表情
 
 讲义 PDF 优先嵌入 PaperSansSC 和 Liberation Sans。后者补齐国际音标扩展区。组合字符与表情使用 Android 系统字体绘制，复杂文字按行排版。系统字体与 Unicode 版本随设备变化，部分新表情可能分解显示。普通文本缺字时显示 Unicode 编号。图片形式的字形附带 ActualText，能否搜索和复制取决于阅读器。Markdown 保留原字符。

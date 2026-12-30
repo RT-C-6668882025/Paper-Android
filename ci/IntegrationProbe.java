@@ -88,7 +88,12 @@ final class IntegrationProbe {
     for(String cluster:new String[]{"👍🏽","👨‍👩‍👧‍👦","🇨🇳","é","1️⃣"})
      if(test.end(cluster,0)!=cluster.length())throw new AssertionError("split "+cluster);
     test.text("英语 /ˈɪŋɡlɪʃ/ 日本語 한국어 ✔ ✘ ❤️ 🌚 🤓 ✅ 👩🏽‍💻",13,false);
-    test.text("العربية हिन्दी ไทย",13,false);test.text("fallback "+new String(Character.toChars(0x10ffff)),13,false);
+    test.text("العربية हिन्दी ไทย",13,false);
+    if(PaperEditor.Renderer.typeface()==android.graphics.Typeface.DEFAULT)throw new AssertionError("language assets not loaded");
+    for(String sample:new String[]{"مرحبا بالعالم","שלום עולם","বাংলা নমস্কার","ไทย สวัสดี","한국어 안녕하세요","မြန်မာ မင်္ဂလာပါ","தமிழ் வணக்கம்"}){
+     for(String unit:test.wrap(sample,511,13))if(unit.isEmpty())throw new AssertionError("empty language run");
+     test.text(sample,13,false);
+    }test.text("fallback "+new String(Character.toChars(0x10ffff)),13,false);
     test.finish(multilingual);
    }
    try(PDDocument rendered=PDDocument.load(multilingual)){

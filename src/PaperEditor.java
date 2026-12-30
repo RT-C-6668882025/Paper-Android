@@ -487,8 +487,27 @@ final class PaperEditor {
    int n=graphemes.following(start);
    return n>start?n:start+Character.charCount(s.codePointAt(start));
   }
+  static volatile android.content.res.AssetManager resources;
+  static volatile Typeface multilingual;
+  static synchronized Typeface typeface(){
+   if(multilingual!=null)return multilingual;
+   if(resources==null)return Typeface.DEFAULT;
+   Typeface.CustomFallbackBuilder chain=null;
+   try{
+    for(String name:resources.list("lang")){
+     if(!name.endsWith(".ttf")&&!name.endsWith(".otf"))continue;
+     try{
+      android.graphics.fonts.Font font=new android.graphics.fonts.Font.Builder(resources,"lang/"+name).build();
+      android.graphics.fonts.FontFamily family=new android.graphics.fonts.FontFamily.Builder(font).build();
+      if(chain==null)chain=new Typeface.CustomFallbackBuilder(family);else chain.addCustomFallback(family);
+     }catch(Exception ex){android.util.Log.w("Paper","Skipping font "+name,ex);}
+    }
+    if(chain!=null)multilingual=chain.setSystemFallback("sans-serif").build();
+   }catch(Exception ex){android.util.Log.w("Paper","System fonts only",ex);}
+   return multilingual==null?Typeface.DEFAULT:multilingual;
+  }
   final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
-  {paint.setTextSize(80);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.DEFAULT);}
+  {paint.setTextSize(80);paint.setColor(Color.BLACK);paint.setTypeface(typeface());}
   PDType0Font latin;
   boolean unavailable;
   PDType0Font latin(){
@@ -532,7 +551,7 @@ final class PaperEditor {
   }
   static boolean shaped(String s){
    for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);
-    if((cp>=0x590&&cp<=0x10ff)||(cp>=0x1780&&cp<=0x18af)||(cp>=0xa980&&cp<=0xaaff)||Character.getDirectionality(cp)==Character.DIRECTIONALITY_RIGHT_TO_LEFT)return true;}
+    if((cp>=0x590&&cp<=0x10ff)||(cp>=0x1780&&cp<=0x18af)||(cp>=0xa980&&cp<=0xaaff)||(cp>=0x1100&&cp<=0x11ff)||(cp>=0x1a00&&cp<=0x1cff)||(cp>=0x11000&&cp<=0x11fff)||Character.getDirectionality(cp)==Character.DIRECTIONALITY_RIGHT_TO_LEFT||Character.getDirectionality(cp)==Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC)return true;}
    return false;
   }
   StaticLayout layout(String s){
@@ -582,18 +601,18 @@ final class PaperEditor {
    if(g.advance<=0||g.shown.isEmpty())return;
    if(g.image==null){
     int w=Math.min(4096,(int)Math.ceil(g.advance*80)+12);
-    Bitmap bitmap=Bitmap.createBitmap(w,124,Bitmap.Config.ARGB_8888);
+    Bitmap bitmap=Bitmap.createBitmap(w,224,Bitmap.Config.ARGB_8888);
     try{
      Canvas canvas=new Canvas(bitmap);
      if(l==null){
       float scale=Math.min(1,(w-12)/Math.max(1f,paint.measureText(g.shown)));
-      canvas.translate(6,90);canvas.scale(scale,1);canvas.drawText(g.shown,0,0,paint);
-     }else{canvas.translate(6-l.getLineLeft(0),90-l.getLineBaseline(0));l.draw(canvas);}
+      canvas.translate(6,148);canvas.scale(scale,1);canvas.drawText(g.shown,0,0,paint);
+     }else{canvas.translate(6-l.getLineLeft(0),148-l.getLineBaseline(0));l.draw(canvas);}
      g.image=LosslessFactory.createFromImage(pdf,bitmap);
     }finally{bitmap.recycle();}
    }
    stream.appendRawCommands("/Span << /ActualText <"+actual(raw)+"> >> BDC\n");
-   try{stream.drawImage(g.image,x-6*size/80,HEIGHT-top-size-34*size/80,g.image.getWidth()*size/80,124*size/80);}
+   try{stream.drawImage(g.image,x-6*size/80,HEIGHT-top-size-76*size/80,g.image.getWidth()*size/80,224*size/80);}
    finally{stream.appendRawCommands("EMC\n");}
   }
   void line(String value,float x,float top,float size)throws IOException{
@@ -632,7 +651,7 @@ final class PaperEditor {
   void text(String text,float size,boolean bold)throws IOException{
    float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();mark(MARGIN,y,WIDTH-MARGIN,y+10,"text:");y+=10;return;}
    for(String piece:wrap(text,INNER,size)){
-    if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);mark(MARGIN,y,WIDTH-MARGIN,y+step,"text:"+piece);y+=step;
+    if(y+step>HEIGHT-MARGIN)next();float left=MARGIN;if(shaped(piece)&&TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(piece,0,piece.length()))left+=Math.max(0,INNER-layout(piece).getLineWidth(0)*size/80);line(piece,left,y,size);mark(left,y,WIDTH-MARGIN,y+step,"text:"+piece);y+=step;
    }y+=6;
   }
   void image(Bitmap b)throws IOException{
@@ -880,7 +899,7 @@ final class PaperEditor {
   for(int i=0;i<blocks.length();i++){
    JSONObject block=blocks.getJSONObject(i);String text=block.getString("text");
    if(!id.equals(block.getString("block_id"))){base+=text.length()+1;continue;}
-   float x=nx*Renderer.WIDTH-Renderer.MARGIN;
+   float x=(nx-(float)hit.getJSONArray("rect").getDouble(0))*Renderer.WIDTH;
    if(sig.startsWith("table:")){
     String[] parts=sig.split(":",4);int start=Integer.parseInt(parts[1]);
     int p=text.startsWith("|")?1:0;String row=text.substring(p);
