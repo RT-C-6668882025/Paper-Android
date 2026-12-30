@@ -67,6 +67,7 @@ final class PaperEditor {
    Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1)
     .put("blocks",blocks).put("source_map",sources).put("pending_review",true).put("recognition_version",vid);
+   TextStructure.annotate(blocks,sources);
    synchronized(PaperEditor.class){d.publish(state);}return d;
   }
   static Document fromRecognition(File root,PaperStore store,String ws,String vid,int pg,String title,String value,PaperRecognition.Page page,int[] starts,int[] ends)throws Exception{
@@ -90,6 +91,7 @@ final class PaperEditor {
     blocks.put(item);offset=end+1;
    }
    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1).put("blocks",blocks).put("source_map",sources).put("pending_review",true).put("recognition_version",vid).put("recognition_page",pg);
+   TextStructure.annotate(blocks,sources);
    synchronized(PaperEditor.class){d.publish(state);}
    return d;
   }
@@ -1278,6 +1280,25 @@ final class PaperEditor {
   bottom.addView(next);
   LinearLayout zoom=h.box(0);zoom.setTag("zoom");zoom.setGravity(Gravity.CENTER);
   zoom.addView(h.zoomKey("−","缩小",()->sc.step(.8f)));zoom.addView(h.zoomKey("复位","适合宽度",()->sc.step(0)));zoom.addView(h.zoomKey("＋","放大",()->sc.step(1.25f)));bottom.addView(zoom);
+  if(pending&&state.has("recognition_version"))bottom.addView(h.action("结构",()->{
+   HashMap<String,Integer> dest=new HashMap<>();
+   for(int i=0;i<locations.length();i++){
+    JSONObject loc=locations.optJSONObject(i);
+    if(loc!=null&&!dest.containsKey(loc.optString("block_id")))dest.put(loc.optString("block_id"),loc.optInt("page",-1));
+   }
+   ArrayList<String> labels=new ArrayList<>();ArrayList<Integer> pages=new ArrayList<>();
+   for(int i=0;i<blocks.length();i++){
+    JSONObject b=blocks.optJSONObject(i);
+    if(b==null||!b.has("recognized_paragraph")||!b.optString("block_id").equals(b.optString("recognized_paragraph")))continue;
+    Integer target=dest.get(b.optString("block_id"));if(target==null||target<0||target>=count)continue;
+    String text=b.optString("text").trim();
+    if(text.codePointCount(0,text.length())>35)text=text.substring(0,text.offsetByCodePoints(0,35))+"…";
+    labels.add(("heading".equals(b.optString("recognized_role"))?"标题":"正文")+" · 原页 "+(b.optInt("original_page")+1)+"\n"+text);
+    pages.add(target);
+   }
+   if(labels.isEmpty()){h.msg("没有可定位的识别段落");return;}
+   new AlertDialog.Builder(h).setTitle("识别结构 · 点按跳到讲义页").setItems(labels.toArray(new String[0]),(q,k)->jump.accept(pages.get(k))).setNegativeButton("关闭",null).show();
+  }));
   if(!pending)bottom.addView(h.action("编辑",()->{try{
    int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==page){id=locations.getJSONObject(i).getString("block_id");break;}
    for(int i=0;id!=null&&i<blocks.length();i++){JSONObject b=blocks.getJSONObject(i);if(id.equals(b.getString("block_id")))break;pos+=b.getString("text").length()+1;}
