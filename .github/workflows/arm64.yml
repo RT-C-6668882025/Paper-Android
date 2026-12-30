@@ -30,11 +30,6 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
-      - name: Check configured relay availability
-        continue-on-error: true
-        run: |
-          curl -fsS --max-time 12 https://paper.wordrelay.dpdns.org:8445/health
-          curl -sS --max-time 12 -o /dev/null -w 'Empty schema response %{http_code}' -H 'Content-Type: application/json' -d '{"tools":[]}' https://paper.wordrelay.dpdns.org:8445/pair
       - name: Build and check compressed ARM64 release
         run: |
           set -euo pipefail

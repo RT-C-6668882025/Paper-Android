@@ -248,7 +248,6 @@ final class PaperIntake {
   if(enabled)h.expandedTools=false;
   h.footer.setVisibility(h.expandedTools&&!h.hidden?View.VISIBLE:View.GONE);
   h.header.setVisibility(enabled?View.GONE:View.VISIBLE);
-  if(h.shareButton!=null)h.shareButton.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(!enabled){
    button("识别文字",this::toggle,true);return;
   }
