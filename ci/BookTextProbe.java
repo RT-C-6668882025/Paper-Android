@@ -30,6 +30,22 @@ final class BookTextProbe {
   for(int i=0;i<2;i++)l.call("write_chunk",obj("upload_id","u","operation_id","part"+i,"index",i,"content","段"+i));
   String other=l.call("finish_document",obj("book","英语","title","分段","upload_id","u","count",2,"operation_id","finish")).getString("document_id");
   check(ro.call("read_text",obj("document_id",other)).getString("content").equals("段0段1"));
+  File testRoot=new File(new File(ctx.getFilesDir(),"composer"),"probe-"+java.util.UUID.randomUUID());
+  check(testRoot.mkdirs());
+  android.content.SharedPreferences grants=BookLink.grants(ctx);
+  check(grants.getAll().isEmpty());
+  try{
+   BookLink link=new BookLink();
+   grants.edit().putString("root",testRoot.getAbsolutePath()).putInt("book:英语",3).putInt("book:日语",1).apply();
+   JSONObject list=obj("name","list_books","arguments",obj());
+   check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==2);
+   Mcp.Library old=link.library(ctx,"英语");
+   deny(link.library(ctx,"日语"),"create_document",a.put("book","日语"));
+   grants.edit().remove("book:英语").apply();link.clear();
+   deny(old,"list_books",obj());
+   check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==1);
+   check(BookLink.tools(testRoot).length()>5);
+  }finally{grants.edit().clear().apply();testRoot.delete();}
   new Mcp(l).close();deny(l,"read_text",ref);
  }
 }

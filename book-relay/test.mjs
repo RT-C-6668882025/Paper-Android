@@ -4,13 +4,13 @@ import {createRelay} from './relay.mjs';
 import {randomUUID} from 'node:crypto';
 
 test('pair, poll, commit once, receipt, revoke',async t=>{
- const pairKey=randomUUID();
- const server=createRelay({pairKey,pollWait:10,timeout:1500});
+ const pairKey="";
+ const server=createRelay({pollWait:10,timeout:1500});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(()=>server.close());
  const req=(path,key,data)=>fetch('http://127.0.0.1:'+server.address().port+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify(data)});
  const tools=[{name:'create_document'}];
- assert.equal((await req('/pair','wrong',{tools})).status,403);
+ assert.equal((await req('/pair','',{tools:[]})).status,400);
  const {agentToken,deviceToken:d}=await (await req('/pair',pairKey,{tools})).json();
  const call=async(name,args)=> (await (await req('/mcp/'+agentToken,'',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).json()).result;
  assert.equal((await call('update_block',{})).isError,true);

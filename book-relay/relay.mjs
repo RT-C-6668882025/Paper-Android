@@ -27,11 +27,11 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
   if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,MCP-Protocol-Version');res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')}
   if(req.method==='OPTIONS')return send(res,204);
   const path=new URL(req.url,'http://relay').pathname;
-  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,persistent:!!dataFile});
+  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,devicePairing:!pairKey,persistent:!!dataFile});
   if(path==='/pair'&&req.method==='POST'){
-   if(!pairKey||req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
+   if(pairKey&&req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
    const {tools}=await body(req);
-   if(!Array.isArray(tools)||!tools.length||tools.length>allowed.size||tools.some(t=>!allowed.has(t.name)))return send(res,400,{error:'Invalid tools'});
+   if(JSON.stringify(tools||[]).length>16384||!Array.isArray(tools)||!tools.length||tools.length>allowed.size||tools.some(t=>!allowed.has(t.name)))return send(res,400,{error:'Invalid tools'});
    if(sessions.size>=maxSessions)return send(res,503,{error:'Pairing capacity reached'});
    const s=restore({tools:[...tools,receipt],agent:randomBytes(32).toString('hex'),device:randomBytes(32).toString('hex')});save();return send(res,200,{agentToken:s.agent,deviceToken:s.device});
   }
@@ -100,7 +100,5 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
- const pairKey=process.env.PAPER_PAIR_KEY;
- if(!pairKey||pairKey.length<32)throw Error('Set PAPER_PAIR_KEY (32+ random characters)');
- createRelay({pairKey,origins:(process.env.ALLOWED_ORIGINS||'').split(',').filter(Boolean),dataFile:process.env.PAPER_DATA_FILE||'./paper-data/books.json'}).listen(Number(process.env.PORT||8789),process.env.HOST||'127.0.0.1');
+ createRelay({origins:(process.env.ALLOWED_ORIGINS||'').split(',').filter(Boolean),dataFile:process.env.PAPER_DATA_FILE||'./paper-data/books.json'}).listen(Number(process.env.PORT||8789),process.env.HOST||'127.0.0.1');
 }

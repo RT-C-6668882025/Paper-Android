@@ -32,7 +32,7 @@ public class Home extends Chrome {
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
   super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
-  getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();
+  getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();BookLink.connect(this,null,false,false);
  }
  static final String OLD_EXCERPTS="SELECT b.block_id,b.revision FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND EXISTS(SELECT 1 FROM block_anchors a WHERE a.block_id=b.block_id) ORDER BY b.block_id";
  TreeMap<String,Long> excerptIds(android.database.sqlite.SQLiteDatabase db,String ws){
@@ -88,7 +88,7 @@ public class Home extends Chrome {
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.17",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.18",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   TextView add=action("＋",()->popup("添加",new String[]{"导入图片或 PDF","新建讲义"},i->{if(i==0)pick(2);else openComposer("新讲义","");}));
   add.setTextSize(25);add.setPadding(0,0,0,0);add.setContentDescription("导入或新建");top.addView(add,1,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -628,8 +628,7 @@ public class Home extends Chrome {
  Relay relay;
  TextView shareButton,selectionPreview;
  void stopShare(){
-  if(bookLink!=null){bookLink.close();bookLink=null;}
-  if(libraryActive&&mcp!=null)mcp.close();libraryActive=false;libraryWrite=false;
+
   documentGrant=false;  if(relay!=null){relay.close();relay=null;}
   if(mcp!=null){mcp.close();mcp=null;}
   if(shareButton!=null)shareButton.setText("MCP");
@@ -644,33 +643,19 @@ public class Home extends Chrome {
    .setNegativeButton("取消",null).show();
  }
  void remote(){remote(false);}
- void remote(boolean document){remote(document,null,false,null);}
- void remote(boolean document,File library,boolean write,String scope){
+ void remote(boolean document){
   LinearLayout l=box(1);EditText url=new EditText(this),key=new EditText(this);
   url.setHint("https://你的网关域名");url.setSingleLine();url.setText(prefs.getString("gateway",""));
   key.setHint("设备连接密钥");key.setSingleLine();key.setInputType(129);l.addView(url);l.addView(key);
   new AlertDialog.Builder(this).setTitle("连接私有 HTTPS 网关").setView(l)
    .setMessage("仅使用自己信任的 Paper 网关。密钥不保存在手机上。")
-   .setPositiveButton("连接",(d,i)->{String base=url.getText().toString().trim();if(!base.isEmpty()){if(library==null)connect(base,key.getText().toString().trim(),document);else startLibrary(library,write,base,key.getText().toString().trim(),scope);}})
+   .setPositiveButton("连接",(d,i)->{String base=url.getText().toString().trim();if(!base.isEmpty()){connect(base,key.getText().toString().trim(),document);}})
    .setNegativeButton("取消",null).show();
  }
  void showAccess(Mcp m){
   if(m!=mcp)return;
-  if(bookLink!=null){
-   BookLink link=bookLink;
-   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Book · "+link.lib.scope)
-    .setMessage(link.agent==null?"连接中…":"固定地址含访问凭证，请勿公开。停止后可按相同权限恢复。")
-    .setNegativeButton("停止共享",(d,i)->{if(mcp==m)stopShare();});
-   if(link.agent!=null)b.setPositiveButton("复制 MCP 地址",(d,i)->{
-    if(mcp!=m)return;
-    ClipData clip=ClipData.newPlainText("Paper MCP",link.base+"/mcp/"+link.agent);
-    if(Build.VERSION.SDK_INT>=24){PersistableBundle extras=new PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}
-    getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制");
-   }).setNeutralButton("解除配对",(d,i)->{if(mcp==m){stopShare();link.revoke();}});
-   b.show();return;
-  }
   String endpoint=relay==null?Mcp.URL:relay.base+"/mcp";
-  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(libraryActive?(libraryWrite?"知识库 · 可修改":"知识库 · 只读"):documentGrant?"已授权当前文档":"已共享第 "+(page+1)+" 页")
+  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(documentGrant?"已授权当前文档":"已共享第 "+(page+1)+" 页")
    .setMessage(endpoint+(relay==null?"\n\n使用 Bearer 令牌，仅限同设备客户端。":"\n\n请在客户端使用网关的独立访问令牌。"))
    .setPositiveButton("关闭窗口",null).setNegativeButton("停止共享",(d,i)->stopShare());
   if(relay==null)b.setNeutralButton("复制令牌",(d,i)->{
@@ -830,12 +815,38 @@ public class Home extends Chrome {
  }
  void knowledge(){new LibraryPanel().show();}
  void pendingLibrary(){msg("请返回识别页重新生成 PDF");}
- boolean libraryActive,libraryWrite;
- void libraryGrant(File dir){libraryGrant(dir,null);}
+
+ protected void onResume(){super.onResume();BookLink.visible=this;}
+ protected void onPause(){if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
+ void libraryGrant(File dir){
+  if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
+  new AlertDialog.Builder(this).setTitle("连接 AI").setMessage("配对后可复制固定 MCP 地址。默认所有 Book 私密。中继可见授权内容，连接期间会在后台运行。")
+   .setPositiveButton("连接",(d,i)->{
+    if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},872);
+    BookLink.connect(this,"https://paper.wordrelay.dpdns.org:8445",true,false);
+   }).setNeutralButton("Book 权限",(d,i)->libraryGrant(dir,null)).setNegativeButton("取消",null).show();
+ }
+ void aiPanel(String endpoint){
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("连接 AI").setMessage(AiConnectionService.status)
+   .setPositiveButton("复制 MCP 地址",(d,i)->{
+    ClipData clip=ClipData.newPlainText("Paper MCP",endpoint);PersistableBundle extras=new PersistableBundle();
+    extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
+    getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
+   }).setNeutralButton("Book 权限",(d,i)->libraryGrant(composerRoot(),null))
+   .setNegativeButton("解除配对",(d,i)->new AlertDialog.Builder(this).setMessage("解除后原地址失效，所有 Book 恢复私密。")
+    .setPositiveButton("解除配对",(x,j)->{
+     BookLink.grants(this).edit().clear().apply();AiConnectionService.resetGrants();
+     stopService(new Intent(this,AiConnectionService.class));BookLink.connect(this,null,false,true);
+    }).setNegativeButton("取消",null).show()).create();
+  AiConnectionService.Observer observer=event->{if(event.has("message"))dialog.setMessage(event.optString("message"));};
+  AiConnectionService.observer=observer;dialog.setOnDismissListener(d->{if(AiConnectionService.observer==observer)AiConnectionService.observer=null;});dialog.show();
+ }
  void libraryGrant(File dir,String scope){
-  if(mcp!=null){showAccess(mcp);return;}
+
   if(scope==null){
    try{TreeSet<String> names=PaperEditor.Document.libraryNames(dir);
+    if(dir.getAbsolutePath().equals(BookLink.grants(this).getString("root","")))
+     for(String key:BookLink.grants(this).getAll().keySet())if(key.startsWith("book:"))names.add(key.substring(5));
     ArrayList<String> options=new ArrayList<>(names);options.add("＋ 新 Book");
     popup("选择授权的 Book",options.toArray(new String[0]),i->{
      if(i<names.size())libraryGrant(dir,options.get(i));
@@ -843,63 +854,31 @@ public class Home extends Chrome {
     });
    }catch(Exception e){msg("读取失败");}return;
   }
-  if(mcp!=null){showAccess(mcp);return;}
-  new AlertDialog.Builder(this).setTitle("「"+scope+"」· 本次授权")
-   .setItems(new String[]{"私密 · 不共享","只读","每次编辑前询问","完全编辑"},(d,i)->{
-    libraryAsk=i==2;if(i>0)libraryRoute(dir,i>1,scope);
+
+
+  SharedPreferences p=BookLink.grants(this);
+  boolean same=dir.getAbsolutePath().equals(p.getString("root",""));
+  new AlertDialog.Builder(this).setTitle("「"+scope+"」· AI 权限")
+   .setSingleChoiceItems(BookLink.MODES,same?p.getInt("book:"+scope,0):0,(d,i)->{
+    if(!dir.equals(composerRoot()))return;
+    SharedPreferences.Editor e=p.edit();if(!same)e.clear();
+    e.putString("root",dir.getAbsolutePath());
+    if(i==0)e.remove("book:"+scope);else e.putInt("book:"+scope,i);
+    e.apply();AiConnectionService.resetGrants();d.dismiss();msg(scope+" · "+BookLink.MODES[i]);
    }).show();
  }
- boolean libraryAsk;
- BookLink bookLink;
- Mcp.Library bookLibrary(File dir,boolean write,String scope){
-  Mcp.Library l=new Mcp.Library(dir,write,getSharedPreferences("paper_library",MODE_PRIVATE),scope);
-  l.textApi.changed=()->runOnUiThread(()->{if(!l.revoked)refreshLibraries();});
-  if(write&&libraryAsk)l.textApi.approval=(summary,body)->{
+ boolean confirmBook(Mcp.Library l,String summary,String body)throws Exception{
    CountDownLatch done=new CountDownLatch(1);boolean[] yes={false};
    AlertDialog[] box={null};
    runOnUiThread(()->{
-    if(l.revoked||isFinishing()||done.getCount()==0){done.countDown();return;}
+    if(BookLink.visible!=this||l.revoked||isFinishing()||done.getCount()==0){done.countDown();return;}
     box[0]=new AlertDialog.Builder(this).setTitle(summary).setMessage(body)
      .setPositiveButton("仅允许这一次",(d,i)->yes[0]=true).setNegativeButton("拒绝",null)
      .setOnDismissListener(d->done.countDown()).show();
    });
    try{return done.await(90,TimeUnit.SECONDS)&&yes[0]&&!l.revoked;}
    finally{done.countDown();runOnUiThread(()->{if(box[0]!=null)box[0].dismiss();});}
-  };
-  return l;
- }
- void libraryRoute(File dir,boolean write,String scope){
-  new AlertDialog.Builder(this).setTitle("仅共享已入库内容 · 中继可见明文")
-   .setItems(new String[]{"WordTok 方式 · 固定 MCP 地址","本机 · 15 分钟","原远程网关 · 15 分钟"},(d,i)->{
-    if(i==1)startLibrary(dir,write,"","",scope);
-    else if(i==2)remote(false,dir,write,scope);
-    else try{
-     BookLink link=new BookLink(this,bookLibrary(dir,write,scope),!write?"read":libraryAsk?"ask":"edit");
-     LinearLayout panel=box(1);EditText url=new EditText(this),key=new EditText(this);
-     url.setHint("HTTPS 中继地址");url.setSingleLine();key.setHint("配对密钥");key.setInputType(129);
-     panel.addView(url);panel.addView(key);
-     boolean saved=link.keys.hasToken();
-     AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("「"+scope+"」"+(!write?"只读":libraryAsk?"逐次确认":"完全编辑"))
-      .setMessage("仅连接期间可访问。地址持有者可按上述权限操作。停止共享保留配对。")
-      .setPositiveButton(saved?"恢复连接":"配对",(x,j)->{
-       if(!dir.equals(composerRoot()))return;
-       stopShare();bookLink=link;mcp=link.m;libraryActive=true;libraryWrite=write;
-       link.start(url.getText().toString().trim(),key.getText().toString().trim());
-      }).setNegativeButton("取消",null);
-     if(!saved)dialog.setView(panel);
-     else dialog.setNeutralButton("忘记本机配对",(x,j)->{try{link.keys.clear();}catch(Exception e){msg("清除失败");}});
-     dialog.show();
-    }catch(Exception e){msg("无法打开配对");}
-   }).show();
- }
- void startLibrary(File dir,boolean write,String url,String key,String scope){
-  if(!dir.equals(composerRoot()))return;
-  stopShare();Mcp m=new Mcp(bookLibrary(dir,write,scope));mcp=m;libraryActive=true;libraryWrite=write;
-  Runnable ready=()->runOnUiThread(()->{if(mcp==m)showAccess(m);});
-  Runnable error=()->runOnUiThread(()->{if(mcp==m){stopShare();msg("连接失败，请检查网关或端口");}});
-  if(url.isEmpty())m.start(ready,error);
-  else try{relay=new Relay(url,key,m);prefs.edit().putString("gateway",url).apply();relay.start(ready,error);}catch(Exception e){error.run();}
-  new Handler(Looper.getMainLooper()).postDelayed(()->{if(mcp==m){stopShare();msg("知识库共享已到期");}},15*60*1000);
+
  }
  void reflowCopy(){
   if(copy==null||busy)return;
