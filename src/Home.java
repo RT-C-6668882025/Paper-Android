@@ -549,16 +549,16 @@ public class Home extends Chrome {
   LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);nav.setBackground(round(sheet(),24));narrow(l,nav,520,6);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
-  nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);pages.setPadding(0,0,0,0);pages.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");pages.setTypeface(Typeface.DEFAULT_BOLD);cell(nav,pages);nav.addView(next);
+  nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);pages.setPadding(0,0,0,0);pages.setMinHeight(dp(48));pages.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");pages.setTypeface(Typeface.DEFAULT_BOLD);cell(nav,pages);nav.addView(next);
   View split=new View(this);split.setBackgroundColor(gray());split.setAlpha(.24f);nav.addView(split,1,dp(20));
 
-  if(getResources().getConfiguration().screenWidthDp<355||getResources().getConfiguration().fontScale>1.3f){
-   nav.addView(glyph("more","缩放选项",false,()->popup("缩放",new String[]{"缩小","适合窗口","放大"},i->boardZoom(i==0?.8f:i==1?0f:1.25f))));
-  }else{
-  nav.addView(zoomKey("−","缩小",()->boardZoom(.8f)));nav.addView(zoomKey("复位","适合窗口",()->boardZoom(0)));nav.addView(zoomKey("＋","放大",()->boardZoom(1.25f)));}
+  nav.addView(glyph("minus","缩小",false,()->boardZoom(.8f)),dp(48),dp(48));
+  TextView fit=zoomKey("复位","适合窗口",()->boardZoom(0));fit.setSingleLine();fit.setAutoSizeTextTypeUniformWithConfiguration(12,18,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+  nav.addView(fit,dp(48),dp(48));
+  nav.addView(glyph("plus","放大",false,()->boardZoom(1.25f)),dp(48),dp(48));
   selectionPreview=label("",14);selectionPreview.setTextColor(blue());truncate(selectionPreview);selectionPreview.setVisibility(View.GONE);
   selectionPreview.setGravity(Gravity.CENTER_VERTICAL);selectionPreview.setMaxWidth(dp(280));selectionPreview.setPadding(0,0,dp(8),0);
-  nav.addView(selectionPreview,new LinearLayout.LayoutParams(0,dp(48),1));
+  narrow(l,selectionPreview,520,12);
   tools(l);
   LinearLayout recognitionBar=box(0);recognitionRow=recognitionBar;narrow(l,recognitionBar,520,8);intake.bar();
   work.execute(()->{
