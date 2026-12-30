@@ -90,6 +90,11 @@ final class PaperVision implements AutoCloseable {
   List<MatOfPoint> all=contours(mask,mat(),Imgproc.RETR_EXTERNAL);
   if(all.isEmpty())return null;
   MatOfPoint largest=Collections.max(all,Comparator.comparingDouble(c->Imgproc.contourArea(c)));
+  // The frame is not an observed page edge. A shadow often splits a full
+  // frame into two rectangles; perspective correction would discard text.
+  Rect bounds=Imgproc.boundingRect(largest);
+  if(bounds.x==0||bounds.y==0||bounds.x+bounds.width>=gray.cols()||
+      bounds.y+bounds.height>=gray.rows())return null;
   MatOfPoint2f shape=own(new MatOfPoint2f(largest.toArray())),poly=own(new MatOfPoint2f());
   Imgproc.approxPolyDP(shape,poly,Imgproc.arcLength(shape,true)*.02,true);
   Point[] pts=poly.toArray();
