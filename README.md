@@ -2,7 +2,7 @@
 
 Paper 是一个用于阅读、整理和编辑图文资料的 Android 应用。人可以在 PDF 上校对文字，Agent 可以通过 MCP 处理同一份文档的内容块。原件单独保留，方便回到原图核对。
 
-[构建记录](https://github.com/RT-C-6668882025/Paper-Android/actions) · [开发计划](DEVELOPMENT.md) · [界面设计](DESIGN.md)
+[构建记录](https://github.com/RT-C-6668882025/Paper-Android/actions) · [P2 功能与进度表](PROGRESS.md) · [开发计划](DEVELOPMENT.md) · [界面设计](DESIGN.md)
 
 ## 0.6.8 · 先校对，入库后编辑
 
