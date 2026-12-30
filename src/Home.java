@@ -75,12 +75,20 @@ public class Home extends Chrome {
  }
  TextView buildLabel;
  PageText pageText;
+ String chosenBook;
+ void newHandout(){openComposer("新讲义","");}
+ void searchShelf(){
+  LibraryPanel p=new LibraryPanel();p.show();
+  if(p.search!=null)p.search.post(()->{
+   if(p.search.isAttachedToWindow()){p.search.requestFocus();getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(p.search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}
+  });
+ }
  void home(){
   tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
-  LinearLayout top=box(0);TextView head=label("知识库",31);head.setAccessibilityHeading(true);truncate(head);cell(top,head);
+  LinearLayout top=box(0);TextView head=label("Paper",32);head.setLetterSpacing(-.025f);head.setAccessibilityHeading(true);truncate(head);cell(top,head);
   try{
    android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
    buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
@@ -88,8 +96,9 @@ public class Home extends Chrome {
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.19",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
-  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
+  top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.20",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1120,12);
+  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1120,18);fill(l,sc);
   refreshLibraries();
  }
  void refreshLibraries(){
@@ -98,38 +107,9 @@ public class Home extends Chrome {
   work.execute(()->{try{
    final org.json.JSONArray docs;synchronized(PaperEditor.class){docs=PaperEditor.Document.scan(dir,false);}
    SharedPreferences meta=getSharedPreferences("paper_library",MODE_PRIVATE);
-   TreeMap<String,Integer> groups=new TreeMap<>();
-   for(int i=0;i<docs.length();i++){
-    org.json.JSONObject doc=docs.getJSONObject(i);
-    if(doc.optBoolean("pending_review")||meta.getBoolean("organize:"+ws+":pdf-"+doc.optString("document_id")+":trash",false))continue;
-    String name=PaperEditor.Document.libraryName(doc);groups.put(name,groups.getOrDefault(name,0)+1);
-   }
-   runOnUiThread(()->{if(token!=version||current!=null)return;
-    list.removeAllViews();
-    LinearLayout quick=box(getResources().getConfiguration().screenWidthDp<345||getResources().getConfiguration().fontScale>1.35f?1:0);
-    TextView importButton=action("导入资料",()->pick(2)),create=action("新建讲义",()->openComposer("新讲义",""));
-    primary(importButton);touch(create,tint(),25);create.setTypeface(Typeface.DEFAULT_BOLD);
-    if(quick.getOrientation()==0){cell(quick,importButton);gap(quick,12);cell(quick,create);}
-    else{quick.addView(importButton,-1,-2);gap(quick,8);quick.addView(create,-1,-2);}
-    list.addView(quick,-1,-2);gap(list,22);
-    if(groups.isEmpty()){
-     LinearLayout empty=box(1);empty.setPadding(dp(12),dp(24),dp(12),dp(24));empty.setBackground(round(sheet(),20));
-     TextView title=label("还没有知识库",21);title.setGravity(Gravity.CENTER);empty.addView(title,-1,-2);
-     TextView desc=label("导入图片或 PDF，也可以新建讲义。核对内容后，给知识库命名并保存。",15);
-     desc.setTextColor(gray());desc.setLineSpacing(dp(3),1);desc.setGravity(Gravity.CENTER);empty.addView(desc,-1,-2);
-     list.addView(empty,-1,-2);return;
-    }
-    TextView summary=label(groups.size()+" 个知识库",14);summary.setTextColor(gray());summary.setPadding(dp(4),0,0,dp(9));list.addView(summary);
-    LinearLayout group=box(1);group.setBackground(round(sheet(),18));list.addView(group,-1,-2);
-    for(Map.Entry<String,Integer> entry:groups.entrySet()){
-     if(group.getChildCount()>0){View divider=new View(this);divider.setBackgroundColor(gray());divider.setAlpha(.18f);LinearLayout.LayoutParams sep=new LinearLayout.LayoutParams(-1,1);sep.setMarginStart(dp(68));group.addView(divider,sep);}
-     String name=entry.getKey();LinearLayout row=box(0);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(66));row.setPadding(dp(12),dp(6),dp(8),dp(6));touch(row,0,16);
-     TextView icon=glyph("folder","",false,()->{});icon.setClickable(false);icon.setFocusable(false);icon.setBackground(round(tint(),12));color(icon,blue());icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,dp(44),dp(44));
-     LinearLayout info=box(1);TextView title=label(name,17);title.setTypeface(Typeface.DEFAULT_BOLD);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(dp(12),dp(5),0,0);info.addView(title);
-     TextView amountLabel=label(entry.getValue()+" 份文档",14);amountLabel.setTextColor(gray());amountLabel.setPadding(dp(12),dp(2),0,dp(5));info.addView(amountLabel);cell(row,info);row.setFocusable(true);row.setContentDescription(name+"，"+entry.getValue()+" 份文档");
-     TextView amount=label("›",21);amount.setTextColor(gray());row.addView(amount);
-     row.setOnClickListener(v->{LibraryPanel panel=new LibraryPanel();panel.libraryName=name;panel.show();});group.addView(row,-1,-2);
-    }
+   runOnUiThread(()->{
+    if(token!=version||current!=null||!ws.equals(intake.workspace()))return;
+    new Shelf(this,ws,meta,docs).render();
    });
   }catch(Exception error){runOnUiThread(()->{if(token==version)msg("无法读取知识库");});}});
  }
@@ -266,7 +246,7 @@ public class Home extends Chrome {
     if(i==0)newFolder();else if(i==1){dialog.dismiss();pickBatch();}else if(i==2)libraryGrant(composerRoot(),libraryName);else {dialog.dismiss();backupMenu();}
    })));layout.addView(top);
 
-   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(sheet(),16));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
+   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(surface(),28));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
    LinearLayout options=box(0);filter=action("全部",()->popup("查看",filters,i->{mode=i;folder="";checked.clear();order=i==2?3:0;refresh();}));
    truncate(filter);cell(options,filter);sort=action("排序",()->popup("排序",orders,i->{order=i;refresh();}));options.addView(sort);layout.addView(options);
    ScrollView sc=new ScrollView(Home.this);rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(layout,sc);
@@ -277,7 +257,7 @@ public class Home extends Chrome {
     public void afterTextChanged(android.text.Editable s){checked.clear();refresh();}
    });
    dialog.setOnDismissListener(q->{if(current==null)refreshLibraries();});dialog.setContentView(layout);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-   dialog.show();dialog.getWindow().setLayout(-1,-1);refresh();
+   dialog.show();dialog.getWindow().setLayout(-1,-1);refresh();appear(layout,false);
   }
   void newFolder(){
    prompt("新建文件夹","",s->{
@@ -428,12 +408,17 @@ public class Home extends Chrome {
  LinearLayout header,footer;
  View pageBar,recognitionRow;
  boolean tabletReviewAvailable(){android.content.res.Configuration c=getResources().getConfiguration();return tabletReviewPane!=null&&c.smallestScreenWidthDp>=600&&c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=720;}
- void setTabletReviewVisible(){if(pageText!=null)pageText.sync();if(tabletReviewPane!=null)tabletReviewPane.setVisibility(tabletReviewOpen&&!hidden&&tabletReviewAvailable()?View.VISIBLE:View.GONE);}
- @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);if(pageText!=null)pageText.resize();setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
+ void setTabletReviewVisible(){if(pageText!=null)pageText.sync();if(tabletReviewPane!=null){boolean show=tabletReviewOpen&&!hidden&&tabletReviewAvailable();boolean enter=show&&tabletReviewPane.getVisibility()!=View.VISIBLE;tabletReviewPane.setVisibility(show?View.VISIBLE:View.GONE);if(enter)appear(tabletReviewPane,false);}}
+ @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);if(current==null&&list!=null)refreshLibraries();if(pageText!=null)pageText.resize();setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
  void closeTabletReview(){tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;setTabletReviewVisible();}
 
  int zoomPage=-1;
  void toggleBars(){
+  if(motion()&&header.getParent() instanceof ViewGroup){
+   android.transition.Fade fade=new android.transition.Fade();fade.setDuration(hidden?185:125);
+   fade.addTarget(header);fade.addTarget(pageBar);fade.addTarget(footer);if(recognitionRow!=null)fade.addTarget(recognitionRow);
+   android.transition.TransitionManager.beginDelayedTransition((ViewGroup)header.getParent(),fade);
+  }
   hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
   header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
  }
@@ -546,7 +531,7 @@ public class Home extends Chrome {
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
   pageText=new PageText(this);readerRow.addView(pageText);
   tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
-  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);nav.setBackground(round(sheet(),24));narrow(l,nav,520,6);
+  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);nav.setBackground(round(surface(),26));narrow(l,nav,520,6);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);pages.setPadding(0,0,0,0);pages.setMinHeight(dp(48));pages.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");pages.setTypeface(Typeface.DEFAULT_BOLD);cell(nav,pages);nav.addView(next);

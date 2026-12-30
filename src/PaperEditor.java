@@ -860,7 +860,7 @@ final class PaperEditor {
    String[] labelsMenu=actions.keySet().toArray(new String[0]);
    commands.addView(h.glyph("more","更多讲义操作",false,()->h.popup("讲义",labelsMenu,i->actions.get(labelsMenu[i]).run())));
    top.addView(h.action("保存",save));
-   dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   dialog.setContentView(shell);dialog.setOnDismissListener(x->{pendingImage.remove(h);pendingMarkdown.remove(h);try{if(!edit.getText().toString().equals(d.markdown()))d.saveDraft(revision[0],edit.getText().toString());}catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}if(!jumping[0]&&done!=null)done.run();});dialog.show();dialog.getWindow().setLayout(-1,-1);h.appear(shell,false);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   }catch(Exception e){Toast.makeText(h,"编辑器无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
  static final class InkCanvas extends View {
@@ -1022,7 +1022,7 @@ final class PaperEditor {
   Window w=win.getWindow();w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   w.setStatusBarColor(h.sheet());w.setNavigationBarColor(h.sheet());
   w.getDecorView().setSystemUiVisibility(h.dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  win.setCanceledOnTouchOutside(false);win.show();w.setLayout(-1,-1);return win;
+  win.setCanceledOnTouchOutside(false);win.show();w.setLayout(-1,-1);h.appear(body,false);return win;
  }
  // The PDF remains the only visible document. EditText is the IME connection.
  static void inline(Home h,Document d,JSONObject state,int pos,Dialog win,int page,LinkedEdit callback,ImageView image,ScrollView sc,LinearLayout nav,LinearLayout bottom,LinearLayout body,JSONArray locations,View.OnTouchListener restore)throws Exception{
@@ -1228,13 +1228,13 @@ final class PaperEditor {
   }
 
   LinearLayout body=h.box(1);body.setBackgroundColor(h.bg());
-  LinearLayout nav=h.box(0);nav.setBackgroundColor(h.sheet());nav.setMinimumHeight(h.dp(54));body.addView(nav,-1,-2);h.limitWidth(nav,720);
+  LinearLayout nav=h.box(0);nav.setBackgroundColor(h.bg());nav.setMinimumHeight(h.dp(54));body.addView(nav,-1,-2);h.limitWidth(nav,720);
 
   ImageView image=new ImageView(h);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
   PaperZoom sc=new PaperZoom(h,image);h.fill(body,sc);
   boolean pending=state.optBoolean("pending_review");
   image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
-  LinearLayout bottom=h.box(0);bottom.setBackgroundColor(h.sheet());bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);
+  LinearLayout bottom=h.box(0);bottom.setBackground(h.round(h.surface(),26));bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);
   Dialog dialog=full(h,body);
   dialog.setOnDismissListener(q->{if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);bitmap.recycle();});
   nav.addView(h.glyph("back","返回",false,dialog::dismiss));

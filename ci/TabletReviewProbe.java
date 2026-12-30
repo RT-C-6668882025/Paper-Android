@@ -23,7 +23,11 @@ final class TabletReviewProbe {
  static void run(Probe p,Context ctx)throws Exception{
   File raw=File.createTempFile("paper-tablet-",".pdf",ctx.getCacheDir());IntegrationProbe.fixture(raw);Home h=IntegrationProbe.activity(p,ctx);
   try{
-   p.runOnMainSync(()->{h.setRequestedOrientation(0);h.open(Uri.fromFile(raw));});
+   p.runOnMainSync(()->{h.setRequestedOrientation(0);});
+   IntegrationProbe.await(p,()->h.list!=null&&h.list.getChildCount()>0,"tablet library");
+   Thread.sleep(650);
+   AppearanceProbe.screenshot(p,"TABLET_SHELF");
+   p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&h.tabletReviewAvailable()&&!h.busy,"tablet landscape ready");
    p.runOnMainSync(()->h.intake.toggle());
    IntegrationProbe.await(p,()->h.intake.recognized!=null&&h.intake.recognizedPage==0,"tablet native recognition");
