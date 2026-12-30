@@ -209,29 +209,52 @@ final class PageText extends LinearLayout {
  void generatePdf(){
   if(writing)return;
   if(h.count<=1){generateOne();return;}
-  h.popup("生成 PDF",new String[]{"当前页","全部 "+h.count+" 页","指定页码范围"},i->{
+  h.popup("生成 PDF",new String[]{"当前页","全部 "+h.count+" 页","自选页码"},i->{
    if(i==0){generateOne();return;}
-   if(i==1){generateRange(0,h.count-1);return;}
-   EditText input=new EditText(h);input.setSingleLine();input.setHint("例如 2-5");input.setText("1-"+h.count);
-   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(h).setTitle("选择页码范围").setView(input).setPositiveButton("生成",null).setNegativeButton("取消",null).show();
+   if(i==1){generatePages(parsePages("1-"+h.count,h.count));return;}
+   EditText input=new EditText(h);input.setSingleLine();input.setHint("例如 1、3、5-7");
+   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(h).setTitle("自选页码（按原页顺序）").setView(input).setPositiveButton("生成",null).setNegativeButton("取消",null).show();
    dialog.getButton(-1).setOnClickListener(v->{try{
-    int[] range=parseRange(input.getText().toString(),h.count);dialog.dismiss();generateRange(range[0],range[1]);
-   }catch(IllegalArgumentException bad){input.setError("请输入 1 至 "+h.count+" 之间的连续页码");}});
+    int[] pages=parsePages(input.getText().toString(),h.count);dialog.dismiss();generatePages(pages);
+   }catch(IllegalArgumentException bad){input.setError("请输入 1 至 "+h.count+" 之间的页码，如 1、3-5");}});
   });
  }
- static int[] parseRange(String raw,int count){
-  String[] parts=raw.trim().replace(" ","").split("[-–—至]",-1);
-  if(parts.length>2)throw new IllegalArgumentException();
-  int a=Integer.parseInt(parts[0]),b=Integer.parseInt(parts[parts.length-1]);
-  if(a<1||a>b||b>count)throw new IllegalArgumentException();return new int[]{a-1,b-1};
+ static int[] parsePages(String raw,int count){
+  if(count<1)throw new IllegalArgumentException();
+  BitSet selected=new BitSet();
+  for(String part:raw.replace('　',' ').split("[,，、;；]",-1)){
+   String[] ends=part.trim().split("[-–—至~～－]",-1);
+   if(ends.length>2)throw new IllegalArgumentException();
+   for(String end:ends)if(!end.trim().matches("[0-9０-９]+"))throw new IllegalArgumentException();
+   int a=Integer.parseInt(ends[0].trim()),b=Integer.parseInt(ends[ends.length-1].trim());
+   if(a<1||a>b||b>count)throw new IllegalArgumentException();
+   selected.set(a-1,b);
+  }
+  int[] pages=new int[selected.cardinality()];
+  int i=0;
+  for(int p=selected.nextSetBit(0);p>=0;p=selected.nextSetBit(p+1))pages[i++]=p;
+  return pages;
  }
- void generateRange(int first,int last){
+ static String pageLabel(int[] pages){
+  StringBuilder label=new StringBuilder();
+  for(int i=0;i<pages.length;i++){
+   int start=pages[i];
+   while(i+1<pages.length&&pages[i+1]==pages[i]+1)i++;
+   if(label.length()>0)label.append("、");
+   label.append(start+1);
+   if(pages[i]!=start)label.append("–").append(pages[i]+1);
+   if(label.length()>36)return "自选 "+pages.length+" 页";
+  }
+  return label+" 页";
+ }
+ void generatePages(int[] pages){
+  int first=pages[0],last=pages[pages.length-1];
   if(writing||h.pageText!=this)return;
   if(first==last&&first==h.page){generateOne();return;}
   if(h.intake.batchRunning||h.intake.loading||data!=h.intake.recognized||!field.isEnabled()){h.msg("请先等待识别完成");return;}
   String ws=h.intake.workspaceId,vid=h.intake.versionId;
   int token=h.version;
-  String label=h.title+" · "+(first+1)+"–"+(last+1)+" 页";
+  String label=h.title+" · "+pageLabel(pages);
   persist();writing=true;
   android.app.AlertDialog progress=new android.app.AlertDialog.Builder(h).setTitle("合并生成 PDF").setMessage("准备识别…").setNegativeButton("停止",null).setCancelable(false).show();
   java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
@@ -247,9 +270,10 @@ final class PageText extends LinearLayout {
     ArrayList<String> empty=new ArrayList<>();
     try(android.graphics.pdf.PdfRenderer pdf=h.reader(file);com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(file)){
      if(!doc.getCurrentAccessPermission().canExtractContent())throw new java.io.IOException("文件不允许提取文字");
-     for(pg=first;pg<=last;pg++){
+     for(int index=0;index<pages.length;index++){
+      pg=pages[index];int ordinal=index+1;
       if(cancel.get()||h.version!=token)throw new java.io.IOException("已停止");
-      int p=pg;h.runOnUiThread(()->{if(!cancel.get())progress.setMessage("第 "+(p+1)+" 页  ·  "+(p-first+1)+" / "+(last-first+1));});
+      int p=pg;h.runOnUiThread(()->{if(!cancel.get())progress.setMessage("第 "+(p+1)+" 页  ·  "+ordinal+" / "+pages.length);});
       JSONArray layout=PaperRecognitionBatch.ensureLayout(store,vid,pg,pdf,doc,file);
       ArrayList<JSONObject> lines=new ArrayList<>();StringBuilder base=new StringBuilder();JSONArray positions=new JSONArray();
       for(int j=0;j<layout.length();j++){
@@ -283,6 +307,7 @@ final class PageText extends LinearLayout {
      }
     }
     if(cancel.get()||token!=h.version)throw new java.io.IOException("已停止");
+    pg=last+1;
     if(blocks.length()==0)throw new java.io.IOException("没有可生成的文字");
     h.runOnUiThread(()->{progress.getButton(-2).setEnabled(false);progress.setMessage("正在合并排版…");});
     PaperEditor.Document result=PaperEditor.Document.previewPages(h.composerRoot(ws),ws,vid,label,blocks,sources);
