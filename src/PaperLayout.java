@@ -94,10 +94,10 @@ final class PaperLayout {
   // whitespace, independent text on both sides and overlapping vertical extents.
   if(rows.size()<3)return -1;
   float height=medianWidth(rows),requiredGap=Math.max(.05f,height*2.0f);
-  int bestScore=0;float best=-1;
+  float bestScore=0,best=-1;
   for(int k=20;k<=80;k+=2){
    float split=k/100f;int left=0,right=0,paired=0,blocked=0;
-   float lt=1,lb=0,rt=1,rb=0;
+   float lt=1,lb=0,rt=1,rb=0;int soloLeft=0,soloRight=0;float margin=0;
    for(Row row:rows){
     boolean l=false,r=false,c=false;float le=0,rs=1;
     for(PaperRecognition.Word w:row.words){
@@ -107,12 +107,15 @@ final class PaperLayout {
     }
     if(l){left++;lt=Math.min(lt,row.bounds.top);lb=Math.max(lb,row.bounds.bottom);}
     if(r){right++;rt=Math.min(rt,row.bounds.top);rb=Math.max(rb,row.bounds.bottom);}
-    if(l&&r&&!c&&rs-le>=requiredGap&&split-le>=requiredGap*.25&&rs-split>=requiredGap*.25)paired++;
+    if(!c&&l&&!r&&split-le>=requiredGap*.35f)soloLeft++;
+    if(!c&&!l&&r&&rs-split>=requiredGap*.35f)soloRight++;
+    if(l&&r&&!c&&rs-le>=requiredGap&&split-le>=requiredGap*.25&&rs-split>=requiredGap*.25){paired++;margin+=Math.min(rs-split,split-le);}
     else if(c||(l&&r))blocked++;
    }
    float overlap=Math.min(lb,rb)-Math.max(lt,rt);
-   if(left<3||right<3||paired<2||overlap<height*1.4f||blocked>Math.max(2,paired/2))continue;
-   int score=4*paired+Math.min(left,right)-3*blocked;
+   boolean staggered=soloLeft>=4&&soloRight>=4&&blocked==0&&overlap>height*4;
+   if(left<3||right<3||(paired<2&&!staggered)||overlap<height*1.4f||blocked>Math.max(2,paired/2))continue;
+   float score=4*paired+Math.min(left,right)-3*blocked+margin/Math.max(1,paired)-.01f*Math.abs(.5f-split);
    if(score>bestScore){bestScore=score;best=split;}
   }
   return best;
@@ -269,3 +272,4 @@ final class PaperLayout {
   return new Analysis(reading,lines,paragraphs(ordered),detect(bitmap,rotation,reading,warnings),warnings);
  }
 }
+

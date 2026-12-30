@@ -120,19 +120,25 @@ final class PaperIntake {
   bar();h.board.invalidate();
  }
  String selectionText(List<PaperRecognition.Word> words,PaperRecognition.Page snapshot){
-  Map<String,Integer> paragraphs=new HashMap<>();
-  if(snapshot!=null)for(int i=0;i<snapshot.paragraphs.size();i++)
-   for(String id:snapshot.paragraphs.get(i).wordIds)paragraphs.put(id,i);
+  Map<String,Integer> lines=new HashMap<>();
+  if(snapshot!=null)for(int i=0;i<snapshot.lines.size();i++)
+   for(String id:snapshot.lines.get(i).wordIds)lines.put(id,i);
   Integer prev=null;StringBuilder out=new StringBuilder();
   for(PaperRecognition.Word w:words){
-   Integer group=paragraphs.get(w.id);
-   if(prev!=null&&group!=null&&!prev.equals(group))out.append("\n\n");
-   appendWord(out,w.text);prev=group;
+   Integer line=lines.get(w.id);
+   if(prev!=null&&line!=null&&!prev.equals(line))out.append('\n');
+   appendWord(out,w.text);prev=line;
   }
   return out.toString();
  }
+ String selectedText(){
+  if(h.pageText!=null&&h.pageText.data==recognized){
+   String edited=h.pageText.selectedWords(span);if(edited!=null)return edited;
+  }
+  return selectionText(span,recognized);
+ }
  void sendText(){
-  String text=selectionText(span,recognized);
+  String text=selectedText();
   if(text.isEmpty()){h.msg("选区没有文字");return;}
   android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,text);
   h.startActivity(android.content.Intent.createChooser(i,"发送选中文字到 AI 或其他应用"));
@@ -185,7 +191,7 @@ final class PaperIntake {
  void range(float ax,float ay,float bx,float by){
   PaperRecognition.Word a=nearest(ax,ay,true),b=nearest(bx,by,true);
   if(a!=null&&b!=null){
-   span=recognized.range(a.id,b.id);showText();h.board.invalidate();
+   span=recognized.range(a.id,b.id);if(h.pageText!=null)h.pageText.queueSync();showText();h.board.invalidate();
   }
  }
  boolean adjust(android.view.MotionEvent e,Board b){
@@ -214,7 +220,7 @@ final class PaperIntake {
     span=recognized.range(fixed.id,next.id);
     handle=span.get(0).id.equals(fixed.id)?2:1;
     b.lensX=b.page.left+xx*b.page.width();b.lensY=b.page.top+yy*b.page.height();
-    showText();b.invalidate();
+    if(h.pageText!=null)h.pageText.queueSync();showText();b.invalidate();
    }
   }
   if(k==1||k==3){handle=0;bar();b.invalidate();}
@@ -230,9 +236,7 @@ final class PaperIntake {
   s.append(word);
  }
  void copySelection(){
-  StringBuilder text=new StringBuilder();
-  for(PaperRecognition.Word w:span){appendWord(text,w.text);}
-  String value=selectionText(span,recognized);
+  String value=selectedText();
   if(value.isEmpty()){h.msg("请先选择文字");return;}
   h.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Paper",value));h.msg("已复制");
  }
