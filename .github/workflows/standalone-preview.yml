@@ -49,7 +49,7 @@ jobs:
           "$BT/aapt" dump badging "$out" > badging.txt
           grep -F "package: name='studio.paper.workspace.preview016' versionCode='26' versionName='0.6.16'" badging.txt
           grep -F "launchable-activity: name='studio.paper.workspace.Home'" badging.txt
-          grep -F "application-label:'纸页试用'" badging.txt
+          grep -F "application-label:'纸页 0.6.16'" badging.txt
           sha256sum "$out" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
