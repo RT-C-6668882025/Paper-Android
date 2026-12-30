@@ -29,19 +29,21 @@ class PaperRecognition{
  }
 }
 class Check{
-"""+image[image.index(' static boolean faded('):image.index(' private static Bitmap shadowNormalize')]+page[page.index(' static int[] parseRange('):page.index(' void generateRange(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
+"""+image[image.index(' static boolean faded('):image.index(' private static Bitmap shadowNormalize')]+page[page.index(' static int[] parsePages('):page.index(' void generatePages(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
  static void eq(String a,String b){if(!a.equals(b))throw new AssertionError(a+" != "+b);}
  public static void main(String[] args){
-  for(String raw:new String[]{"1-4","1至4","1 – 4","1—4"})if(!Arrays.equals(parseRange(raw,4),new int[]{0,3}))throw new AssertionError(raw);
-  if(!Arrays.equals(parseRange("3",5),new int[]{2,2}))throw new AssertionError();
-  for(String raw:new String[]{"","0","4-3","2-6","1-2-3","-2","3-","a","9999999999999"})try{parseRange(raw,5);throw new AssertionError(raw);}catch(IllegalArgumentException ok){}
+  for(String raw:new String[]{"1-4","1至4","1 – 4","1—4"})if(!Arrays.equals(parsePages(raw,4),new int[]{0,1,2,3}))throw new AssertionError(raw);
+  if(!Arrays.equals(parsePages("3",5),new int[]{2}))throw new AssertionError();
+  if(!Arrays.equals(parsePages("５－７，1、３; 5 至 6；3",20),new int[]{0,2,4,5,6}))throw new AssertionError();
+  if(!pageLabel(parsePages("7,1-2,2～4",10)).equals("1–4、7 页"))throw new AssertionError();
+  for(String raw:new String[]{"1 2","1,,3","2、","","0","4-3","2-6","1-2-3","-2","3-","a","9999999999999"})try{parsePages(raw,5);throw new AssertionError(raw);}catch(IllegalArgumentException ok){}
   if(faded(240,242)||faded(10,242)||!faded(160,228)||faded(35,110))throw new AssertionError();
   for(int low=96;low<=200;low++){
    int prev=-1;
    for(int i=0;i<256;i++){int y=stretch(i,low,225);if(y<prev||y>255||y<0)throw new AssertionError();prev=y;}
    if(stretch(225,low,225)-stretch(low,low,225)<=225-low)throw new AssertionError();
   }
-  System.out.println("PASS: 14 range cases, 4 contrast gates, 105 monotonic tone curves");
+  System.out.println("PASS: 19 page selection cases, 4 contrast gates, 105 monotonic tone curves");
   eq(clean("3.14"),"3.14");eq(clean("24.give up放弃"),"24. give up 放弃");
   eq(clean("他说Hello"),"他说 Hello");eq(clean("25 . give back"),"25. give back");
   for(int mode=0;mode<3;mode++)for(int seed=0;seed<20;seed++){
