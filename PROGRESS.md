@@ -2,6 +2,8 @@
 
 ## 0.6.16 · 外部 Agent 生成文字
 
+[Android #76](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/52746064477) 构建、网关、API 29/33/36 模拟器通过。独立中继 Node 测试通过，含超时重连丢弃旧请求。尚未部署到公网或联测真实 Agent。
+
 首页更多 → 连接 AI → 选择或新建 Book → 只读、每次编辑前询问或完全编辑。默认私密。仅共享所选 Book 的已入库内容，不开放草稿、回收站和其他库。选择 WordTok 方式需单独部署 [中继](book-relay/README.md)，也保留本机和原网关。外部模型生成文字，Paper 保存 PDF 和 Markdown 原文，暂不解析 Markdown 样式。笔记功能二次加工后置。
 
 

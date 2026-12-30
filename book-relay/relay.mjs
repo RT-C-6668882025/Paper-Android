@@ -39,6 +39,19 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
    const s=devices.get((req.headers.authorization||'').replace(/^Bearer /,''));if(!s)return send(res,401,{error:'Pairing revoked'});
    if(path==='/device/close'&&req.method==='POST'){drop(s);return send(res,200,{})}
    if(path==='/device/poll'&&req.method==='GET'){
+    // Never deliver an expired queue when the phone comes online again.
+    if(Date.now()-s.lastSeen>offlineAfter){
+     let changed=false;
+     for(const [id,r] of s.records){
+      if(['pending','running'].includes(r.status)){
+       r.dataChanged=r.status==='pending'?false:'unknown';
+       r.status='failed';r.error='连接过期，请检查文档后再提交';r.updated=Date.now();
+       delete r.arguments;wake(s,id,view(r));changed=true;
+      }
+      if(!MUTATIONS.has(r.name)||r.name==='write_chunk')s.records.delete(id);
+     }
+     if(changed)save();
+    }
     s.lastSeen=Date.now();if(![...s.records.values()].some(r=>['pending','running'].includes(r.status)&&Date.now()-(r.delivered||0)>=deliveryLease))await new Promise(r=>setTimeout(r,pollWait));
     if(!sessions.has(s.agent))return send(res,401,{error:'Pairing revoked'});
     const now=Date.now(),rows=[];for(const r of s.records.values()){if(rows.length>=1)break;if(['pending','running'].includes(r.status)&&now-(r.delivered||0)>=deliveryLease){r.status='running';r.delivered=now;r.updated=now;rows.push({id:r.id,name:r.name,arguments:r.arguments})}}
@@ -48,6 +61,7 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
     const data=await body(req),r=s.records.get(data.id);if(!r)return send(res,404,{error:'Unknown operation'});
     if(['succeeded','failed'].includes(r.status))return send(res,200,{accepted:true});
     if(!Object.hasOwn(data,'result')&&typeof data.error!=='string')return send(res,400,{error:'Missing result'});
+    s.lastSeen=Date.now();
     if(data.result?.status==='conflict'){data.error='revision conflict';data.data_changed=false}
     r.status=typeof data.error==='string'?'failed':'succeeded';r.updated=Date.now();if(r.status==='failed'){r.error=data.error;r.dataChanged=typeof data.data_changed==='boolean'?data.data_changed:'unknown'}else r.result=data.result;delete r.arguments;save();wake(s,r.id,view(r));return send(res,200,{accepted:true});
    }

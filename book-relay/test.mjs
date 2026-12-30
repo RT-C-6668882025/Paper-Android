@@ -30,3 +30,19 @@ test('pair, poll, commit once, receipt, revoke',async t=>{
  await req('/device/close',d,{});
  assert.equal((await req('/mcp/'+agentToken,'',{})).status,404);
 });
+
+test('expired requests are not delivered on reconnect',async t=>{
+ const pairKey=randomUUID();
+ const server=createRelay({pairKey,pollWait:1,timeout:30,offlineAfter:150});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(()=>server.close());
+ const req=async(path,key,data)=>(await fetch('http://127.0.0.1:'+server.address().port+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)})).json();
+ const {deviceToken:d,agentToken:a}=await req('/pair',pairKey,{tools:[{name:'create_document'}]});
+ const call=async(name,args)=>(await req('/mcp/'+a,'',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).result.structuredContent;
+ await req('/device/poll',d);
+ const id=randomUUID();
+ assert.equal((await call('create_document',{operation_id:id,content:'old'})).status,'pending');
+ await new Promise(r=>setTimeout(r,200));
+ assert.deepEqual(await req('/device/poll',d),[]);
+ assert.equal((await call('get_operation_result',{request_id:id})).data_changed,false);
+});
