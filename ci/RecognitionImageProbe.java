@@ -25,6 +25,7 @@ final class RecognitionImageProbe {
   Matrix matrix=new Matrix();require(matrix.setPolyToPoly(new float[]{0,0,600,0,600,800,0,800},0,destination,0,4),"fixture homography");
   new Canvas(photo).drawBitmap(paper,matrix,new Paint(Paint.FILTER_BITMAP_FLAG));
   try{
+   PaperRegions.infer(paper,0); // offline smoke test including output decoding
    require(!PaperImage.valid(new float[]{0,0,1,1,1,0,0,1}),"reject crossing quadrilateral");
    require(PaperImage.detectPaperQuad(paper)==null,"no guessed perspective on white crop");
    float[] detected=PaperImage.detectPaperQuad(photo);require(detected!=null,"observable bright paper quad not detected");

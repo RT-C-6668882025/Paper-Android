@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 final class PaperRecognition {
  static final class Word {
   final String id,text,engine;
-  String sourceBlock="";
+  String sourceBlock="",sourceLine="";
   final RectF rect;
   final float confidence;
   final int order;
@@ -63,7 +63,7 @@ final class PaperRecognition {
   Page(int page,int rotation,float x,float y,float w,float h,PaperLayout.Analysis layout,List<String> warnings,float[] transform,String preprocess){
    this.index=page;this.rotation=rotation;cropX=x;cropY=y;cropWidth=w;cropHeight=h;
    List<Word> ordered=new ArrayList<>();
-   for(Word word:layout.readingOrder){ordered.add(new Word(word.id,word.text,word.engine,word.rect,word.confidence,ordered.size(),word.polygon));ordered.get(ordered.size()-1).sourceBlock=word.sourceBlock;}
+   for(Word word:layout.readingOrder){ordered.add(new Word(word.id,word.text,word.engine,word.rect,word.confidence,ordered.size(),word.polygon));ordered.get(ordered.size()-1).sourceBlock=word.sourceBlock;ordered.get(ordered.size()-1).sourceLine=word.sourceLine;}
    words=Collections.unmodifiableList(ordered);lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
    ArrayList<String> all=new ArrayList<>(warnings);all.addAll(layout.warnings);
    this.warnings=Collections.unmodifiableList(all);
@@ -232,13 +232,17 @@ final class PaperRecognition {
   final List<Word> output=new ArrayList<>();
   final float width,height;
   final int page;
-  int paragraph;
+  int paragraph,lineNumber;
+  @Override protected void writeLineSeparator()throws IOException{
+   super.writeLineSeparator();lineNumber++;
+  }
   @Override protected void writeParagraphStart()throws IOException{
    super.writeParagraphStart();
    paragraph++;
   }
   void appendWord(Word w){
    if(w==null)return;
+   w.sourceLine="pdf:"+paragraph+":"+lineNumber;
    if(paragraph>0)w.sourceBlock="pdf:"+paragraph;
    output.add(w);
   }
@@ -334,12 +338,16 @@ final class PaperRecognition {
    int number=0;
    for(Text.TextBlock block:result.getTextBlocks()){
     int start=out.size();
-    for(Text.Line line:block.getLines())for(Text.Element e:line.getElements()){
+    for(Text.Line line:block.getLines()){
+     int first=out.size();
+     for(Text.Element e:line.getElements()){
     // Use model-provided symbol regions for Han where possible; do not guess equal-width boxes.
     if(!e.getSymbols().isEmpty()&&han(e.getText().isEmpty()?0:e.getText().codePointAt(0))){
      for(Text.Symbol s:e.getSymbols())addOcr(out,s.getText(),s.getBoundingBox(),s.getCornerPoints(),s.getConfidence(),rotated,input,page,rotation,extraRotation,name);
     }else addOcr(out,e.getText(),e.getBoundingBox(),e.getCornerPoints(),e.getConfidence(),rotated,input,page,rotation,extraRotation,name);
    }
+     for(int i=first;i<out.size();i++)out.get(i).sourceLine=name+":"+extraRotation+":"+first;
+    }
     String key=name+":"+extraRotation+":"+(++number);
     for(int i=start;i<out.size();i++)out.get(i).sourceBlock=key;
    }
@@ -413,7 +421,7 @@ final class PaperRecognition {
        warnings.add("已采用"+(alt.perspective?"可验证页面四边形纠偏":"局部阴影归一化")+"，OCR 区域已映射原图；低置信内容仍需人工确认");
       }else warnings.add("备用图像预处理未改进 OCR 质量判据，保留直接识别");
      }
-    }catch(OutOfMemoryError e){warnings.add("图像预处理内存不足，保留直接识别");}
+    }catch(RuntimeException|LinkageError e){warnings.add("OpenCV 不可用，保留原图识别");}catch(OutOfMemoryError e){warnings.add("图像预处理内存不足，保留直接识别");}
     merge(result,best,warnings);
    }finally{latin.close();chinese.close();}
   }
@@ -443,32 +451,5 @@ final class PaperRecognition {
    if(score>bestScore){bestScore=score;best=candidate;}
   }
   return best;
- }
- private static void sortReadingOrder(List<Word> words){
-  ArrayList<Word> left=new ArrayList<>(),right=new ArrayList<>(),middle=new ArrayList<>();
-  for(Word v:words){
-   if(v.rect.right<=.47f)left.add(v);else if(v.rect.left>=.53f)right.add(v);else middle.add(v);
-  }
-  boolean columns=left.size()>=4&&right.size()>=4&&middle.size()<=1&&
-   Math.abs(minTop(left)-minTop(right))<.16f&&Math.abs(maxBottom(left)-maxBottom(right))<.25f;
-  if(columns&&middle.size()==1 && middle.get(0).rect.bottom>Math.min(minTop(left),minTop(right)))columns=false;
-  if(columns){sortRows(left);sortRows(right);words.clear();words.addAll(middle);words.addAll(left);words.addAll(right);}
-  else sortRows(words);
- }
- private static float minTop(List<Word> l){float n=1;for(Word w:l)n=Math.min(n,w.rect.top);return n;}
- private static float maxBottom(List<Word> l){float n=0;for(Word w:l)n=Math.max(n,w.rect.bottom);return n;}
- private static void sortRows(List<Word> words){
-  Collections.sort(words,Comparator.comparingDouble(v->v.rect.centerY()));
-  ArrayList<Word> ordered=new ArrayList<>();ArrayList<Word> line=new ArrayList<>();
-  float previous=0, lineHeight=0;
-  for(Word w:words){
-   if(!line.isEmpty() && Math.abs(w.rect.centerY()-previous)>Math.max(lineHeight,w.rect.height())*.6f){
-    Collections.sort(line,Comparator.comparingDouble(v->v.rect.left));ordered.addAll(line);line.clear();lineHeight=0;
-   }
-   if(line.isEmpty())previous=w.rect.centerY();
-   lineHeight=Math.max(lineHeight,w.rect.height());line.add(w);
-  }
-  Collections.sort(line,Comparator.comparingDouble(v->v.rect.left));ordered.addAll(line);
-  words.clear();words.addAll(ordered);
  }
 }

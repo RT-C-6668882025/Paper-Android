@@ -19,7 +19,7 @@ final class TextStructure {
    if(key.isEmpty()){previous="";continue;}
    int page=a.getInt("page");
    if(!continues(page,key,previousPage,previous))group=b.getString("block_id");
-   b.put("recognized_role","body").put("recognized_paragraph",group).put("original_page",page);
+   b.put("recognized_role",key.startsWith("heading:")?"heading":"body").put("recognized_paragraph",group).put("original_page",page);
    previous=key;
    previousPage=page;
   }

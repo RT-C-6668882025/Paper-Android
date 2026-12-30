@@ -31,7 +31,7 @@ public class Home extends Chrome {
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
-  super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
+  super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
   getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();
  }
  static final String OLD_EXCERPTS="SELECT b.block_id,b.revision FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND EXISTS(SELECT 1 FROM block_anchors a WHERE a.block_id=b.block_id) ORDER BY b.block_id";

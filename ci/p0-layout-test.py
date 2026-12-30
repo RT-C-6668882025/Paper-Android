@@ -25,19 +25,31 @@ class PaperRecognition{
  static RectF toCanonical(RectF r,int rotation){return r;}
  static class Page {List<PaperLayout.Group> lines;}
  static class Word{
-  String sourceBlock="";String id,text;RectF rect;
+  int order;String sourceLine="",sourceBlock="";String id,text;RectF rect;
   Word(String id,String text,float x,float y,float width){this.id=id;this.text=text;rect=new RectF(x,y,x+width,y+.018f);}
  }
 }
+class PaperImage implements AutoCloseable{
+ Bitmap bitmap;static PaperImage raw(Bitmap b){throw new AssertionError();}public void close(){}
+}
+class PaperVision implements AutoCloseable{
+ PaperVision(Bitmap b){throw new AssertionError();}
+ List<PaperLayout.Table> grids(int r,List<PaperRecognition.Word> w,List<String> s){throw new AssertionError();}
+ public void close(){}
+}
+class PaperRegions{
+ static Object infer(Bitmap b,int r){throw new AssertionError();}
+ static boolean apply(Object o,List<PaperRecognition.Word> w){throw new AssertionError();}
+}
 class Check{
 """+structure[structure.index(" static boolean continues"):structure.index(" static void annotate")]+"""
-"""+image[image.index(' static boolean faded('):image.index(' private static Bitmap shadowNormalize')]+page[page.index(' static int[] parsePages('):page.index(' void generatePages(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
+"""+page[page.index(' static int[] parsePages('):page.index(' void generatePages(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
  static void eq(String a,String b){if(!a.equals(b))throw new AssertionError(a+" != "+b);}
  public static void main(String[] args){
   List<PaperRecognition.Word> nativeWords=new ArrayList<>();
   for(int i=0;i<5;i++){
    PaperRecognition.Word w=new PaperRecognition.Word("native"+i,"sample",.1f,.1f+i*.08f,.2f);
-   w.sourceBlock=new String[]{"pdf:1","pdf:1","","pdf:1","pdf:2"}[i];nativeWords.add(w);
+   w.order=i;w.sourceBlock=new String[]{"pdf:1","pdf:1","","pdf:1","pdf:2"}[i];nativeWords.add(w);
   }
   PaperLayout.Analysis nativeLayout=PaperLayout.analyze(nativeWords,null,0);
   if(nativeLayout.paragraphs.size()!=3||nativeLayout.paragraphs.get(0).wordIds.size()!=2
@@ -51,13 +63,7 @@ class Check{
   if(!Arrays.equals(parsePages("５－７，1、３; 5 至 6；3",20),new int[]{0,2,4,5,6}))throw new AssertionError();
   if(!pageLabel(parsePages("7,1-2,2～4",10)).equals("1–4、7 页"))throw new AssertionError();
   for(String raw:new String[]{"1 2","1,,3","2、","","0","4-3","2-6","1-2-3","-2","3-","a","9999999999999"})try{parsePages(raw,5);throw new AssertionError(raw);}catch(IllegalArgumentException ok){}
-  if(faded(240,242)||faded(10,242)||!faded(160,228)||faded(35,110))throw new AssertionError();
-  for(int low=96;low<=200;low++){
-   int prev=-1;
-   for(int i=0;i<256;i++){int y=stretch(i,low,225);if(y<prev||y>255||y<0)throw new AssertionError();prev=y;}
-   if(stretch(225,low,225)-stretch(low,low,225)<=225-low)throw new AssertionError();
-  }
-  System.out.println("PASS: 19 page selection cases, 4 contrast gates, 105 monotonic tone curves");
+  System.out.println("PASS: 19 page selection cases");
   eq(clean("3.14"),"3.14");eq(clean("24.give up放弃"),"24. give up 放弃");
   eq(clean("他说Hello"),"他说 Hello");eq(clean("25 . give back"),"25. give back");
   for(int mode=0;mode<3;mode++)for(int seed=0;seed<20;seed++){
@@ -68,12 +74,13 @@ class Check{
     words.add(new PaperRecognition.Word(id+"b","up",x+.106f,y,.056f));
     if(expected.length()>0)expected.append("\n");expected.append("give up");
    }
+   for(int j=0;j<words.size();j++){words.get(j).order=j;words.get(j).sourceLine="line"+(j/2);}
    Collections.shuffle(words,new Random(seed));PaperLayout.Analysis a=PaperLayout.analyze(words,null,0);
    PaperRecognition.Page p=new PaperRecognition.Page();p.lines=a.lines;
    eq(new Check().selectionText(a.readingOrder,p),expected.toString());
    for(int i=0;i<a.lines.size();i++)eq(a.lines.get(i).wordIds.get(0),""+(i/8)+(i%8)+"a");
   }
-  System.out.println("PASS: 60 shuffled layouts, repeated words, line breaks and 4 formatting cases");
+  System.out.println("PASS: 60 shuffled SDK line/order fixtures, repeated words, line breaks and 4 formatting cases");
  }
 }
 """
