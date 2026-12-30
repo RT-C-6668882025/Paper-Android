@@ -466,7 +466,7 @@ final class PaperEditor {
   */
  static final class Renderer implements AutoCloseable{
   final PDDocument pdf=new PDDocument();PDPageContentStream stream;PDType0Font unicode;
-  final HashMap<Integer,Float> widths=new HashMap<>();
+
   static final int WIDTH=595,HEIGHT=842,MARGIN=42,INNER=WIDTH-MARGIN*2;
   float y;int pageNumber=-1,regionOrdinal;String blockId;JSONObject activeBlock;final JSONArray locations=new JSONArray();
   Renderer()throws IOException{try{next();}catch(IOException e){pdf.close();throw e;}}
@@ -479,26 +479,143 @@ final class PaperEditor {
    PDPage page=new PDPage(new PDRectangle(WIDTH,HEIGHT));pdf.addPage(page);
    stream=new PDPageContentStream(pdf,page);y=MARGIN;pageNumber++;
   }
-  float width(int cp)throws IOException{
-   Float known=widths.get(cp);if(known!=null)return known;
-   try{float w=font().getStringWidth(new String(Character.toChars(cp)))/1000f;widths.put(cp,w);return w;}
-   catch(IllegalArgumentException e){throw new IOException("当前字体缺字 U+"+Integer.toHexString(cp).toUpperCase(Locale.ROOT),e);}
+  // One grapheme is one wrapping, positioning and font-selection unit.
+  final android.icu.text.BreakIterator graphemes=android.icu.text.BreakIterator.getCharacterInstance(Locale.ROOT);
+  String segmented;
+  int end(String s,int start){
+   if(segmented!=s){graphemes.setText(s);segmented=s;}
+   int n=graphemes.following(start);
+   return n>start?n:start+Character.charCount(s.codePointAt(start));
+  }
+  final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+  {paint.setTextSize(80);paint.setColor(Color.BLACK);paint.setTypeface(Typeface.DEFAULT);}
+  PDType0Font latin;
+  boolean unavailable;
+  PDType0Font latin(){
+   if(latin==null&&!unavailable)try(InputStream in=PDFBoxResourceLoader.getStream("com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf")){
+    latin=PDType0Font.load(pdf,in,true);
+   }catch(Exception ex){unavailable=true;}
+   return latin;
+  }
+  static class Glyph{
+   PDType0Font face;float advance;String shown;
+   com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject image;
+  }
+  final HashMap<String,Glyph> cache=new HashMap<>();
+  boolean vector(Glyph g,PDType0Font face,String unit){
+   if(face==null)return false;
+   try{float width=face.getStringWidth(unit)/1000f;if(width<=0)return false;
+    g.face=face;g.advance=width;return true;
+   }catch(IOException|IllegalArgumentException unsupported){return false;}
+  }
+  Glyph glyph(String unit)throws IOException{
+   Glyph g=cache.get(unit);if(g!=null)return g;
+   g=new Glyph();int cp=unit.codePointAt(0);
+   boolean single=unit.length()==Character.charCount(cp);
+   boolean emoji=android.icu.lang.UCharacter.hasBinaryProperty(cp,android.icu.lang.UProperty.EMOJI_PRESENTATION);
+   if(single&&!emoji&&cp<=0xffff&&!Character.isISOControl(cp)&&Character.getType(cp)!=Character.FORMAT
+     &&(vector(g,font(),unit)||vector(g,latin(),unit))){cache.put(unit,g);return g;}
+   String shown=unit;
+   if(single&&Character.getType(cp)==Character.FORMAT){g.advance=0;g.shown="";cache.put(unit,g);return g;}
+   if(!paint.hasGlyph(unit)){
+    StringBuilder fallback=new StringBuilder();
+    for(int i=0;i<unit.length();){
+     int c=unit.codePointAt(i);int j=i+Character.charCount(c);String part=unit.substring(i,j);
+     if(Character.getType(c)==Character.FORMAT||c==0xfe0f||c==0xfe0e||paint.hasGlyph(part))fallback.append(part);
+     else fallback.append("[U+").append(Integer.toHexString(c).toUpperCase(Locale.ROOT)).append("]");
+     i=j;
+    }
+    shown=fallback.toString();
+   }
+   g.shown=shown;g.advance=Math.min(10f,Math.max(.02f,paint.measureText(shown)/80f));
+   cache.put(unit,g);return g;
+  }
+  static boolean shaped(String s){
+   for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);
+    if((cp>=0x590&&cp<=0x10ff)||(cp>=0x1780&&cp<=0x18af)||(cp>=0xa980&&cp<=0xaaff)||Character.getDirectionality(cp)==Character.DIRECTIONALITY_RIGHT_TO_LEFT)return true;}
+   return false;
+  }
+  StaticLayout layout(String s){
+   return StaticLayout.Builder.obtain(s,0,s.length(),paint,Math.max(1,(int)Math.ceil(Layout.getDesiredWidth(s,paint))+8))
+     .setIncludePad(false).setMaxLines(1).build();
+  }
+  float cursorX(String s,int offset,float size)throws IOException{
+   if(shaped(s)){StaticLayout l=layout(s);return (l.getPrimaryHorizontal(Math.min(offset,s.length()))-l.getLineLeft(0))*size/80;}
+   float x=0;for(int i=0;i<offset&&i<s.length();){int n=end(s,i);x+=glyph(s.substring(i,n)).advance*size;i=n;}return x;
   }
   List<String> wrap(String raw,float limit,float size)throws IOException{
    String text=raw.replace("\t","    ");ArrayList<String> out=new ArrayList<>();if(text.isEmpty()){out.add("");return out;}
+   if(shaped(text)){
+    StaticLayout flow=StaticLayout.Builder.obtain(text,0,text.length(),paint,Math.max(1,(int)(limit*80/size)))
+     .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build();
+    int from=0;
+    for(int line=0;line<flow.getLineCount()&&from<text.length();line++){
+     int to=flow.getLineEnd(line);if(to<=from)continue;
+     graphemes.setText(text);segmented=text;
+     if(!graphemes.isBoundary(to))to=graphemes.following(to);
+     if(to<=from)to=text.length();
+     out.add(text.substring(from,to));from=to;
+    }
+    if(from<text.length())out.add(text.substring(from));return out;
+   }
    int start=0;
    while(start<text.length()){
     int pos=start,whitespace=-1;float advance=0;
     while(pos<text.length()){
-     int cp=text.codePointAt(pos);int end=pos+Character.charCount(cp);
-     if(Character.isISOControl(cp))throw new IOException("文本含不支持的控制字符");
-     float next=advance+size*width(cp);if(next>limit&&pos>start)break;
-     advance=next;pos=end;if(Character.isWhitespace(cp))whitespace=pos;
+     int cp=text.codePointAt(pos),n=end(text,pos);
+     String unit=text.substring(pos,n);
+     float next=advance+size*glyph(unit).advance;
+     if(next>limit&&pos>start)break;
+     advance=next;pos=n;if(Character.isWhitespace(cp))whitespace=pos;
     }
     if(pos<text.length()&&whitespace>start)pos=whitespace;
     if(pos==start)throw new IOException("无法分页文字");
     out.add(text.substring(start,pos));start=pos;
    }return out;
+  }
+  static String actual(String raw){
+   StringBuilder hex=new StringBuilder("FEFF");String digits="0123456789ABCDEF";
+   for(int i=0;i<raw.length();i++)for(int shift=12;shift>=0;shift-=4)hex.append(digits.charAt((raw.charAt(i)>>shift)&15));
+   return hex.toString();
+  }
+  void raster(String raw,Glyph g,float x,float top,float size,StaticLayout l)throws IOException{
+   if(g.advance<=0||g.shown.isEmpty())return;
+   if(g.image==null){
+    int w=Math.min(4096,(int)Math.ceil(g.advance*80)+12);
+    Bitmap bitmap=Bitmap.createBitmap(w,124,Bitmap.Config.ARGB_8888);
+    try{
+     Canvas canvas=new Canvas(bitmap);
+     if(l==null){
+      float scale=Math.min(1,(w-12)/Math.max(1f,paint.measureText(g.shown)));
+      canvas.translate(6,90);canvas.scale(scale,1);canvas.drawText(g.shown,0,0,paint);
+     }else{canvas.translate(6-l.getLineLeft(0),90-l.getLineBaseline(0));l.draw(canvas);}
+     g.image=LosslessFactory.createFromImage(pdf,bitmap);
+    }finally{bitmap.recycle();}
+   }
+   stream.appendRawCommands("/Span << /ActualText <"+actual(raw)+"> >> BDC\n");
+   try{stream.drawImage(g.image,x-6*size/80,HEIGHT-top-size-34*size/80,g.image.getWidth()*size/80,124*size/80);}
+   finally{stream.appendRawCommands("EMC\n");}
+  }
+  void line(String value,float x,float top,float size)throws IOException{
+   if(value.isEmpty())return;
+   if(shaped(value)){
+    StaticLayout l=layout(value);Glyph g=new Glyph();g.shown=value;g.advance=l.getLineWidth(0)/80;
+    raster(value,g,x,top,size,l);return;
+   }
+   for(int i=0;i<value.length();){
+    int n=end(value,i);String unit=value.substring(i,n);Glyph g=glyph(unit);
+    if(g.face==null){raster(unit,g,x,top,size,null);x+=g.advance*size;i=n;continue;}
+    float advance=g.advance;
+    while(n<value.length()){
+     int j=end(value,n);Glyph other=glyph(value.substring(n,j));if(other.face!=g.face)break;
+     advance+=other.advance;n=j;
+    }
+    stream.beginText();try{
+     stream.setFont(g.face,size);stream.setNonStrokingColor(0,0,0);stream.newLineAtOffset(x,HEIGHT-top-size);
+     stream.showText(value.substring(i,n));
+    }finally{stream.endText();}
+    x+=advance*size;i=n;
+   }
   }
   void mark(float left,float top,float right,float bottom,String signature)throws IOException{
    if(blockId==null)return;try{
@@ -511,13 +628,6 @@ final class PaperEditor {
       stream.lineTo((float)(left+q.getDouble(0)*(right-left)),HEIGHT-(float)(top+q.getDouble(1)*(bottom-top)));stream.stroke();}
     }
    }catch(JSONException e){throw new IOException("布局或笔迹记录失败",e);}
-  }
-  void line(String value,float x,float top,float size)throws IOException{
-   if(value.isEmpty())return;
-   stream.beginText();try{
-    stream.setFont(font(),size);stream.setNonStrokingColor(0,0,0);stream.newLineAtOffset(x,HEIGHT-top-size);
-    stream.showText(value);
-   }catch(IllegalArgumentException e){throw new IOException("文字无法完整编码",e);}finally{stream.endText();}
   }
   void text(String text,float size,boolean bold)throws IOException{
    float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();mark(MARGIN,y,WIDTH-MARGIN,y+10,"text:");y+=10;return;}
@@ -804,9 +914,12 @@ final class PaperEditor {
   int p=0;while(p<text.length()&&n>0){int cp=text.codePointAt(p),len=Character.charCount(cp);if(cp==9&&n<2)break;n-=cp==9?4:len;p+=len;}return p;
  }
  static int nearest(Renderer r,String s,float x,float size)throws IOException{
-  int i=0;while(i<s.length()){int cp=s.codePointAt(i);float w=r.width(cp)*size;
-   if(x<w*.5f)break;x-=w;i+=Character.charCount(cp);}
-  return i;
+  if(Renderer.shaped(s)){
+   StaticLayout l=r.layout(s);int k=l.getOffsetForHorizontal(0,x*80/size+l.getLineLeft(0));
+   int i=0;while(i<k)i=r.end(s,i);return i;
+  }
+  int i=0;while(i<s.length()){int n=r.end(s,i);float w=r.glyph(s.substring(i,n)).advance*size;
+   if(x<w*.5f)break;x-=w;i=n;}return i;
  }
  // Track real edit ranges. Unequal paragraphs are never matched merely by their ordinal number.
  static final class LiveLines implements TextWatcher{
@@ -943,11 +1056,11 @@ final class PaperEditor {
         while(line+1<parts.size()&&n>parts.get(line).length()){n-=parts.get(line++).length();}
         String[] t=sig.split(":",4);int first=Integer.parseInt(t[1]);if(line>=first+Integer.parseInt(t[2]))continue;
         point[0]+=(w*col+4)/595;point[1]+=(4+16*(line-first))/842f;point[2]=11f/842;
-        String part=parts.get(line);for(int j=0;j<n&&j<part.length();){int cp=part.codePointAt(j);point[0]+=metrics.width(cp)*11/595;j+=Character.charCount(cp);}break;
+        String part=parts.get(line);point[0]+=metrics.cursorX(part,n,11)/595;break;
        }
        if(!sig.startsWith("text:"))break;
        String piece=sig.substring(5);
-       for(int j=0;j<off&&j<piece.length();){int cp=piece.codePointAt(j);point[0]+=metrics.width(cp)*size/595;j+=Character.charCount(cp);}
+       point[0]+=metrics.cursorX(piece,off,size)/595;
        if(off<=piece.length())break;off-=piece.length();
       }
       int target=dest;Bitmap next;

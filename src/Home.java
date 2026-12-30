@@ -54,7 +54,7 @@ public class Home extends Chrome {
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.4",legacy?new String[]{"备份 / 恢复","连接 AI","旧版及恢复数据"}:new String[]{"备份 / 恢复","连接 AI"},i->{if(i==0)backupMenu();else if(i==2)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.5",legacy?new String[]{"备份 / 恢复","连接 AI","旧版及恢复数据"}:new String[]{"备份 / 恢复","连接 AI"},i->{if(i==0)backupMenu();else if(i==2)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   LinearLayout bar=dock(l);cell(bar,action("知识库",this::knowledge));
   TextView add=action("＋",()->popup("添加",new String[]{"打开文件","批量导入","新建空白 PDF","新建 Markdown 讲义"},i->{if(i==0)pick(2);else if(i==1)pickBatch();else if(i==2)create();else openComposer("新讲义","");}));

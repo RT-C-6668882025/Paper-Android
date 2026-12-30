@@ -82,6 +82,18 @@ final class IntegrationProbe {
   {
    PaperRecognition.Page snap=h.pageText.data;
    String line=snap.lines.get(0).text;
+   File multilingual=File.createTempFile("paper-script-", ".pdf",h.getCacheDir());
+   try(PaperEditor.Renderer test=new PaperEditor.Renderer()){
+    for(int cp=0x250;cp<=0x2af;cp++)if(test.glyph(String.valueOf((char)cp)).face==null)throw new AssertionError("IPA "+cp);
+    for(String cluster:new String[]{"👍🏽","👨‍👩‍👧‍👦","🇨🇳","é","1️⃣"})
+     if(test.end(cluster,0)!=cluster.length())throw new AssertionError("split "+cluster);
+    test.text("英语 /ˈɪŋɡlɪʃ/ 日本語 한국어 ✔ ✘ ❤️ 🌚 🤓 ✅ 👩🏽‍💻",13,false);
+    test.text("العربية हिन्दी ไทย",13,false);test.text("fallback "+new String(Character.toChars(0x10ffff)),13,false);
+    test.finish(multilingual);
+   }
+   try(PDDocument rendered=PDDocument.load(multilingual)){
+    if(rendered.getNumberOfPages()!=1)throw new AssertionError("multilingual PDF");
+   }finally{multilingual.delete();}
    PaperEditor.Document result=PaperEditor.Document.fromRecognition(h.composerRoot(),h.intake.store,h.intake.workspaceId,h.intake.versionId,0,"OCR to PDF test",line,snap,new int[]{0},new int[]{line.length()});
    String block=result.get().getJSONArray("blocks").getJSONObject(0).getString("block_id");
    if(result.currentPdf().length()==0||result.getSources(h.intake.store,block).length()!=1)throw new AssertionError("missing PDF or source");
