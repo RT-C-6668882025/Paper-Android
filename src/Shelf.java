@@ -54,8 +54,8 @@ final class Shelf {
   if(stack){quick.addView(add,-1,-2);h.gap(quick,10);quick.addView(write,-1,-2);}
   else{h.cell(quick,add);h.gap(quick,12);h.cell(quick,write);}
   rail.addView(quick,-1,-2);h.gap(rail,22);
+  rail.addView(heading("知识库"),-1,-2);
   if(!books.isEmpty()){
-   rail.addView(heading("知识库"),-1,-2);
    LinearLayout options=h.box(wide?1:0);
    if(wide)rail.addView(options,-1,-2);
    else{
@@ -65,6 +65,7 @@ final class Shelf {
    option(options,null,all.size());
    for(String name:books.keySet())option(options,name,books.get(name).size());
   }
+  else if(wide){TextView note=h.label("保存第一份文档后，知识库会显示在这里。",15);note.setTextColor(h.gray());rail.addView(note);}
   draw(false);if(first)h.appear(root,true);
  }
  void option(LinearLayout parent,String key,int count){
@@ -92,7 +93,7 @@ final class Shelf {
    empty.addView(mark("layers",0),h.dp(64),h.dp(64));h.gap(empty,14);empty.addView(title);empty.addView(hint);details.addView(empty,-1,-2);return;
   }
   List<Entry> items=h.chosenBook==null?all:books.get(h.chosenBook);
-  LinearLayout title=h.box(0);TextView head=heading(h.chosenBook==null?(all.get(0).last>0?"最近与更多":"全部文档"):h.chosenBook);
+  LinearLayout title=h.box(0);TextView head=heading(h.chosenBook==null?(all.get(0).last>0?"文档":"全部文档"):h.chosenBook);
   h.truncate(head);h.cell(title,head);
   title.addView(h.action("管理",()->{Home.LibraryPanel panel=h.new LibraryPanel();panel.libraryName=h.chosenBook;panel.show();}));
   details.addView(title,-1,-2);h.gap(details,6);
