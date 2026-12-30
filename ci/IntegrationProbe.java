@@ -51,7 +51,7 @@ final class IntegrationProbe {
   await(p,()->!h.intake.span.isEmpty(),"transient selection");
   if(blockForPage(h,h.page)!=null)throw new AssertionError("tap persisted before excerpt");
   p.runOnMainSync(()->{
-   if(h.pageText.field.getText().getSpanStart(h.pageText.tint)<0)throw new AssertionError("word to line");
+   if(h.pageText.tints.isEmpty()||h.pageText.field.getText().getSpanStart(h.pageText.tints.get(0))<0)throw new AssertionError("word to line");
    if(h.intake.bubble==null||!h.intake.bubble.isShowing())throw new AssertionError("missing inline actions");
    h.intake.copySelection();
    ((android.view.ViewGroup)h.recognitionRow).getChildAt(direct?2:1).performClick();
