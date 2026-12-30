@@ -125,7 +125,7 @@ public class Home extends Chrome {
   }catch(Exception error){runOnUiThread(()->{if(token==version)msg("无法读取知识库");});}});
  }
  TextView zoomKey(String text,String hint,Runnable fn){
-  TextView key=action(text,fn);key.setPadding(0,0,0,0);key.setTextSize(text.length()>1?14:24);key.setMinWidth(dp(44));key.setMinHeight(dp(44));key.setContentDescription(hint);return key;
+  TextView key=action(text,fn);key.setPadding(0,0,0,0);key.setTextSize(text.length()>1?14:24);key.setMinWidth(dp(48));key.setMinHeight(dp(48));key.setContentDescription(hint);return key;
  }
  void boardZoom(float factor){
   if(board==null)return;board.scaleAt(board.getWidth()/2f,board.getHeight()/2f,factor==0?1:board.zoom*factor);

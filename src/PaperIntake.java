@@ -254,7 +254,9 @@ final class PaperIntake {
   }
   if(hasSelection()){
    button("取消",this::cancelSelection,false);
-   button("复制",()->copySelection(),true);
+   button("复制",this::copySelection,false);
+   button("存草稿",()->excerpt(false),false);
+   button("摘录",()->excerpt(true),true);
 
    floatMenu();return;
   }

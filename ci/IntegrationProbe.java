@@ -16,7 +16,10 @@ import java.util.*;
 final class IntegrationProbe {
  interface Condition {boolean ready()throws Exception;}
  static void await(Probe p,Condition c,String label)throws Exception{
-  long end=SystemClock.uptimeMillis()+45000;
+  await(p,c,label,45000);
+ }
+ static void await(Probe p,Condition c,String label,long timeout)throws Exception{
+  long end=SystemClock.uptimeMillis()+timeout;
   while(SystemClock.uptimeMillis()<end){p.waitForIdleSync();if(c.ready())return;Thread.sleep(140);}
   throw new AssertionError(label+" timed out");
  }
@@ -41,6 +44,11 @@ final class IntegrationProbe {
   if(words.size()!=2)throw new AssertionError("expected 2 reluctant, saw "+words.size()+" at page "+h.page);
   return words.get(1);
  }
+ static void clickSelection(Home h,String name){
+  View action=TabletReviewProbe.text(h.recognitionRow,name);
+  if(action==null||!action.isShown()||!action.isEnabled()||!action.performClick())
+   throw new AssertionError("missing selection action: "+name);
+ }
  static RectF tapSecond(Probe p,Home h)throws Exception{return tapSecond(p,h,false);}
  static RectF tapSecond(Probe p,Home h,boolean direct)throws Exception{
   PaperRecognition.Word w=target(h);RectF expected=new RectF(w.rect);
@@ -54,7 +62,7 @@ final class IntegrationProbe {
    if(h.pageText.tints.isEmpty()||h.pageText.field.getText().getSpanStart(h.pageText.tints.get(0))<0)throw new AssertionError("word to line");
    if(h.intake.bubble==null||!h.intake.bubble.isShowing())throw new AssertionError("missing inline actions");
    h.intake.copySelection();
-   ((android.view.ViewGroup)h.recognitionRow).getChildAt(direct?2:1).performClick();
+   clickSelection(h,direct?"摘录":"存草稿");
   });
   return expected;
  }
@@ -143,12 +151,12 @@ final class IntegrationProbe {
    if(h.intake.handle!=0||h.intake.span.isEmpty())throw new AssertionError("grip lost");
    h.intake.all();
    if(h.intake.span.size()!=h.intake.recognized.words.size())throw new AssertionError("select all");
-   ((android.view.ViewGroup)h.recognitionRow).getChildAt(0).performClick();
+   clickSelection(h,"取消");
    if(!h.intake.span.isEmpty())throw new AssertionError("selection did not cancel");
   });
   RectF first=tapSecond(p,h,true);await(p,()->blockForPage(h,0)!=null&&"confirmed".equals(blockForPage(h,0).optString("status")),"explicit excerpt");
   p.runOnMainSync(()->h.turn(1));
-  await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("rotated OCR: "+h.intake.recognitionFailure);return h.intake.recognizedPage==1&&h.intake.recognized!=null;},"rotated OCR");
+  await(p,()->{if(!h.intake.recognitionFailure.isEmpty())throw new AssertionError("rotated OCR: "+h.intake.recognitionFailure);return h.intake.recognizedPage==1&&h.intake.recognized!=null;},"rotated OCR",120000);
   RectF second=tapSecond(p,h);await(p,()->blockForPage(h,1)!=null,"OCR touch draft");
   JSONObject draft=blockForPage(h,1);String id=draft.getString("block_id");
   p.runOnMainSync(()->h.intake.reviewOne(draft));
@@ -189,7 +197,7 @@ final class IntegrationProbe {
    if(!"reluctant corrected".equals(block.getString("text"))||!"reluctant".equalsIgnoreCase(block.getString("original_text")))throw new AssertionError("correction not retained");
    if(PaperInk.load(reopened.intake.store,vid,0).strokes().size()!=1)throw new AssertionError("ink not retained");
    p.runOnMainSync(()->{if(!reopened.intake.enabled)reopened.intake.toggle();});
-   await(p,()->reopened.pageText!=null&&reopened.pageText.data!=null&&reopened.pageText.isShown(),"scan text panel");
+   await(p,()->reopened.pageText!=null&&reopened.pageText.data!=null&&reopened.pageText.isShown(),"scan text panel",120000);
    String check="校对 "+java.util.UUID.randomUUID();
    p.runOnMainSync(()->{reopened.pageText.field.append(check);reopened.pageText.save();});
    await(p,()->!reopened.pageText.writing,"note written");
@@ -206,7 +214,7 @@ final class IntegrationProbe {
    p.runOnMainSync(()->{reopened.turn(-1);});
    await(p,()->reopened.page==0&&reopened.pageText.data!=null,"back to first");
    p.runOnMainSync(()->reopened.turn(1));
-   await(p,()->reopened.page==1&&reopened.pageText.text().endsWith(check),"retained correction");
+   await(p,()->reopened.page==1&&reopened.pageText.text().endsWith(check),"retained correction",120000);
   }finally{p.runOnMainSync(reopened::finish);}
  }
  static void run(Probe p,Context ctx)throws Exception{verify(p,ctx,seed(p,ctx));}

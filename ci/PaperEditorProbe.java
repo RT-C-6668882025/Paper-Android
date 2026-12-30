@@ -13,6 +13,11 @@ import com.tom_roush.pdfbox.text.PDFTextStripper;
 final class PaperEditorProbe {
  static void require(boolean ok,String label){if(!ok)throw new AssertionError("PaperEditor: "+label);}
  static String codepoints(String text){StringBuilder out=new StringBuilder();text.codePoints().limit(200).forEach(cp->out.append(String.format(java.util.Locale.ROOT,"U+%04X ",cp)));return out.toString();}
+ static boolean published(File root,String id)throws Exception{
+  JSONArray docs=PaperEditor.Document.list(root);
+  for(int i=0;i<docs.length();i++)if(id.equals(docs.getJSONObject(i).getString("document_id")))return true;
+  return false;
+ }
  static void run(Context context)throws Exception{
   File root=new File(context.getCacheDir(),"editor-probe-"+UUID.randomUUID());
   PaperEditor.Document a=new PaperEditor.Document(root,"test","复习讲义","# 非谓语动词\nI want to learn English\n中文手写校对");
@@ -78,7 +83,7 @@ final class PaperEditorProbe {
   require(mapped.getString("block_id").equals(mappedId)&&mapped.getJSONArray("sources").getString(0).equals(anchorId),"source after anchored merge");
   try{derived.importExternal(1,"conflicting edit\nsecond\n"+citation);throw new AssertionError("overlapping edit accepted");}catch(PaperEditor.Conflict expected){}
   require(derived.revision()==3&&derived.listConflicts().length()==1,"overlap saved for comparison, latest unchanged");
-  require(PaperEditor.Document.list(root).length()>=2,"composer reopening library");
+  require(published(root,a.id)&&!published(root,derived.id)&&derived.get().getBoolean("pending_review"),"pending composer hidden from library");
   PaperEditor.Document reopened=new PaperEditor.Document(root,derived.id,"ignored","ignored");
   require(reopened.markdown().equals(derived.markdown()),"reopen derives current saved revision");
   require(reopened.getSources(store,mappedId).getJSONObject(0).getString("anchor_id").equals(anchorId),"authoritative source lookup");
@@ -88,6 +93,8 @@ final class PaperEditorProbe {
   JSONObject replay=reopened.applyPatch(3,"editor-op",mappedId,"agent corrected");require(replay.getBoolean("replayed")&&reopened.revision()==4,"operation replay");
   require(reopened.applyPatch(3,"editor-stale",mappedId,"agent stale").getString("status").equals("conflict")&&reopened.revision()==4,"stale patch rejected");
   reopened.restore(4,3);require(reopened.applyPatch(3,"editor-op",mappedId,"agent corrected").getBoolean("replayed")&&reopened.revision()==5,"replay remains durable after restore");
+  reopened.confirmReview(reopened.revision(),"复习");
+  require(published(root,a.id)&&published(root,derived.id)&&PaperEditor.Document.list(root).length()>=2,"composer reopening library after confirmation");
   require(store.getBlock(excerptId).getString("text").equals("source text\nsecond"),"agent patch did not mutate source excerpt");
   // Actual immutable rotated PDF crop: red is top-left in the unrotated crop box, blue everywhere else.
   File regions=new File(root,"regions.pdf");

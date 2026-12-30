@@ -107,10 +107,15 @@ final class AppearanceProbe {
     p.runOnMainSync(()->{
      controls(h,h.header,2,"header");
      if(h.footer.isShown())throw new AssertionError("editing tools visible before editing");
-     controls(h,(ViewGroup)h.pageBar,4,"page navigation");
-     controls(h,(ViewGroup)h.recognitionRow,3,"recognition");
+     controls(h,(ViewGroup)h.pageBar,6,"page navigation");
+     controls(h,(ViewGroup)h.recognitionRow,1,"recognition");
      ViewGroup dockRow=(ViewGroup)h.recognitionRow;
-     if(!"识别".contentEquals(((TextView)dockRow.getChildAt(1)).getText())||!"画笔".contentEquals(((TextView)dockRow.getChildAt(2)).getText()))throw new AssertionError("wrong reader actions");
+     if(TabletReviewProbe.text(dockRow,"识别文字")==null)throw new AssertionError("missing recognition entry");
+     for(String name:new String[]{"上一页","下一页","缩小","适合窗口","放大"}){
+      boolean found=false;ViewGroup nav=(ViewGroup)h.pageBar;
+      for(int i=0;i<nav.getChildCount();i++)if(name.equals(nav.getChildAt(i).getContentDescription()))found=true;
+      if(!found)throw new AssertionError("missing reader action: "+name);
+     }
      android.util.Log.i("PaperProbe","PAPER_READER_CONTROLS_OK");
     });
    }catch(Throwable e){reader.recycle();throw e;}
