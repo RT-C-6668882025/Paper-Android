@@ -85,7 +85,7 @@ final class PaperEditor {
      JSONArray rects=new JSONArray().put(PaperIntake.rect(g.rect));
      JSONObject a=store.saveAnchor(vid,pg,rects,g.text,g.text,-1,-1);
      String id=a.getString("anchor_id");refs.put(id);
-     sources.put(id,new JSONObject(a.toString()).put("rects",rects).put("name",version.optString("name",title)).put("sha256",version.getString("sha256")));
+     sources.put(id,new JSONObject(a.toString()).put("source_block",page.sourceBlock(g)).put("rects",rects).put("name",version.optString("name",title)).put("sha256",version.getString("sha256")));
     }
     if(refs.length()>0)item.put("source_scope","derived");
     blocks.put(item);offset=end+1;
@@ -1293,7 +1293,7 @@ final class PaperEditor {
     Integer target=dest.get(b.optString("block_id"));if(target==null||target<0||target>=count)continue;
     String text=b.optString("text").trim();
     if(text.codePointCount(0,text.length())>35)text=text.substring(0,text.offsetByCodePoints(0,35))+"…";
-    labels.add(("heading".equals(b.optString("recognized_role"))?"标题":"正文")+" · 原页 "+(b.optInt("original_page")+1)+"\n"+text);
+    labels.add(("heading".equals(b.optString("recognized_role"))?"标题":"文本块")+" · 原页 "+(b.optInt("original_page")+1)+"\n"+text);
     pages.add(target);
    }
    if(labels.isEmpty()){h.msg("没有可定位的识别段落");return;}

@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 final class PaperRecognition {
  static final class Word {
   final String id,text,engine;
+  String sourceBlock="";
   final RectF rect;
   final float confidence;
   final int order;
@@ -47,6 +48,19 @@ final class PaperRecognition {
   final float cropX,cropY,cropWidth,cropHeight;
   final List<Word> words;
   final List<String> warnings;
+  private final Map<String,String> sourceBlocks=new HashMap<>();
+  private void indexSources(){
+   for(Word w:words)sourceBlocks.put(w.id,w.sourceBlock);
+  }
+  String sourceBlock(PaperLayout.Group line){
+   String block="";
+   for(String id:line.wordIds){
+    String next=sourceBlocks.get(id);
+    if(next==null||next.isEmpty()||(!block.isEmpty()&&!block.equals(next)))return "";
+    block=next;
+   }
+   return block;
+  }
   final List<PaperLayout.Group> lines,paragraphs;
   final List<PaperLayout.Table> tables;
   final float[] ocrTransform;
@@ -56,14 +70,14 @@ final class PaperRecognition {
    this.words=Collections.unmodifiableList(new ArrayList<>(words));
    this.warnings=Collections.unmodifiableList(new ArrayList<>(warnings));
    PaperLayout.Analysis layout=PaperLayout.analyze(words,null,rotation);
-   lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
+   indexSources();lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
    ocrTransform=new float[]{1,0,0,0,1,0,0,0,1};ocrPreprocess="none";
   }
   Page(int page,int rotation,float x,float y,float w,float h,PaperLayout.Analysis layout,List<String> warnings,float[] transform,String preprocess){
    this.index=page;this.rotation=rotation;cropX=x;cropY=y;cropWidth=w;cropHeight=h;
    List<Word> ordered=new ArrayList<>();
-   for(Word word:layout.readingOrder)ordered.add(new Word(word.id,word.text,word.engine,word.rect,word.confidence,ordered.size(),word.polygon));
-   words=Collections.unmodifiableList(ordered);lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
+   for(Word word:layout.readingOrder){ordered.add(new Word(word.id,word.text,word.engine,word.rect,word.confidence,ordered.size(),word.polygon));ordered.get(ordered.size()-1).sourceBlock=word.sourceBlock;}
+   words=Collections.unmodifiableList(ordered);indexSources();lines=layout.lines;paragraphs=layout.paragraphs;tables=layout.tables;
    ArrayList<String> all=new ArrayList<>(warnings);all.addAll(layout.warnings);
    this.warnings=Collections.unmodifiableList(all);
    ocrTransform=transform.clone();ocrPreprocess=preprocess;
@@ -100,7 +114,7 @@ final class PaperRecognition {
    int n=0;
    for(PaperLayout.Group g:lines){
     org.json.JSONObject row=entry(versionId,"line",g.rect,g.wordIds,g.text,"geometric","manual_image",null,n++);
-    row.put("metadata",new org.json.JSONObject().put("column",g.column).put("joined_text",g.joinedText));groups.put(row);
+    row.put("metadata",new org.json.JSONObject().put("source_block",sourceBlock(g)).put("column",g.column).put("joined_text",g.joinedText));groups.put(row);
    }
    n=0;
    for(PaperLayout.Group g:paragraphs){
@@ -231,6 +245,16 @@ final class PaperRecognition {
   final List<Word> output=new ArrayList<>();
   final float width,height;
   final int page;
+  int paragraph;
+  @Override protected void writeParagraphStart()throws IOException{
+   super.writeParagraphStart();
+   paragraph++;
+  }
+  void appendWord(Word w){
+   if(w==null)return;
+   if(paragraph>0)w.sourceBlock="pdf:"+paragraph;
+   output.add(w);
+  }
   Stripper(int i,float w,float h)throws IOException{
    page=i;width=w;height=h;setStartPage(i+1);setEndPage(i+1);
    setSortByPosition(true);setSuppressDuplicateOverlappingText(true);
@@ -257,7 +281,7 @@ final class PaperRecognition {
     if(han(u.codePointAt(0))){
      emit(token,box); box=null;
      Word word=make(page,u,"pdfbox-2.0.27.0",glyph,-1,output.size());
-     if(word!=null)output.add(word);continue;
+     appendWord(word);continue;
     }
     if(box==null)box=new RectF(glyph);else box.union(glyph);
     token.append(u);
@@ -267,7 +291,7 @@ final class PaperRecognition {
   private void emit(StringBuilder token,RectF box){
    if(box!=null&&token.length()>0){
     Word v=make(page,token.toString(),"pdfbox-2.0.27.0",box,-1,output.size());
-    if(v!=null)output.add(v);
+    appendWord(v);
    }
    token.setLength(0);
   }
@@ -320,11 +344,17 @@ final class PaperRecognition {
    task=recognizer.process(InputImage.fromBitmap(rotated,0));
    Text result=Tasks.await(task,45,TimeUnit.SECONDS);
    ArrayList<Word> out=new ArrayList<>();
-   for(Text.TextBlock block:result.getTextBlocks())for(Text.Line line:block.getLines())for(Text.Element e:line.getElements()){
+   int number=0;
+   for(Text.TextBlock block:result.getTextBlocks()){
+    int start=out.size();
+    for(Text.Line line:block.getLines())for(Text.Element e:line.getElements()){
     // Use model-provided symbol regions for Han where possible; do not guess equal-width boxes.
     if(!e.getSymbols().isEmpty()&&han(e.getText().isEmpty()?0:e.getText().codePointAt(0))){
      for(Text.Symbol s:e.getSymbols())addOcr(out,s.getText(),s.getBoundingBox(),s.getCornerPoints(),s.getConfidence(),rotated,input,page,rotation,extraRotation,name);
     }else addOcr(out,e.getText(),e.getBoundingBox(),e.getCornerPoints(),e.getConfidence(),rotated,input,page,rotation,extraRotation,name);
+   }
+    String key=name+":"+extraRotation+":"+(++number);
+    for(int i=start;i<out.size();i++)out.get(i).sourceBlock=key;
    }
    return out;
   }finally{

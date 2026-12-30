@@ -299,7 +299,8 @@ final class PageText extends LinearLayout {
         JSONObject row=lines.get(j);String raw=row.getString("raw_text");JSONArray rects=row.getJSONArray("rects");
         JSONObject anchor=store.saveAnchor(vid,pg,rects,raw,raw,-1,-1);
         String id=anchor.getString("anchor_id");refs.put(id);
-        sources.put(id,anchor.put("rects",rects).put("name",version.optString("name",label)).put("sha256",version.getString("sha256")));
+        JSONObject meta=row.optJSONObject("metadata");
+        sources.put(id,anchor.put("source_block",meta==null?"":meta.optString("source_block")).put("rects",rects).put("name",version.optString("name",label)).put("sha256",version.getString("sha256")));
        }
        if(refs.length()>0)block.put("source_scope","derived");
        blocks.put(block);offset=end+1;
