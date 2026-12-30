@@ -520,7 +520,7 @@ final class PaperEditor {
    }catch(IllegalArgumentException e){throw new IOException("文字无法完整编码",e);}finally{stream.endText();}
   }
   void text(String text,float size,boolean bold)throws IOException{
-   float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();y+=10;return;}
+   float step=size+5;if(text.isEmpty()){if(y+10>HEIGHT-MARGIN)next();mark(MARGIN,y,WIDTH-MARGIN,y+10,"text:");y+=10;return;}
    for(String piece:wrap(text,INNER,size)){
     if(y+step>HEIGHT-MARGIN)next();line(piece,MARGIN,y,size);mark(MARGIN,y,WIDTH-MARGIN,y+step,"text:"+piece);y+=step;
    }y+=6;
@@ -871,43 +871,156 @@ final class PaperEditor {
   w.getDecorView().setSystemUiVisibility(h.dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   win.setCanceledOnTouchOutside(false);win.show();w.setLayout(-1,-1);return win;
  }
- static void startTyping(Home h,Document d,JSONObject state,int pos,Dialog preview,int page,LinkedEdit callback)throws Exception{
+ // The PDF remains the only visible document. EditText is the IME connection.
+ static void inline(Home h,Document d,JSONObject state,int pos,Dialog win,int page,LinkedEdit callback,ImageView image,ScrollView sc,LinearLayout nav,LinearLayout bottom,LinearLayout body,JSONArray locations,View.OnTouchListener restore)throws Exception{
   long rev=state.getLong("revision");JSONArray blocks=state.getJSONArray("blocks");
   String original=Document.toMarkdown(blocks);JSONObject draft=d.draft();
-  if(draft!=null&&!original.equals(draft.optString("markdown"))){h.msg("有未保存的修改，请先在「编辑全文」中处理");return;}
-  LinearLayout body=h.box(1);body.setBackgroundColor(h.sheet());LinearLayout nav=h.box(0);body.addView(nav);
-  EditText field=new EditText(h);field.setTextSize(18);field.setTextColor(h.ink());field.setBackground(null);field.setGravity(Gravity.TOP|Gravity.START);
-  field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-  field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);field.setHorizontallyScrolling(false);
-  field.setPadding(h.dp(20),h.dp(14),h.dp(20),h.dp(72));field.setLineSpacing(h.dp(6),1.09f);field.setText(original);
-  field.setContentDescription("连续编辑全文");field.setHint("开始输入");field.setVerticalScrollBarEnabled(true);
-  LiveLines tracker=new LiveLines(blocks);field.addTextChangedListener(tracker);h.fill(body,field);
-  Dialog win=full(h,body);
-  TextView subtitle=h.label("编辑全文",15);subtitle.setGravity(Gravity.CENTER);subtitle.setTextColor(h.gray());
-  Runnable exit=()->{
-   if(original.contentEquals(field.getText())){win.dismiss();return;}
-   new AlertDialog.Builder(h).setTitle("放弃本次修改？").setNegativeButton("继续编辑",null).setPositiveButton("放弃", (q,z)->win.dismiss()).show();
-  };
-  win.setCancelable(false);win.setOnKeyListener((q,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP&&field.isEnabled())exit.run();return true;});
-  TextView cancel=h.action("取消",exit),done=h.action("完成",()->{});nav.addView(cancel);h.cell(nav,subtitle);nav.addView(done);
+  if(draft!=null&&!original.equals(draft.optString("markdown"))){h.msg("请先处理未保存的草稿");return;}
+  Bitmap originalPage=((android.graphics.drawable.BitmapDrawable)image.getDrawable()).getBitmap();
+  LiveLines tracker=new LiveLines(blocks);
+  class Input extends EditText{
+   Runnable changed;
+   Input(){super(h);}
+   protected void onSelectionChanged(int a,int b){super.onSelectionChanged(a,b);if(changed!=null)changed.run();}
+  }
+  Input field=new Input();field.setBackground(null);field.setAlpha(0);field.setPadding(0,0,0,0);
+  field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI|android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+  field.setText(original);field.setSelection(Math.min(pos,field.length()));field.addTextChangedListener(tracker);
+  body.addView(field,-1,1);
+  LinearLayout bar=h.box(0);bar.setBackgroundColor(h.sheet());nav.setVisibility(View.GONE);body.addView(bar,0,new LinearLayout.LayoutParams(-1,h.dp(54)));
+  TextView cancel=h.action("取消",()->{}),done=h.action("完成",()->{}),status=h.label("",14);status.setGravity(Gravity.CENTER);
+  bar.addView(cancel);h.cell(bar,status);bar.addView(done);
+  bottom.setVisibility(View.INVISIBLE);
+  android.graphics.drawable.ColorDrawable caret=new android.graphics.drawable.ColorDrawable(Color.rgb(0,105,245));
+  image.getOverlay().add(caret);
+  android.view.inputmethod.InputMethodManager ime=h.getSystemService(android.view.inputmethod.InputMethodManager.class);
+  class Session{
+   int pg=page,serial;boolean active=true,running,saving;String displayed=original;
+   JSONArray lines=blocks,map=locations;
+   float cx,cy,ch;
+   void draw(){
+    if(!active||!win.isShowing())return;
+    float[] p={cx*image.getDrawable().getIntrinsicWidth(),cy*image.getDrawable().getIntrinsicHeight(),0,(cy+ch)*image.getDrawable().getIntrinsicHeight()};
+    image.getImageMatrix().mapPoints(p);int y=Math.round(p[1]),x=Math.round(p[0]);
+    caret.setBounds(x,y,x+Math.max(2,h.dp(2)),Math.round(p[3]));
+    if(y<sc.getScrollY()+h.dp(10))sc.scrollTo(0,Math.max(0,y-h.dp(32)));
+    else if(p[3]>sc.getScrollY()+sc.getHeight()-h.dp(12))sc.scrollTo(0,(int)p[3]-sc.getHeight()+h.dp(36));
+   }
+   final Runnable blink=new Runnable(){public void run(){if(active&&win.isShowing()){caret.setAlpha(caret.getAlpha()==255?55:255);image.postDelayed(this,520);}}};
+   final Runnable refresh=this::render;
+   void request(){serial++;image.removeCallbacks(refresh);image.postDelayed(refresh,35);}
+   void render(){
+    if(!active||saving||running||!win.isShowing())return;
+    String md=field.getText().toString();int cursor=Math.max(0,field.getSelectionEnd()),ticket=serial,previous=pg;
+    boolean dirty=!displayed.equals(md);
+    JSONArray data;
+    try{data=dirty?tracker.finish(md):lines;}catch(Exception ex){status.setText("无法定位段落");return;}
+    JSONArray prior=map;running=true;
+    h.work.execute(()->{
+     File tmp=new File(h.getCacheDir(),"live-"+UUID.randomUUID()+".pdf");
+     try(Renderer metrics=new Renderer()){
+      JSONArray layout=dirty?renderLayout(data,d.assets,tmp):prior;
+      int row=0,base=0;for(int i=0;i<cursor;i++)if(md.charAt(i)=='\n'){row++;base=i+1;}
+      JSONObject b=data.getJSONObject(row);String raw=b.getString("text"),id=b.getString("block_id");
+      int skip=raw.matches("^#{1,6} .*$")?raw.indexOf(' ')+1:0;
+      int off=raw.substring(skip,Math.min(raw.length(),Math.max(skip,cursor-base))).replace("\t","    ").length();
+      float size=skip==0?13:skip==2?22:skip==3?18:15;
+      float[] point={42f/595,42f/842,size/842};int dest=previous;
+      for(int i=0;i<layout.length();i++){
+       JSONObject loc=layout.getJSONObject(i);if(!id.equals(loc.optString("block_id")))continue;
+       JSONArray box=loc.getJSONArray("rect");dest=loc.getInt("page");
+       point[0]=(float)box.getDouble(0);point[1]=(float)box.getDouble(1);
+       String sig=loc.optString("signature");
+       if(sig.startsWith("table:")){
+        int col=0;for(int j=1;j<cursor-base&&j<raw.length();j++)if(raw.charAt(j)=='|')col++;
+        String[] cells=raw.substring(1).replaceFirst("[|]$","").split("[|]",-1);
+        col=Math.min(col,cells.length-1);float w=511f/cells.length;
+        int k=1;for(int j=0;j<col;j++)k+=cells[j].length()+1;
+        String cell=cells[col].trim();k+=cells[col].indexOf(cell);
+        int n=Math.min(cell.length(),Math.max(0,cursor-base-k)),line=0;
+        List<String> parts=metrics.wrap(cell,Math.max(1,w-8),11);
+        while(line+1<parts.size()&&n>parts.get(line).length()){n-=parts.get(line++).length();}
+        String[] t=sig.split(":",4);int first=Integer.parseInt(t[1]);if(line>=first+Integer.parseInt(t[2]))continue;
+        point[0]+=(w*col+4)/595;point[1]+=(4+16*(line-first))/842f;point[2]=11f/842;
+        String part=parts.get(line);for(int j=0;j<n&&j<part.length();){int cp=part.codePointAt(j);point[0]+=metrics.width(cp)*11/595;j+=Character.charCount(cp);}break;
+       }
+       if(!sig.startsWith("text:"))break;
+       String piece=sig.substring(5);
+       for(int j=0;j<off&&j<piece.length();){int cp=piece.codePointAt(j);point[0]+=metrics.width(cp)*size/595;j+=Character.charCount(cp);}
+       if(off<=piece.length())break;off-=piece.length();
+      }
+      int target=dest;Bitmap next;
+      if(dirty||target!=previous){
+       File pdf=tmp;
+       if(!dirty)renderLayout(data,d.assets,pdf);
+       try(PdfRenderer rr=new PdfRenderer(ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY));PdfRenderer.Page pp=rr.openPage(Math.min(target,rr.getPageCount()-1))){
+        next=Bitmap.createBitmap(pp.getWidth()*2,pp.getHeight()*2,Bitmap.Config.ARGB_8888);next.eraseColor(Color.WHITE);pp.render(next,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+       }finally{if(!dirty)pdf.delete();}
+      }else next=null;
+      h.runOnUiThread(()->{
+       running=false;if(!active||!win.isShowing()||saving)return;
+       if(ticket!=serial){if(next!=null)next.recycle();render();return;}
+       if(next!=null)image.setImageBitmap(next);
+       displayed=md;map=layout;lines=data;pg=target;cx=point[0];cy=point[1];ch=point[2];
+       status.setText("第 "+(pg+1)+" 页");caret.setAlpha(255);image.post(this::draw);
+      });
+     }catch(Exception ex){h.runOnUiThread(()->{running=false;if(ticket!=serial)render();else status.setText("预览失败，请撤销修改");});}
+     finally{tmp.delete();}
+    });
+   }
+   void tap(float x,float y){
+    if(saving||!displayed.contentEquals(field.getText()))return;
+    float[] pt={x,y};Matrix inv=new Matrix();if(!image.getImageMatrix().invert(inv))return;inv.mapPoints(pt);
+    float nx=pt[0]/image.getDrawable().getIntrinsicWidth(),ny=pt[1]/image.getDrawable().getIntrinsicHeight();
+    JSONArray l=map,a=lines;int p=pg,ticket=serial;
+    h.work.execute(()->{try(Renderer r=new Renderer()){
+     JSONObject best=null;double min=.03;
+     for(int i=0;i<l.length();i++){JSONObject o=l.getJSONObject(i);if(o.getInt("page")!=p||o.optString("signature").startsWith("image:"))continue;
+      JSONArray rect=o.getJSONArray("rect");double dist=Math.max(0,Math.max(rect.getDouble(1)-ny,ny-rect.getDouble(3)));if(dist<min){min=dist;best=o;}}
+     if(best==null)return;int n=tapOffset(a,l,best,nx,ny,r);
+     h.runOnUiThread(()->{if(active&&ticket==serial){field.setSelection(Math.min(n,field.length()));ime.showSoftInput(field,0);}});
+    }catch(Exception ignored){}});
+   }
+   final View.OnLayoutChangeListener resize=(v,a,b,c,e,f,g,i,j)->{if(ch>0)draw();};
+   void stop(){sc.removeOnLayoutChangeListener(resize);active=false;image.removeCallbacks(blink);image.removeCallbacks(refresh);ime.hideSoftInputFromWindow(field.getWindowToken(),0);}
+   void discard(){stop();image.setImageBitmap(originalPage);image.getOverlay().remove(caret);body.removeView(field);body.removeView(bar);nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);win.setCancelable(true);win.setOnKeyListener(null);image.setOnTouchListener(normal);}
+   View.OnTouchListener normal;
+  }
+  Session s=new Session();s.normal=restore;
+  GestureDetector taps=new GestureDetector(h,new GestureDetector.SimpleOnGestureListener(){
+   public boolean onDown(MotionEvent e){return true;}
+   public boolean onSingleTapUp(MotionEvent e){s.tap(e.getX(),e.getY());return true;}
+   public void onLongPress(MotionEvent e){h.popup("编辑",new String[]{"粘贴","撤销","重做"},i->field.onTextContextMenuItem(i==0?android.R.id.paste:i==1?android.R.id.undo:android.R.id.redo));}
+  });
+  image.setOnTouchListener((v,e)->taps.onTouchEvent(e));
+  field.changed=s::request;field.addTextChangedListener(new TextWatcher(){
+   public void beforeTextChanged(CharSequence v,int a,int b,int c){}
+   public void onTextChanged(CharSequence v,int a,int b,int c){}
+   public void afterTextChanged(Editable v){s.request();}
+  });
+  sc.addOnLayoutChangeListener(s.resize);
+  cancel.setOnClickListener(v->{if(s.saving)return;if(original.contentEquals(field.getText()))s.discard();
+   else new AlertDialog.Builder(h).setTitle("放弃本次修改？").setNegativeButton("继续编辑",null).setPositiveButton("放弃",(q,z)->s.discard()).show();});
+  win.setCancelable(false);win.setOnKeyListener((q,k,e)->{if(k!=KeyEvent.KEYCODE_BACK)return false;if(e.getAction()==KeyEvent.ACTION_UP)cancel.performClick();return true;});
   done.setOnClickListener(v->{
-   String text=field.getText().toString();if(original.equals(text)){win.dismiss();return;}
-   field.setEnabled(false);done.setEnabled(false);cancel.setEnabled(false);subtitle.setText("正在排版…");
+   String text=field.getText().toString();if(original.equals(text)){s.discard();return;}
+   s.saving=true;field.setEnabled(false);done.setEnabled(false);cancel.setEnabled(false);status.setText("正在保存…");
    h.work.execute(()->{try{
     JSONObject updated;
     synchronized(PaperEditor.class){
      JSONObject latest=d.get();if(latest.getLong("revision")!=rev){d.saveConflict(rev,latest.getLong("revision"),text);throw new IOException("文档已有新版，修改已保留为冲突副本");}
      updated=copy(latest).put("revision",rev+1).put("blocks",tracker.finish(text));d.publish(updated);new AtomicFile(d.draft).delete();
     }
-    h.runOnUiThread(()->{if(!win.isShowing())return;win.dismiss();preview.dismiss();try{
-     h.recentDocs();if(callback!=null)callback.edited(updated);previewLinked(h,d,page,callback);
+    h.runOnUiThread(()->{if(!win.isShowing())return;s.stop();win.dismiss();try{
+     if(callback!=null)callback.edited(updated);previewLinked(h,d,s.pg,callback,sc.getScrollY());
     }catch(Exception e){h.msg("已保存，请重新打开文档");}});
-   }catch(Exception error){h.runOnUiThread(()->{field.setEnabled(true);done.setEnabled(true);cancel.setEnabled(true);subtitle.setText("编辑全文");h.msg("未保存："+error.getMessage());});}});
+   }catch(Exception error){h.runOnUiThread(()->{s.saving=false;field.setEnabled(true);done.setEnabled(true);cancel.setEnabled(true);status.setText("未保存");h.msg(error.getMessage());});}});
   });
-  field.requestFocus();field.setSelection(Math.min(pos,field.length()));
-  field.post(()->{field.bringPointIntoView(field.getSelectionStart());h.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(field,0);});
+  field.requestFocus();field.post(()->ime.showSoftInput(field,0));s.request();image.postDelayed(s.blink,520);
  }
- static void previewLinked(Home h,Document d,int requested,LinkedEdit callback)throws Exception{
+ static void previewLinked(Home h,Document d,int requested,LinkedEdit callback)throws Exception{previewLinked(h,d,requested,callback,0);}
+ static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll)throws Exception{
   JSONObject state=d.get();long expected=state.getLong("revision");File file=d.currentPdf();
   JSONArray layout=state.optJSONArray("layout");
   if(layout==null){file=new File(d.directory,"preview.pdf");layout=renderLayout(state.getJSONArray("blocks"),d.assets,file);}
@@ -933,6 +1046,7 @@ final class PaperEditor {
   nav.addView(h.action(pending?"确认 PDF":callback==null?"更多":"返回",(()->{
    dialog.dismiss();if(pending)chooseLibrary(h,d,expected,callback);else if(callback==null)h.pdfActions(d);
   })));
+  sc.post(()->sc.scrollTo(0,scroll));View.OnTouchListener[] restore=new View.OnTouchListener[1];
   class Tap extends GestureDetector.SimpleOnGestureListener {
    boolean locating;
    public boolean onDown(MotionEvent e){return true;}
@@ -950,7 +1064,7 @@ final class PaperEditor {
       JSONArray box=item.getJSONArray("rect");float dist=(float)Math.max(0,Math.max(box.getDouble(1)-ny,ny-box.getDouble(3)));
       if(dist<min){best=item;min=dist;}
      }
-     if(best==null){if(locations.length()==0)startTyping(h,d,state,0,dialog,page,callback);else h.msg("轻点文字编辑，长按可查看来源");return;}
+     if(best==null){if(locations.length()==0)inline(h,d,state,0,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);else h.msg("轻点文字编辑，长按可查看来源");return;}
      JSONObject loc=best;String id=loc.getString("block_id");
      JSONObject chosen=null;for(int i=0;i<blocks.length();i++)if(id.equals(blocks.getJSONObject(i).getString("block_id")))chosen=blocks.getJSONObject(i);
      if(chosen==null)return;JSONObject block=chosen;
@@ -958,12 +1072,12 @@ final class PaperEditor {
       locating=true;
       h.work.execute(()->{try(Renderer r=new Renderer()){
        int offset=tapOffset(blocks,locations,loc,nx,ny,r);
-       h.runOnUiThread(()->{locating=false;if(dialog.isShowing())try{startTyping(h,d,state,offset,dialog,page,callback);}catch(Exception err){h.msg("无法编辑："+err.getMessage());}});
+       h.runOnUiThread(()->{locating=false;if(dialog.isShowing())try{inline(h,d,state,offset,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);}catch(Exception err){h.msg("无法编辑："+err.getMessage());}});
       }catch(Exception ex){h.runOnUiThread(()->{locating=false;h.msg("光标定位失败");});}});
      };
      if(!menu&&!loc.optString("signature").startsWith("image:")){edit.run();return;}
      boolean sourced=block.getJSONArray("sources").length()>0;
-     h.popup("段落",sourced?new String[]{"编辑全文","手写批注","查看原文位置"}:new String[]{"编辑全文","手写批注"},i->{
+     h.popup("段落",sourced?new String[]{"原位编辑","手写批注","查看原文位置"}:new String[]{"原位编辑","手写批注"},i->{
       if(i==0){edit.run();return;}
       if(i==2){dialog.dismiss();h.showComposerSources(d,id);return;}
       try{showInkDialog(h,d,expected,id,loc,block,bitmap,updated->{
@@ -974,7 +1088,7 @@ final class PaperEditor {
    }
   }
   GestureDetector detector=new GestureDetector(h,new Tap());
-  image.setOnTouchListener((v,event)->detector.onTouchEvent(event));
+  restore[0]=(v,event)->detector.onTouchEvent(event);image.setOnTouchListener(restore[0]);
   java.util.function.IntConsumer jump=dest->{try{dialog.dismiss();previewLinked(h,d,dest,callback);}catch(Exception e){h.msg(e.getMessage());}};
   TextView prev=h.glyph("back","上一页",false,()->jump.accept(page-1)),next=h.glyph("next","下一页",false,()->jump.accept(page+1));
   prev.setEnabled(page>0);prev.setAlpha(page>0?1:.25f);next.setEnabled(page+1<count);next.setAlpha(page+1<count?1:.25f);
@@ -982,7 +1096,7 @@ final class PaperEditor {
   bottom.addView(h.action("编辑",()->{try{
    int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==page){id=locations.getJSONObject(i).getString("block_id");break;}
    for(int i=0;id!=null&&i<blocks.length();i++){JSONObject b=blocks.getJSONObject(i);if(id.equals(b.getString("block_id")))break;pos+=b.getString("text").length()+1;}
-   startTyping(h,d,state,pos,dialog,page,callback);
+   inline(h,d,state,pos,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);
   }catch(Exception e){h.msg("无法打开编辑器");}}));bottom.addView(next);
  }
  static void preview(Context context,File pdf,int page)throws IOException{
