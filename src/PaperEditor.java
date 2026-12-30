@@ -63,6 +63,12 @@ final class PaperEditor {
    JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("revision",0).put("pending_review",true).put("blocks",reconcile(new JSONArray(),markdown));
    synchronized(PaperEditor.class){d.publish(state);}return d;
   }
+  static Document previewPages(File root,String ws,String vid,String title,JSONArray blocks,JSONObject sources)throws Exception{
+   Document d=new Document(root,UUID.randomUUID().toString(),title,"",false);
+   JSONObject state=new JSONObject().put("document_id",d.id).put("title",title).put("workspace_id",ws).put("revision",1)
+    .put("blocks",blocks).put("source_map",sources).put("pending_review",true).put("recognition_version",vid);
+   synchronized(PaperEditor.class){d.publish(state);}return d;
+  }
   static Document fromRecognition(File root,PaperStore store,String ws,String vid,int pg,String title,String value,PaperRecognition.Page page,int[] starts,int[] ends)throws Exception{
    JSONObject version=store.getVersion(vid);
    if(version==null||!ws.equals(version.getString("workspace_id")))throw new IOException("原件工作区已变更");

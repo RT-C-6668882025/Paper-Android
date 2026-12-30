@@ -88,7 +88,7 @@ public class Home extends Chrome {
    buildLabel.setVisibility(View.GONE);top.addView(buildLabel);
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.9",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.10",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,720,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,720,18);fill(l,sc);
   TextView add=action("＋",()->popup("添加",new String[]{"导入图片或 PDF","新建讲义"},i->{if(i==0)pick(2);else openComposer("新讲义","");}));
   add.setTextSize(25);add.setPadding(0,0,0,0);add.setContentDescription("导入或新建");top.addView(add,1,new LinearLayout.LayoutParams(dp(48),dp(48)));

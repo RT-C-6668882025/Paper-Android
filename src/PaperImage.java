@@ -4,7 +4,8 @@ import java.util.*;
 
 /** Bounded alternate OCR image; source image is never changed. */
 final class PaperImage implements AutoCloseable {
- static final int MAX_SIDE=1600;
+ static final int MAX_SIDE=2048;
+ static int limit(){return Runtime.getRuntime().maxMemory()>=256L*1024*1024?MAX_SIDE:1600;}
  final Bitmap bitmap;
  final Matrix inverse; // alternate normalized coordinates -> rendered source normalized coordinates
  final boolean owned,perspective,shadows;
@@ -18,7 +19,7 @@ final class PaperImage implements AutoCloseable {
   return new PaperImage(b,new Matrix(),b!=source,false,false,"direct");
  }
  private static Bitmap bounded(Bitmap source){
-  float f=Math.min(1,MAX_SIDE/(float)Math.max(source.getWidth(),source.getHeight()));
+  float f=Math.min(1,limit()/(float)Math.max(source.getWidth(),source.getHeight()));
   return f<1?Bitmap.createScaledBitmap(source,Math.max(1,Math.round(source.getWidth()*f)),Math.max(1,Math.round(source.getHeight()*f)),true):source;
  }
  PointF map(float x,float y){float[] p={x,y};inverse.mapPoints(p);return new PointF(p[0],p[1]);}
@@ -118,7 +119,7 @@ final class PaperImage implements AutoCloseable {
   int sw=source.getWidth(),sh=source.getHeight();
   float ww=Math.max(Math.abs(sourceQuad[2]-sourceQuad[0]),Math.abs(sourceQuad[4]-sourceQuad[6]))*sw;
   float hh=Math.max(Math.abs(sourceQuad[7]-sourceQuad[1]),Math.abs(sourceQuad[5]-sourceQuad[3]))*sh;
-  float scale=Math.min(1,MAX_SIDE/Math.max(ww,hh));
+  float scale=Math.min(1,limit()/Math.max(ww,hh));
   int w=Math.max(1,Math.round(ww*scale)),h=Math.max(1,Math.round(hh*scale));
   Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);out.eraseColor(Color.WHITE);
   Matrix draw=new Matrix();draw.setScale(1f/sw,1f/sh);draw.postConcat(fromSrc);draw.postScale(w,h);
@@ -126,6 +127,11 @@ final class PaperImage implements AutoCloseable {
   return new PaperImage(out,inverse,true,true,false,"validated-page-quad");
  }
  /** Local 90th-percentile background estimate; no thresholding away pencil marks. */
+ static boolean faded(int low,int bg){return bg>=150&&bg-low>=24&&bg-low<=130;}
+ static int stretch(int value,int low,int bg){
+  float factor=Math.min(3f,210f/Math.max(1,bg-low));
+  return Math.max(0,Math.min(255,Math.round(248-(bg-value)*factor)));
+ }
  private static Bitmap shadowNormalize(Bitmap source){
   int w=source.getWidth(),h=source.getHeight();
   int[] p=new int[w*h];source.getPixels(p,0,w,0,0,w,h);
@@ -137,7 +143,17 @@ final class PaperImage implements AutoCloseable {
    int count=0,k=0;for(;k<31;k++){count+=hist[k];if(count>=n*.9f)break;}
    float value=k*8+4;background[y*nx+x]=value;min=Math.min(min,value);max=Math.max(max,value);
   }
-  if(max-min<28||max<150||min<35)return null;
+  if(max<150||min<35)return null;
+  if(max-min<28){
+   // Evenly lit but faded print. Estimate foreground from the lower 1% tail.
+   int[] levels=new int[256];int samples=0;
+   for(int i=0;i<p.length;i+=3){levels[luma(p[i])]++;samples++;}
+   int low=0,seen=0;while(low<255&&(seen+=levels[low])*100<samples)low++;
+   int bg=Math.round((max+min)/2);
+   if(!faded(low,bg))return null;
+   for(int i=0;i<p.length;i++){int v=stretch(luma(p[i]),low,bg);p[i]=Color.argb(p[i]>>>24,v,v,v);}
+   return Bitmap.createBitmap(p,w,h,Bitmap.Config.ARGB_8888);
+  }
   // A twofold gain cap prevents unconstrained amplification of noise.
   for(int y=0;y<h;y++)for(int x=0;x<w;x++){
    float gx=Math.max(0,Math.min(nx-1,x/(float)step-.5f)),gy=Math.max(0,Math.min(ny-1,y/(float)step-.5f));
@@ -150,3 +166,4 @@ final class PaperImage implements AutoCloseable {
   return Bitmap.createBitmap(p,w,h,Bitmap.Config.ARGB_8888);
  }
 }
+

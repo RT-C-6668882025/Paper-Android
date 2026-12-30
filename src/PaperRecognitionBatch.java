@@ -119,7 +119,7 @@ final class PaperRecognitionBatch {
   try{return new PdfRenderer(fd);}catch(IOException|RuntimeException error){fd.close();throw error;}
  }
  private static Bitmap render(PdfRenderer.Page page){
-  float factor=Math.min(2f,PaperImage.MAX_SIDE/(float)Math.max(page.getWidth(),page.getHeight()));
+  float factor=Math.min(4f,PaperImage.limit()/(float)Math.max(page.getWidth(),page.getHeight()));
   int width=Math.max(1,Math.round(page.getWidth()*factor)),height=Math.max(1,Math.round(page.getHeight()*factor));
   Bitmap image=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);image.eraseColor(Color.WHITE);
   page.render(image,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return image;
@@ -141,10 +141,23 @@ final class PaperRecognitionBatch {
    }
    store.replaceFragments(versionId,page.index,"paper-hybrid","1",fragments);
    store.replacePageLayout(versionId,page.index,page.layoutJson(versionId));
-   store.updateJob(jobId,page.index,progress.nextPage,progress.state,progress.json().toString());db.setTransactionSuccessful();
+   if(jobId!=null)store.updateJob(jobId,page.index,progress.nextPage,progress.state,progress.json().toString());
+   db.setTransactionSuccessful();
   }finally{db.endTransaction();}
  }
  /** Reopen immutable source; restart paused/failed jobs only. Cancel leaves completed pages intact. */
+ static JSONArray ensureLayout(PaperStore store,String vid,int page,PdfRenderer pdf,PDDocument sourceDoc,File file)throws Exception{
+  JSONArray saved=store.getPageLayout(vid,page);
+  for(int i=0;i<saved.length();i++)if("page_metadata".equals(saved.getJSONObject(i).optString("kind")))return saved;
+  try(PdfRenderer.Page p=pdf.openPage(page)){
+   Bitmap bitmap=render(p);
+   try{
+    PaperRecognition.Page result=recognizePage(file,sourceDoc,page,bitmap);
+    persist(store,result,vid,null,null);
+   }finally{bitmap.recycle();}
+  }
+  return store.getPageLayout(vid,page);
+ }
  static Result run(PaperStore store,String jobId,Control control,Listener listener)throws Exception{
   JSONObject job=store.getJob(jobId);
   String versionId=job.getString("version_id"),state=job.getString("state");
@@ -209,3 +222,4 @@ final class PaperRecognitionBatch {
   return result;
  }
 }
+

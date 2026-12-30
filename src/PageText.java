@@ -207,6 +207,98 @@ final class PageText extends LinearLayout {
   p.setColor(0x50438aff);c.drawRect(r.left*b.W(),r.top*b.H(),r.right*b.W(),r.bottom*b.H(),p);
  }
  void generatePdf(){
+  if(writing)return;
+  if(h.count<=1){generateOne();return;}
+  h.popup("生成 PDF",new String[]{"当前页","全部 "+h.count+" 页","指定页码范围"},i->{
+   if(i==0){generateOne();return;}
+   if(i==1){generateRange(0,h.count-1);return;}
+   EditText input=new EditText(h);input.setSingleLine();input.setHint("例如 2-5");input.setText("1-"+h.count);
+   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(h).setTitle("选择页码范围").setView(input).setPositiveButton("生成",null).setNegativeButton("取消",null).show();
+   dialog.getButton(-1).setOnClickListener(v->{try{
+    int[] range=parseRange(input.getText().toString(),h.count);dialog.dismiss();generateRange(range[0],range[1]);
+   }catch(IllegalArgumentException bad){input.setError("请输入 1 至 "+h.count+" 之间的连续页码");}});
+  });
+ }
+ static int[] parseRange(String raw,int count){
+  String[] parts=raw.trim().replace(" ","").split("[-–—至]",-1);
+  if(parts.length>2)throw new IllegalArgumentException();
+  int a=Integer.parseInt(parts[0]),b=Integer.parseInt(parts[parts.length-1]);
+  if(a<1||a>b||b>count)throw new IllegalArgumentException();return new int[]{a-1,b-1};
+ }
+ void generateRange(int first,int last){
+  if(writing||h.pageText!=this)return;
+  if(first==last&&first==h.page){generateOne();return;}
+  if(h.intake.batchRunning||h.intake.loading||data!=h.intake.recognized||!field.isEnabled()){h.msg("请先等待识别完成");return;}
+  String ws=h.intake.workspaceId,vid=h.intake.versionId;
+  int token=h.version;
+  String label=h.title+" · "+(first+1)+"–"+(last+1)+" 页";
+  persist();writing=true;
+  android.app.AlertDialog progress=new android.app.AlertDialog.Builder(h).setTitle("合并生成 PDF").setMessage("准备识别…").setNegativeButton("停止",null).setCancelable(false).show();
+  java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
+  progress.getButton(-2).setOnClickListener(v->{cancel.set(true);v.setEnabled(false);progress.setMessage("处理完当前页后停止");});
+  PaperStore store=h.intake.store;
+  h.work.execute(()->{
+   int pg=first;
+   try{
+    JSONObject version=store.getVersion(vid);
+    if(!ws.equals(version.getString("workspace_id"))||last>=version.getInt("page_count"))throw new java.io.IOException("原件版本已变化");
+    java.io.File file=store.openRendition(vid);if(file==null)file=store.openOriginal(vid);
+    JSONArray blocks=new JSONArray();JSONObject sources=new JSONObject();
+    ArrayList<String> empty=new ArrayList<>();
+    try(android.graphics.pdf.PdfRenderer pdf=h.reader(file);com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(file)){
+     if(!doc.getCurrentAccessPermission().canExtractContent())throw new java.io.IOException("文件不允许提取文字");
+     for(pg=first;pg<=last;pg++){
+      if(cancel.get()||h.version!=token)throw new java.io.IOException("已停止");
+      int p=pg;h.runOnUiThread(()->{if(!cancel.get())progress.setMessage("第 "+(p+1)+" 页  ·  "+(p-first+1)+" / "+(last-first+1));});
+      JSONArray layout=PaperRecognitionBatch.ensureLayout(store,vid,pg,pdf,doc,file);
+      ArrayList<JSONObject> lines=new ArrayList<>();StringBuilder base=new StringBuilder();JSONArray positions=new JSONArray();
+      for(int j=0;j<layout.length();j++){
+       JSONObject item=layout.getJSONObject(j);if(!"line".equals(item.getString("kind")))continue;
+       if(base.length()>0)base.append('\n');positions.put(base.length());base.append(clean(item.getString("raw_text")));positions.put(base.length());lines.add(item);
+      }
+      String draftKey=ws+"/"+vid+"/"+pg;
+      String value=drafts.getString(draftKey,base.toString());
+      if(!value.contentEquals(base)){
+       if(!base.toString().equals(drafts.getString(draftKey+"-base","")))throw new java.io.IOException("校对稿和识别结果不一致，请先核对本页");
+       positions=new JSONArray(drafts.getString(draftKey+"-marks","[]"));
+       if(positions.length()!=lines.size()*2)throw new java.io.IOException("缺少校对定位，请先核对本页");
+      }
+      if(value.trim().isEmpty()){empty.add(String.valueOf(pg+1));continue;}
+      if(blocks.length()>0)blocks.put(PaperEditor.Document.block(""));
+      int offset=0;
+      for(String line:value.split("\n",-1)){
+       JSONObject block=PaperEditor.Document.block(line);JSONArray refs=block.getJSONArray("sources");
+       int end=offset+line.length();
+       for(int j=0;j<lines.size()&&!line.trim().isEmpty();j++){
+        int a=positions.getInt(2*j),b=positions.getInt(2*j+1);
+        if(a<0||b<=a||b<=offset||a>=end)continue;
+        JSONObject row=lines.get(j);String raw=row.getString("raw_text");JSONArray rects=row.getJSONArray("rects");
+        JSONObject anchor=store.saveAnchor(vid,pg,rects,raw,raw,-1,-1);
+        String id=anchor.getString("anchor_id");refs.put(id);
+        sources.put(id,anchor.put("rects",rects).put("name",version.optString("name",label)).put("sha256",version.getString("sha256")));
+       }
+       if(refs.length()>0)block.put("source_scope","derived");
+       blocks.put(block);offset=end+1;
+      }
+     }
+    }
+    if(cancel.get()||token!=h.version)throw new java.io.IOException("已停止");
+    if(blocks.length()==0)throw new java.io.IOException("没有可生成的文字");
+    h.runOnUiThread(()->{progress.getButton(-2).setEnabled(false);progress.setMessage("正在合并排版…");});
+    PaperEditor.Document result=PaperEditor.Document.previewPages(h.composerRoot(ws),ws,vid,label,blocks,sources);
+    h.runOnUiThread(()->{
+     writing=false;progress.dismiss();if(h.version!=token||h.pageText!=this||cancel.get())return;
+     Runnable open=()->{try{PaperEditor.previewLinked(h,result,0,null);}catch(Exception ex){h.msg("打开预览失败");}};
+     if(empty.isEmpty())open.run();else new android.app.AlertDialog.Builder(h).setTitle("部分页面没有文字").setMessage("以下原页未合并："+TextUtils.join("、",empty)).setNegativeButton("返回校对",null).setPositiveButton("继续预览",(q,i)->open.run()).show();
+    });
+   }catch(Exception|OutOfMemoryError ex){
+    String reason=ex instanceof OutOfMemoryError?"内存不足，请缩小页码范围":ex.getMessage();
+    String message=cancel.get()?"已停止，已识别的页面可复用":(pg<=last?"第 "+(pg+1)+" 页：":"")+reason;
+    h.runOnUiThread(()->{writing=false;progress.dismiss();if(token==h.version)h.msg(message);});
+   }
+  });
+ }
+ void generateOne(){
   if(writing||!valid())return;
   if(data!=h.intake.recognized||!field.isEnabled()){h.msg("请等待当前页面识别完成");return;}
   String ws=h.intake.workspaceId,vid=h.intake.versionId,value=text();
