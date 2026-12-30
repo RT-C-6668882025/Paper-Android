@@ -7,6 +7,7 @@ layout=src('PaperLayout').replace('import android.graphics.Bitmap;','').replace(
 page=src('PageText')
 image=src('PaperImage')
 intake=src('PaperIntake')
+structure=src('TextStructure')
 code=layout+"""
 class RectF{
  float left,right,top,bottom;RectF(){}RectF(RectF r){set(r);}RectF(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
@@ -29,9 +30,21 @@ class PaperRecognition{
  }
 }
 class Check{
+"""+structure[structure.index(" static final class Row"):structure.index(" static void annotate")]+"""
 """+image[image.index(' static boolean faded('):image.index(' private static Bitmap shadowNormalize')]+page[page.index(' static int[] parsePages('):page.index(' void generatePages(')]+page[page.index(' static String clean('):page.index(' void persist()')]+intake[intake.index(' static void appendWord('):intake.index(' void copySelection()')]+intake[intake.index(' String selectionText('):intake.index(' String selectedText()')]+r"""
  static void eq(String a,String b){if(!a.equals(b))throw new AssertionError(a+" != "+b);}
  public static void main(String[] args){
+  List<Row> sample=Arrays.asList(
+    new Row("语法复习",.2,.01,.7,.05),
+    new Row("正文",.1,.07,.48,.09),new Row("续行",.1,.10,.45,.12),
+    new Row("1. give up",.1,.13,.44,.15),new Row("2. give in",.1,.16,.44,.18),
+    new Row("右栏",.6,.07,.9,.09),null,new Row("Unit 2",.6,.13,.85,.15),
+    new Row("body",.6,.17,.95,.19),new Row("段落",.6,.25,.95,.27));
+  int[] actual=groups(sample);
+  if(!Arrays.equals(actual,new int[]{-1,2,2,3,4,5,0,-6,7,8}))throw new AssertionError(Arrays.toString(actual));
+  if(groups(Collections.singletonList(new Row("第一章 基础",0,0,.6,.02)))[0]!=-1)throw new AssertionError();
+  if(groups(Collections.singletonList((Row)null))[0]!=0)throw new AssertionError();
+  System.out.println("PASS: headings, wrapped lines, numbered lists, column and paragraph breaks, missing source");
   for(String raw:new String[]{"1-4","1至4","1 – 4","1—4"})if(!Arrays.equals(parsePages(raw,4),new int[]{0,1,2,3}))throw new AssertionError(raw);
   if(!Arrays.equals(parsePages("3",5),new int[]{2}))throw new AssertionError();
   if(!Arrays.equals(parsePages("５－７，1、３; 5 至 6；3",20),new int[]{0,2,4,5,6}))throw new AssertionError();
@@ -68,3 +81,4 @@ with tempfile.TemporaryDirectory() as d:
  cmd=['javac'] if len(sys.argv)==1 else ['java','-jar',sys.argv[1],'-1.8','-proc:none','-nowarn']
  subprocess.run(cmd+['-d',d,str(f)],check=True)
  subprocess.run(['java','-cp',d,'studio.paper.workspace.Check'],check=True)
+
