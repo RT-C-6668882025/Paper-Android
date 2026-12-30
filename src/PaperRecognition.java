@@ -430,9 +430,9 @@ final class PaperRecognition {
   if(low>0)warnings.add(low+" 个 OCR 词置信度较低，请对照原图校对");
   // Different engines count from zero. Give merged words a single stable sequence.
   for(int i=0;i<result.size();i++){
-   Word w=result.get(i);if(w.order==i)continue;
-   Word copy=new Word(w.id,w.text,w.engine,w.rect,w.confidence,i,w.polygon);
-   copy.sourceBlock=w.sourceBlock;copy.sourceLine=w.sourceLine;result.set(i,copy);
+   Word original=result.get(i);if(original.order==i)continue;
+   Word copy=new Word(original.id,original.text,original.engine,original.rect,original.confidence,i,original.polygon);
+   copy.sourceBlock=original.sourceBlock;copy.sourceLine=original.sourceLine;result.set(i,copy);
   }
   PaperLayout.Analysis layout=PaperLayout.analyze(result,rendered,rotation);
   return new Page(index,rotation,x,y,w,h,layout,warnings,transform,preprocess);
