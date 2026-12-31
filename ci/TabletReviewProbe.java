@@ -56,7 +56,7 @@ final class TabletReviewProbe {
    p.runOnMainSync(()->mediaPanel.panelDialog.dismiss());
    java.util.concurrent.atomic.AtomicReference<PageOrganizer> organizer=new java.util.concurrent.atomic.AtomicReference<>();
    p.runOnMainSync(()->{
-    PageOrganizer panel=new PageOrganizer(new PageActions(h.activeShelf,scope),"",false);
+    PageOrganizer panel=new PageOrganizer(new PageActions(h.activeShelf,scope),"");
     organizer.set(panel);panel.open();
    });
    IntegrationProbe.await(p,()->organizer.get().dialog!=null&&organizer.get().dialog.isShowing(),"page organizer");
