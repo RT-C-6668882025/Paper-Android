@@ -1,5 +1,15 @@
 # Paper Book MCP 中继部署
 
+## Paper 0.6.28 开发版升级与验收
+
+本节用于从 `paper/fullscreen-063` 联调。下方 0.6.27 安装包、校验值和下载命令只用于该正式版。仅在本机管理页面无需部署中继。
+
+1. 暂停写入，在手机导出工作区备份。服务端按下方[现有服务器升级与回退](#现有服务器升级与回退)核对路径、备份并测试。使用同一提交的 `relay.mjs` 和 `test.mjs`，保留原域名、端口、环境变量和配对数据库。无需修改 WordTok。
+2. 先检查中继的 `/health`。标准持久化部署应返回 `catalogVersion: 27`、`toolRefresh: true`、`devicePairing: true` 和 `persistent: true`。27 是工具目录版本。使用已授权客户端重新初始化 MCP，核对 `serverInfo.name` 为 `paper-books`、`serverInfo.version` 为 `0.6.28`。不要把带令牌的地址贴到日志或工单。
+3. 使用同签名的 0.6.28 客户端覆盖安装，重新连接并刷新工具。本地 MCP 的 `paper-android` 版本跟随安装包。确认原配对及每个知识库的权限保持不变。切换授权工作区前确认影响。
+4. 在单独的测试知识库验证批量导入、附件和页面改名。用只读连接检查写入被拒绝，再用可编辑的测试库验证父子页面。使用 `manage_pages` 回收时包含所有仍有效的子页，恢复时包含已回收的祖先。漏选或版本过期时应无部分写入。操作后重新读取并核对。
+5. 如需回退，先暂停写入并保留现场，按下方说明恢复中继程序。不要用旧数据库覆盖新数据，也不要卸载客户端来解决签名冲突。
+
 ## [Paper 0.6.27 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.27)
 
 包含 0.6.26。Android 10 及以上 ARM64 手机和平板使用 [Paper-0.6.27-arm64.apk](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-arm64.apk)。仅本机使用可直接覆盖安装。使用 MCP 请先升级 Paper 中继，保留原域名、端口、数据库及环境变量，无需改动 WordTok。
@@ -182,7 +192,7 @@ sudo systemctl enable --now paper-relay
 curl -fsS http://127.0.0.1:8789/health
 ```
 
-预期返回 `{"ok":true,"protocol":2,"devicePairing":true,"persistent":true}`。这只验证进程和持久化配置。首次配对成功后，用 `sudo test -s /var/lib/paper-relay/books.json` 确认数据已落盘。
+预期返回 `{"ok":true,"protocol":2,"catalogVersion":27,"toolRefresh":true,"devicePairing":true,"persistent":true}`。这只验证进程和持久化配置。首次配对成功后，用 `sudo test -s /var/lib/paper-relay/books.json` 确认数据已落盘。
 
 ## 3. 添加 HTTPS 站点
 
