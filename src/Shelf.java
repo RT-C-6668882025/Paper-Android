@@ -64,6 +64,7 @@ final class Shelf {
    total.setTextSize(14);total.setPadding(h.dp(4),0,0,0);total.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);top.addView(total);
   }
   rail.addView(top,-1,-2);
+  if(h.shelfAdd!=null)h.shelfAdd.setVisibility(books.isEmpty()?View.GONE:View.VISIBLE);
   if(books.isEmpty()){empty(wide?details:rail);return;}
   LinearLayout row=h.box(wide?1:0);
   if(wide)rail.addView(row,-1,-2);
@@ -73,7 +74,7 @@ final class Shelf {
   draw(false);if(first)h.appear(root,true);
  }
  void empty(LinearLayout host){
-  LinearLayout group=h.box(1);group.setGravity(Gravity.CENTER);group.setPadding(0,h.dp(20),0,h.dp(24));
+  LinearLayout group=h.box(1);group.setGravity(Gravity.CENTER);group.setPadding(0,h.dp(4),0,h.dp(24));
   FrameLayout art=new FrameLayout(h);art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
   for(int i=0;i<3;i++){
    int k=i==0?-1:i==1?1:0;
@@ -82,9 +83,9 @@ final class Shelf {
    View stripe=new View(h);stripe.setBackgroundColor(0x99ffdfb7);book.addView(stripe,h.dp(32),h.dp(1));
    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(h.dp(86),h.dp(118),Gravity.CENTER);book.setTranslationX(k*h.dp(48));book.setTranslationY(k==0?-h.dp(5):h.dp(5));art.addView(book,p);
   }
-  group.addView(art,-1,h.dp(166));TextView title=heading("从第一份资料开始");title.setGravity(Gravity.CENTER);group.addView(title);
-  TextView note=h.label("拍下书页、导入文件，或写一份新讲义。",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
-  h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.leading(start,"plus",h.blue());group.addView(start);
+  group.addView(art,-1,h.dp(148));TextView title=heading("从第一份资料开始");title.setGravity(Gravity.CENTER);group.addView(title);
+  TextView note=h.label("拍照、导入文件或新建讲义",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
+  h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.primary(start);group.addView(start,h.dp(176),-2);
   host.addView(group,-1,-2);h.appear(group,true);
  }
  void cover(LinearLayout parent,String name,int count){

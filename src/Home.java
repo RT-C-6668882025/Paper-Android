@@ -78,7 +78,7 @@ public class Home extends Chrome {
    if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);
   }catch(Exception ignored){}String last=u.getLastPathSegment();return last==null?"文档":last;
  }
- TextView buildLabel,aiBadge,aiInfo,aiAction;
+ TextView shelfAdd,buildLabel,aiBadge,aiInfo,aiAction;
  final Handler aiClock=new Handler(Looper.getMainLooper());
  final Runnable aiTick=new Runnable(){public void run(){
   updateAi();aiClock.postDelayed(this,1000);
@@ -161,7 +161,7 @@ public class Home extends Chrome {
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
   TextView plus=glyph("plus","添加资料",false,this::addPaper);touch(plus,clay(),30);color(plus,!dark()&&clay()==blue()?Color.WHITE:0xff261914);plus.setElevation(dp(5));
   FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(60),dp(60),Gravity.END|Gravity.BOTTOM);
-  fp.setMargins(0,0,dp(22),dp(24));stage.addView(plus,fp);
+  fp.setMargins(0,0,dp(22),dp(24));stage.addView(plus,fp);shelfAdd=plus;
   stage.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->{int inset=Math.max(dp(22),(r-x-dp(1144))/2);if(fp.rightMargin!=inset){fp.rightMargin=inset;plus.post(()->plus.setLayoutParams(fp));}});
   refreshLibraries();
  }
