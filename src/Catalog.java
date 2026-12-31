@@ -24,7 +24,7 @@ final class Catalog {
  JSONObject find(String name)throws Exception{
   for(Iterator<String> i=books.keys();i.hasNext();){
    JSONObject b=books.getJSONObject(i.next());
-   if(b.getJSONArray("names").toString().contains(JSONObject.quote(name))){
+   {
     JSONArray names=b.getJSONArray("names");
     for(int j=0;j<names.length();j++)if(names.getString(j).equals(name))return b;
    }

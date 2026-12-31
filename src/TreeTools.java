@@ -10,6 +10,7 @@ final class TreeTools {
  static final List<String> PAGE=Arrays.asList("read_pdf_page","edit_page","edit_blocks","set_page_tags","list_page_trash","restore_page");
  static void add(JSONArray list)throws Exception{
   Mcp m=new Mcp(new Mcp.Library(new File("."),false));
+  Spaces.add(m,list);
   list.put(m.tool("paper_info","Paper capabilities and authorized workspace. Only this workspace is accessible."));
   list.put(m.tool("list_book_trash","Recoverable authorized Books in the current workspace."));
   list.put(m.tool("create_book","Create Book only with explicit workspace management grant.","workspace_id:string","book:string","operation_id:string"));
@@ -26,6 +27,7 @@ final class TreeTools {
   list.put(m.tool("read_pdf_page","One-based physical PDF page, extracted text only. No OCR.","book:string","document_id:string","page:integer"));
   String[] base={"book:string","document_id:string","expected_revision:integer","operation_id:string"};
   list.put(m.tool("restore_page","Restore a Page from trash.",base));
+  list.put(m.tool("transfer_page","Copy a Page or move a leaf Page to another fully editable Book in this workspace. action=copy or move. Result becomes a root Page.","book:string","destination:string","document_id:string","expected_revision:integer","operation_id:string","action:string"));
   list.put(m.tool("edit_page","action: rename, parent (value=parent document_id or empty for root), order (integer string), trash (leaf only).","book:string","document_id:string","expected_revision:integer","operation_id:string","action:string","value:string"));
   list.put(m.tool("set_page_tags","Replace Page tags with comma-separated names. Empty clears tags.","book:string","document_id:string","expected_revision:integer","operation_id:string","tags:string"));
   list.put(m.tool("edit_blocks","action: insert, move or delete. Zero-based final index. Empty block_id for insert. Text is one line. Use read_blocks first.","book:string","document_id:string","expected_revision:integer","operation_id:string","action:string","block_id:string","index:integer","text:string"));
@@ -46,9 +48,43 @@ final class TreeTools {
    return obj("workspace_id",cat.workspace,"items",out);
   }
  }
+ static JSONObject transfer(Mcp.Library source,Mcp.Library dest,JSONObject a)throws Exception{
+  if(!source.root.equals(dest.root)||source.textApi.approval!=null||dest.textApi.approval!=null)throw new SecurityException();
+  synchronized(PaperEditor.class){
+   source.textApi.active();dest.textApi.active();
+   String action=a.getString("action"),op=a.getString("operation_id");
+   if(!op.matches("[A-Za-z0-9_-]{1,100}"))throw new IllegalArgumentException();
+   PaperEditor.Document doc=source.existing(a.getString("document_id"));
+   JSONObject d=doc.get();long rev=d.getLong("revision");
+   if(rev!=a.getLong("expected_revision")||doc.draft()!=null)return obj("status","conflict","changed_count",0);
+   String hash=BookText.digest(a.toString());
+   if(action.equals("move")){
+    JSONArray docs=PaperEditor.Document.list(source.root);
+    for(int i=0;i<docs.length();i++)if(doc.id.equals(docs.getJSONObject(i).optString("parent_id")))throw new IllegalArgumentException();
+    rev++;
+   }else if(action.equals("copy")){
+    String id="copy-"+BookText.digest(op);
+    File f=new File(source.root,id);
+    if(new File(f,"head.json").exists()||new File(f,"head.json.bak").exists()){
+     if(!hash.equals(dest.existing(id).get().optString("copy_op")))throw new SecurityException();
+     return obj("document_id",id,"changed_count",0,"replayed",true);
+    }
+    PaperEditor.Document copy=PaperEditor.Document.unpublished(source.root,id);
+    File[] files=doc.assets.listFiles();
+    if(files!=null)for(File file:files)if(file.isFile()&&file.getName().matches("[a-zA-Z0-9_-]+[.]png"))
+     java.nio.file.Files.copy(file.toPath(),new File(copy.assets,file.getName()).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    doc=copy;rev=1;
+    d.put("document_id",id).put("copy_op",hash);
+    for(String key:new String[]{"receipts","tree_op","upload","create_hash","created_title","count"})d.remove(key);
+   }else throw new IllegalArgumentException();
+   d.remove("book_id");d.put("library_name",dest.scope).put("revision",rev).put("parent_id","");
+   doc.stage(d);source.textApi.active();dest.textApi.active();doc.publishHead(d);
+   return obj("document_id",doc.id,"revision",rev,"book",dest.scope,"changed_count",1);
+  }
+ }
  static JSONObject page(Mcp.Library l,String n,JSONObject a)throws Exception{
   if(n.equals("list_page_trash")){
-   if(!l.writable||l.textApi.approval!=null)throw new SecurityException();
+   if(l.revoked||!l.writable||l.textApi.approval!=null)throw new SecurityException();
    JSONArray docs=PaperEditor.Document.list(l.root),items=new JSONArray();
    for(int i=0;i<docs.length();i++){
     JSONObject d=docs.getJSONObject(i);String id=d.getString("document_id");
@@ -66,7 +102,7 @@ final class TreeTools {
     return obj("page",page,"page_count",pdf.getNumberOfPages(),"text",stripper.getText(pdf));
    }
   }
-  if(!l.writable||l.textApi.approval!=null)throw new SecurityException();
+  if(l.revoked||!l.writable||l.textApi.approval!=null)throw new SecurityException();
   synchronized(PaperEditor.class){
    boolean restore=n.equals("restore_page");
    PaperEditor.Document doc=PaperEditor.Document.existing(l.root,id);

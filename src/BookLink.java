@@ -33,7 +33,8 @@ final class BookLink {
  JSONObject execute(Context c,JSONObject row)throws Exception{
   String name=row.getString("name");JSONObject args=row.getJSONObject("arguments"),result;
   try{
-   if(name.equals("paper_info")){
+   if(Spaces.TOOLS.contains(name)){result=Spaces.run(c,name,args);if(!name.equals("list_workspaces"))clear();}
+   else if(name.equals("paper_info")){
     SharedPreferences p=grants(c);
     result=obj("app","Paper","version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName,
      "hierarchy","Workspace > Book > Page (document_id, parent_id) > Block","workspace_id",p.contains("root")?Catalog.authorized(c).getName():"",
@@ -41,8 +42,9 @@ final class BookLink {
    }else if(name.equals("list_books")||name.equals("list_book_trash"))result=TreeTools.list(c,this,name.equals("list_book_trash"));
    else if(TreeTools.BOOK.contains(name)){result=Catalog.manage(c,Catalog.authorized(c),name,args,false);clear();}
    else{
+    if((args.has("workspace_id")||grants(c).getBoolean("spaces",false))&&!Catalog.authorized(c).getName().equals(args.optString("workspace_id")))throw new SecurityException();
     String book=args.getString("book");Mcp.Library l=library(c,book);
-    result=TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
+    result=name.equals("transfer_page")?TreeTools.transfer(l,library(c,args.getString("destination")),args):TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
     if(l.revoked||grants(c).getInt("book:"+book,0)==0)throw new SecurityException();
     if(name.equals("update_block"))result.remove("text");
    }
@@ -60,7 +62,12 @@ final class BookLink {
     schema.getJSONArray("required").put("book");
    }
   }
-  TreeTools.add(list);return list;
+  TreeTools.add(list);
+  for(int i=0;i<list.length();i++){
+   JSONObject tool=list.getJSONObject(i),props=tool.getJSONObject("inputSchema").getJSONObject("properties");
+   if(props.has("book")||TreeTools.PAGE.contains(tool.getString("name")))props.put("workspace_id",obj("type","string","description","Current ID from paper_info. Mandatory when workspace management is enabled."));
+  }
+  return list;
  }
  static JSONObject post(String base,String path,String device,JSONObject data)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();

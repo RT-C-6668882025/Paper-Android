@@ -1,6 +1,21 @@
 # Paper Book MCP 中继部署
 
-适用于 Paper 0.6.18 至 0.6.22。0.6.22 仅更新手机端，已部署本版中继的用户无需升级服务、清空数据或重新配对。网络切换后可在「连接 AI」点击「重新连接」。锁屏断连时检查「后台连接与电池优化」。系统强制停止后需重新打开应用。移植 WordTok 的前台连接服务。一个设备地址对应多个 Book，权限由手机独立管理。旧版中继要求配对密钥，必须同步升级。保留 WordTok 原服务和数据，单独部署 Paper。
+## 0.6.23 从 0.6.18–0.6.22 升级
+
+本版需要同时更新 Paper 中继与 Android 客户端。保持 `https://paper.wordrelay.dpdns.org:8445`、证书、端口、反代、令牌和原有 PAPER_DATA_FILE。不要删除数据库或重新配对。不要改 WordTok 服务。
+
+1. 确认没有进行中的写入，备份启动程序、配置和数据。标准 systemd 部署按下方「标准 systemd 安装」执行。其他部署只更新 Paper 的 `book-relay/relay.mjs` 并按原方式重启。
+2. 确保代理允许 `POST /device/tools`，透传 Authorization 和请求体，禁止记录令牌与正文。执行 `curl -fsS https://paper.wordrelay.dpdns.org:8445/health`，确认 toolRefresh、persistent 和 devicePairing 均为 true。
+3. 覆盖安装新版后重新打开 Paper。设备会凭原设备令牌更新工具列表。Agent 刷新工具，调用 paper_info、list_workspaces、list_books。若原连接未刷新，重启 Paper 的连接服务。旧版中继不能注册这些新工具。
+4. 在「连接 AI」按需启用管理权限，默认关闭。用测试空库验证新建、改名、回收、恢复。勿在真实资料上试删。
+
+### 对象与权限
+
+- Workspace 对应工作区。工作区管理仅允许创建独立空间、切换 MCP 上下文、重命名和回收本次授权新建的非活动空间。手机当前工作区独立。切换后重新读取 list_books，所有按库操作传当前 workspace_id。
+- Book 是权限边界。知识库管理允许创建新库（自动完全编辑），仅可改名、回收和恢复完全编辑的库。使用 list_books 的 book_id 与 revision。重命名保留旧名作为历史映射。list_book_trash 列出已回收库。
+- Page 用 document_id 标识。list_documents 返回 parent_id、sort_order、tags。edit_page 调整名称、父级、顺序或回收叶页。transfer_page 可在同一工作区的两个完全编辑库之间复制单页或移动叶页，目标页放在顶层。set_page_tags 替换页面标签。list_page_trash 和 restore_page 管理回收页。read_pdf_page 按从 1 开始的 PDF 物理页提取文字。
+- Block 用 block_id 标识。read_blocks、update_block 和 edit_blocks 读取、更新、插入、删除或移动行。结构修改仅允许完全编辑，提交 expected_revision 和唯一 operation_id。重复请求沿用原编号。确认型权限继续用于已有的文字写入，不能进行结构管理。
+- 工作区和知识库管理是不同开关。关闭工作区管理会保留 MCP 当前工作区的单库权限。撤销所有访问请解除配对。回收保留数据，不执行物理清除。
 
 | 使用方 | 填写内容 |
 | --- | --- |
@@ -12,7 +27,7 @@
 
 ## 现有服务器从 0.6.16 / 0.6.17 升级
 
-**已有部署只看本节和第 4 节。** 先升级 Paper 中继，再用 0.6.18 客户端配对。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
+**已有部署只看本节和第 4 节。** 先升级 Paper 中继，再用 0.6.23 客户端配对。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
 
 | 项目 | 操作 |
 | --- | --- |

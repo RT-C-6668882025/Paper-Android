@@ -46,3 +46,31 @@ test('expired requests are not delivered on reconnect',async t=>{
  assert.deepEqual(await req('/device/poll',d),[]);
  assert.equal((await call('get_operation_result',{request_id:id})).data_changed,false);
 });
+
+test('upgrade an existing pair, authenticate schema, serialize identical operations',async t=>{
+ const server=createRelay({pollWait:5,timeout:1500});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close());
+ const req=(path,key,data)=>fetch('http://127.0.0.1:'+server.address().port+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)});
+ const {agentToken:a,deviceToken:d}=await (await req('/pair','',{tools:[{name:'list_books'}]})).json();
+ const rpc=async(method,params)=>(await (await req('/mcp/'+a,'',{id:1,jsonrpc:'2.0',method,params})).json()).result;
+ const tools=['list_books','create_book','delete_book','rename_book','restore_book','edit_blocks','set_page_tags','read_pdf_page'].map(name=>({name}));
+ assert.equal((await req('/device/tools',a,{tools})).status,401);
+ assert.equal((await req('/device/tools',d,{tools:[{name:'not_allowed'}]})).status,400);
+ assert.equal((await req('/device/tools',d,{tools})).status,200);
+ assert.equal((await rpc('tools/list')).tools.length,tools.length+1);
+ await req('/device/poll',d);
+ const create=args=>rpc('tools/call',{name:'create_book',arguments:args});
+ assert.equal((await create({book:'a'})).isError,true);
+ const args={operation_id:randomUUID(),book:'a',workspace_id:'local'};
+ const calls=Promise.all(Array.from({length:10},()=>create(args)));
+ let rows=[];
+ for(let i=0;i<25&&!rows.length;i++)rows=await (await req('/device/poll',d)).json();
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].id,args.operation_id);
+ await req('/device/result',d,{id:args.operation_id,result:{book_id:'one',changed_count:1}});
+ for(const r of await calls)assert.equal(r.structuredContent.result.book_id,'one');
+ assert.equal((await create({...args,book:'b'})).structuredContent.status,'conflict');
+ assert.deepEqual(await (await req('/device/poll',d)).json(),[]);
+ await req('/device/close',d,{});
+ assert.equal((await req('/device/tools',d,{tools})).status,401);
+});

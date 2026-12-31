@@ -62,6 +62,11 @@ final class BookTextProbe {
     if(action.equals("delete_book")){try{link.library(ctx,"新资料");throw new AssertionError();}catch(IOException expected){}}
    }
    check(link.library(ctx,"新资料").existing(page).id.equals(page));
+   check(link.execute(ctx,obj("name","create_workspace","arguments",obj("operation_id","s","name","测试"))).getJSONObject("response").has("error"));
+   grants.edit().putBoolean("spaces",true).putString("initial",testRoot.getName()).apply();
+   check(Spaces.run(ctx,"list_workspaces",obj()).getJSONArray("items").length()==1);
+   try{Spaces.run(ctx,"switch_workspace",obj("workspace_id","private","operation_id","w"));throw new AssertionError();}catch(SecurityException expected){}
+   check(link.execute(ctx,obj("name","list_documents","arguments",obj("book","新资料","workspace_id","private"))).getJSONObject("response").has("error"));
   }finally{grants.edit().clear().apply();testRoot.delete();}
   new Mcp(l).close();deny(l,"read_text",ref);
  }

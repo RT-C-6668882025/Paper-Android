@@ -155,7 +155,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.23",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.23",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -189,8 +189,8 @@ public class Home extends Chrome {
   ArrayList<String> names=new ArrayList<>();
   for(String id:ids)names.add(prefs.getString("name"+id,"文件夹")+" · "+Uri.parse(id).getAuthority());
   ArrayList<String> restored=new ArrayList<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));Collections.sort(restored);
-  names.add("本机默认资料库");for(String ws:restored)names.add("恢复资料库 "+ws.substring(0,8));
-  popup("资料库",names.toArray(new String[0]),i->{
+  names.add("本机默认资料库");for(String ws:restored)names.add(prefs.getString("workspace:"+ws,"恢复资料库 "+ws.substring(0,8)));
+  popup("工作区",names.toArray(new String[0]),i->{
    if(i<ids.size()){prefs.edit().putString("root",ids.get(i)).apply();home();}
    else if(i==ids.size()){prefs.edit().remove("root").putString("managed_ws","local").apply();home();}
    else if(i<ids.size()+1+restored.size()){prefs.edit().remove("root").putString("managed_ws",restored.get(i-ids.size()-1)).apply();home();}
@@ -830,6 +830,7 @@ public class Home extends Chrome {
     extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
     getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
   });primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
+  body.addView(action("工作区管理权限",()->{dialog.dismiss();Spaces.toggle(this);}),-1,-2);
   body.addView(action("知识库管理权限",()->{dialog.dismiss();new LibraryMenu(this).permission();}),-1,-2);
   body.addView(action("Book 权限",()->{dialog.dismiss();libraryGrant(composerRoot(),null);}),-1,-2);
   body.addView(action("重新连接",()->{
