@@ -112,6 +112,7 @@ public class Home extends Chrome {
  }
  String cameraName;
  View shelfOrigin;
+ final Set<String> foldedPages=new HashSet<>();
  Shelf activeShelf;
  @Override protected void onSaveInstanceState(Bundle state){
   super.onSaveInstanceState(state);state.putString("paper.camera",cameraName);
@@ -155,7 +156,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.23",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.24",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -643,12 +644,13 @@ public class Home extends Chrome {
  void retype(){
   Board b=board;input(b.text,s->{if(board==b&&!s.isEmpty()){b.text=s;b.invalidate();}});
  }
- void input(String value,java.util.function.Consumer<String> fn){
+ void input(String value,java.util.function.Consumer<String> fn){input(value,value.isEmpty()?"添加文字":"修改文字","输入文字",fn);}
+ void input(String value,String caption,String hint,java.util.function.Consumer<String> fn){
   Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout l=box(1);l.setBackground(round(sheet(),24));l.setPadding(dp(12),dp(8),dp(12),dp(20));
-  EditText field=new EditText(this);field.setHint("输入文字");field.setTextColor(ink());field.setHintTextColor(gray());field.setText(value);field.setSingleLine();field.setImeOptions(6);field.setTextSize(18);
+  EditText field=new EditText(this);field.setHint(hint);field.setTextColor(ink());field.setHintTextColor(gray());field.setText(value);field.setSingleLine();field.setImeOptions(6);field.setTextSize(18);
   field.setSelectAllOnFocus(true);field.setBackground(round(bg(),13));field.setPadding(dp(14),dp(12),dp(14),dp(12));
-  LinearLayout row=box(0);row.addView(action("取消",dialog::dismiss));TextView t=label(value.isEmpty()?"添加文字":"修改文字",16);t.setTypeface(Typeface.DEFAULT_BOLD);t.setGravity(Gravity.CENTER);cell(row,t);
+  LinearLayout row=box(0);row.addView(action("取消",dialog::dismiss));TextView t=label(caption,16);t.setTypeface(Typeface.DEFAULT_BOLD);t.setGravity(Gravity.CENTER);cell(row,t);
   Runnable done=()->{dialog.dismiss();fn.accept(field.getText().toString());};
   row.addView(action("完成",done));l.addView(row,-1,-2);gap(l,8);l.addView(field,-1,-2);
   field.setOnEditorActionListener((v,i,e)->{done.run();return true;});dialog.setContentView(l);
@@ -879,7 +881,7 @@ public class Home extends Chrome {
     SharedPreferences.Editor e=p.edit();if(!same)e.clear();
     e.putString("root",dir.getAbsolutePath());
     if(i==0)e.remove("book:"+scope);else e.putInt("book:"+scope,i);
-    e.apply();AiConnectionService.resetGrants();}refreshLibraries();d.dismiss();msg(scope+" · "+BookLink.MODES[i]);
+    e.putString("upload_epoch",UUID.randomUUID().toString()).apply();AiConnectionService.resetGrants();}refreshLibraries();d.dismiss();msg(scope+" · "+BookLink.MODES[i]);
    }).show();
  }
  boolean confirmBook(Mcp.Library l,String summary,String body)throws Exception{

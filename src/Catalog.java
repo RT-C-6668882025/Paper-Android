@@ -41,6 +41,7 @@ final class Catalog {
   if(d.optBoolean("pending_review"))return true;
   JSONObject b=find(PaperEditor.Document.libraryName(d));
   if(b==null)return true;
+  BookTags.project(b,d);
   d.put("book_id",b.getString("book_id")).put("library_name",b.getString("book"));
   return !b.optBoolean("deleted");
  }

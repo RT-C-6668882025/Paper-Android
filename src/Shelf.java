@@ -23,7 +23,7 @@ final class Shelf {
  final List<TextView> choices=new ArrayList<>();
  final List<String> keys=new ArrayList<>();
  static final class Entry {
-  String name,id,book,parent,tags;int order;long revision;long last;boolean starred;
+  String name,id,book,parent;final List<String> tags=new ArrayList<>();int order,depth;long revision;long last;boolean starred;
  }
  Shelf(Home home,String ws,SharedPreferences prefs,JSONArray docs){
   h=home;workspace=ws;meta=prefs;wide=h.wide();details=h.box(1);details.setGravity(Gravity.TOP);
@@ -32,16 +32,41 @@ final class Shelf {
    Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
    e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
-   e.parent=doc.optString("parent_id");e.order=doc.optInt("sort_order");e.tags=doc.optString("tags","");
+   e.parent=doc.optString("parent_id");e.order=doc.optInt("sort_order");JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
    all.add(e);books.computeIfAbsent(e.book,n->new ArrayList<>()).add(e);
   }
   all.sort((a,b)->Long.compare(b.last,a.last));
-  Map<String,Entry> byId=new HashMap<>();for(Entry e:all)byId.put(e.id,e);
+  for(Entry e:all)byId.put(e.id,e);
   for(Entry e:all){
-   Entry parent=byId.get(e.parent);if(parent!=null&&parent.book.equals(e.book))e.parent=parent.name;else e.parent="";
+   Entry parent=byId.get(e.parent);if(parent==null||!parent.book.equals(e.book)||e==parent)e.parent="";
   }
   for(List<Entry> rows:books.values())rows.sort(Comparator.comparingInt(e->e.order));
+ }
+ final Map<String,Entry> byId=new HashMap<>();
+ final Map<String,List<Entry>> children=new HashMap<>();
+ String filter;
+ int limit=20;
+ String path(Entry e){
+  LinkedList<String> names=new LinkedList<>();Set<String> visited=new HashSet<>();
+  while(e!=null&&visited.add(e.id)){names.addFirst(e.name);e=byId.get(e.parent);}
+  return String.join(" › ",names);
+ }
+ List<Entry> tree(List<Entry> source){
+  children.clear();ArrayDeque<Entry> stack=new ArrayDeque<>();List<Entry> visible=new ArrayList<>();
+  for(Entry e:source){
+   if(filter!=null){if(e.tags.contains(filter)){e.depth=0;visible.add(e);}continue;}
+   if(e.parent.isEmpty()){e.depth=0;stack.addLast(e);}
+   else children.computeIfAbsent(e.parent,x->new ArrayList<>()).add(e);
+  }
+  Set<String> seen=new HashSet<>();
+  while(!stack.isEmpty()){
+   Entry e=stack.removeFirst();if(!seen.add(e.id))continue;visible.add(e);
+   if(h.foldedPages.contains(e.id))continue;
+   List<Entry> rows=children.get(e.id);if(rows==null)continue;
+   for(int i=rows.size()-1;i>=0;i--){Entry child=rows.get(i);child.depth=e.depth+1;stack.addFirst(child);}
+  }
+  return visible;
  }
  String prefix(Entry e){return "organize:"+workspace+":pdf-"+e.id+":";}
  static final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(4096){
@@ -66,7 +91,7 @@ final class Shelf {
   }else{root.addView(rail,-1,-2);root.addView(details,-1,-2);}
   LinearLayout top=h.box(0);h.cell(top,heading("知识库"));
   if(!books.isEmpty()){
-   TextView total=h.action("全部",()->{h.chosenBook=null;draw(true);});
+   TextView total=h.action("全部",()->{h.chosenBook=null;filter=null;limit=20;draw(true);});
    total.setTextSize(14);total.setPadding(h.dp(4),0,0,0);total.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);top.addView(total);
   }
   rail.addView(top,-1,-2);
@@ -115,7 +140,7 @@ final class Shelf {
   TextView countView=h.label(count+" 份文档",13);countView.setTextColor(h.gray());countView.setPadding(0,0,0,0);caption.addView(countView);
   if(wide)h.cell(tile,caption);else tile.addView(caption,width,-2);
   indicators.add(tile);
-  tile.setOnClickListener(v->{h.chosenBook=name.equals(h.chosenBook)?null:name;draw(true);});
+  tile.setOnClickListener(v->{filter=null;limit=20;h.chosenBook=name.equals(h.chosenBook)?null:name;draw(true);});
   tile.setOnLongClickListener(v->{manage(name);return true;});
   if(n>0)h.gap(parent,wide?6:8);parent.addView(tile,wide?-1:-2,-2);
  }
@@ -123,22 +148,33 @@ final class Shelf {
   details.removeAllViews();
   for(int i=0;i<keys.size();i++){View v=indicators.get(i);boolean active=keys.get(i).equals(h.chosenBook);v.setSelected(active);h.touch(v,active?h.tint():0,12);}
   List<Entry> items=h.chosenBook==null?all:books.get(h.chosenBook);
-  if(items==null||items.isEmpty())return;
+  if(items==null)return;items=tree(items);
   LinearLayout title=h.box(0);
   TextView head=heading(h.chosenBook==null?"文档":h.chosenBook);h.truncate(head);h.cell(title,head);
+  if(h.chosenBook!=null){
+   TextView tags=h.action("标签",()->new PageActions(this,h.chosenBook).tags());tags.setTextSize(14);tags.setPadding(h.dp(8),0,h.dp(8),0);title.addView(tags);
+  }
   TextView manage=h.action("管理",()->manage(h.chosenBook));manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
   details.addView(title,-1,-2);
-  for(int i=0;i<Math.min(items.size(),20);i++){
+  if(filter!=null)details.addView(h.action("#"+filter+"   ×",()->{filter=null;draw(true);}));
+  if(items.isEmpty()){TextView empty=h.label(filter==null?"暂无页面":"没有匹配的页面",15);empty.setTextColor(h.gray());details.addView(empty);}
+  for(int i=0;i<Math.min(items.size(),limit);i++){
    Entry e=items.get(i);details.addView(h.hairline(),-1,1);
-   LinearLayout line=h.box(0);line.setPadding(h.dp(3),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
+   LinearLayout line=h.box(0);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*14),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
+   if(children.containsKey(e.id)){
+    boolean folded=h.foldedPages.contains(e.id);
+    TextView arrow=h.action(folded?"›":"⌄",()->{if(!h.foldedPages.add(e.id))h.foldedPages.remove(e.id);draw(true);});
+    arrow.setPadding(0,0,0,0);arrow.setTextSize(21);arrow.setContentDescription((folded?"展开":"收起")+e.name);line.addView(arrow,h.dp(44),h.dp(48));
+   }
    ImageView thumb=new ImageView(h);thumb.setBackgroundColor(Color.WHITE);thumb.setElevation(h.dp(2));thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
    line.addView(thumb,h.dp(wide?80:58),h.dp(wide?104:76));h.gap(line,17);thumbnail(thumb,e);
    LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
-   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+e.parent)+"  ·  PDF"+(e.tags.isEmpty()||e.tags.equals("[]")?"":" · "+e.tags.replaceAll("[^\\p{L}\\p{N} ]+"," ")),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
+   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+path(byId.get(e.parent)))+"  ·  PDF"+(e.tags.isEmpty()?"":" · #"+String.join(" #",e.tags)),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
    h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
+   line.setOnLongClickListener(v->{new PageActions(this,e.book).page(e);return true;});
    line.setOnClickListener(v->{h.shelfOrigin=thumb;open(e);h.shelfOrigin=null;});details.addView(line,-1,-2);
   }
-  if(items.size()>20)details.addView(h.action("查看全部 "+items.size()+" 份文档",()->manage(h.chosenBook)),-1,-2);
+  if(items.size()>limit)details.addView(h.action("显示更多页面",()->{limit+=20;draw(true);}),-1,-2);
   if(animate)h.appear(details,false);
  }
  void thumbnail(ImageView v,Entry e){

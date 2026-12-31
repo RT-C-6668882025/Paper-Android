@@ -25,6 +25,11 @@ final class BookLink {
   File root=new File(p.getString("root",""));
   if(!root.getCanonicalFile().getParentFile().equals(new File(c.getFilesDir(),"composer").getCanonicalFile()))throw new SecurityException();
   Mcp.Library l=new Mcp.Library(root,mode>=2,c.getSharedPreferences("paper_library",0),name);
+  if(mode>=2){
+   String epoch=p.getString("upload_epoch",null);
+   if(epoch==null){epoch=UUID.randomUUID().toString();p.edit().putString("upload_epoch",epoch).apply();}
+   l.textApi.staging=new File(c.getCacheDir(),"paper-parts/"+BookText.digest(epoch+"|"+root.getName()+"|"+name));
+  }
   if(mode==2)l.textApi.approval=(title,body)->{
    Home h=visible;return h!=null&&h.confirmBook(l,title,body);
   };
@@ -44,7 +49,7 @@ final class BookLink {
    else{
     if((args.has("workspace_id")||grants(c).getBoolean("spaces",false))&&!Catalog.authorized(c).getName().equals(args.optString("workspace_id")))throw new SecurityException();
     String book=args.getString("book");Mcp.Library l=library(c,book);
-    result=name.equals("transfer_page")?TreeTools.transfer(l,library(c,args.getString("destination")),args):TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
+    result=name.equals("upload_status")?l.textApi.progress(args):BookTags.tools.contains(name)?BookTags.run(l,name,args):name.equals("transfer_page")?TreeTools.transfer(l,library(c,args.getString("destination")),args):TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
     if(l.revoked||grants(c).getInt("book:"+book,0)==0)throw new SecurityException();
     if(name.equals("update_block"))result.remove("text");
    }
@@ -62,9 +67,11 @@ final class BookLink {
     schema.getJSONArray("required").put("book");
    }
   }
+  list.put(new Mcp(new Mcp.Library(root,false)).tool("upload_status","Resume upload from next_index. sha256 is hex of concatenated UTF-8 text. Cache may expire after 24 hours.","book:string","upload_id:string"));
   TreeTools.add(list);
   for(int i=0;i<list.length();i++){
    JSONObject tool=list.getJSONObject(i),props=tool.getJSONObject("inputSchema").getJSONObject("properties");
+   if(tool.getString("name").equals("finish_document"))props.put("sha256",obj("type","string","description","Optional SHA-256 hex of complete UTF-8 body. Mismatches prevent publication."));
    if(props.has("book")||TreeTools.PAGE.contains(tool.getString("name")))props.put("workspace_id",obj("type","string","description","Current ID from paper_info. Mandatory when workspace management is enabled."));
   }
   return list;

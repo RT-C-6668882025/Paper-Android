@@ -61,7 +61,27 @@ final class BookTextProbe {
     change.put("expected_revision",r.getLong("revision")).put("operation_id",action);
     if(action.equals("delete_book")){try{link.library(ctx,"新资料");throw new AssertionError();}catch(IOException expected){}}
    }
-   check(link.library(ctx,"新资料").existing(page).id.equals(page));
+   Mcp.Library lib=link.library(ctx,"新资料");
+   check(lib.existing(page).id.equals(page));
+   JSONObject tags=obj("document_id",page,"expected_revision",2,"operation_id","tagset","tags","阅读, 英语");
+   check(TreeTools.page(lib,"set_page_tags",tags).getLong("revision")==3);
+   JSONArray labels=BookTags.run(lib,"list_tags",obj()).getJSONArray("items");
+   check(labels.length()==2);
+   JSONObject tag=labels.getJSONObject(0);String tid=tag.getString("tag_id");
+   check(BookTags.run(lib,"pages_by_tag",obj("tag_id",tid)).getJSONArray("items").length()==1);
+   BookTags.run(lib,"rename_tag",obj("tag_id",tid,"name","学习","operation_id","tagrename","expected_revision",1));
+   check(lib.existing(page).get().getJSONArray("tags").toString().contains("学习"));
+   BookTags.run(lib,"delete_tag",obj("tag_id",tid,"operation_id","tagdelete","expected_revision",2));
+   check(lib.existing(page).get().getJSONArray("tags").length()==1);
+   JSONObject chunk=obj("upload_id","resume","operation_id","c1","index",0,"content","~~~java\n# literal\n~~~");
+   lib.call("write_chunk",chunk);link.clear();lib=link.library(ctx,"新资料");
+   check(lib.textApi.progress(chunk).getInt("next_index")==1);
+   JSONObject finish=obj("book","新资料","operation_id","f1","upload_id","resume","title","代码","count",1,"sha256","bad");
+   check(lib.call("finish_document",finish).getString("status").equals("conflict"));
+   finish.put("sha256",BookText.checksum(chunk.getString("content")));
+   String code=lib.call("finish_document",finish).getString("document_id");
+   check(lib.existing(code).get().getJSONArray("layout").toString().contains("code:# literal"));
+   check(lib.textApi.progress(chunk).getInt("next_index")==0);
    check(link.execute(ctx,obj("name","create_workspace","arguments",obj("operation_id","s","name","测试"))).getJSONObject("response").has("error"));
    grants.edit().putBoolean("spaces",true).putString("initial",testRoot.getName()).apply();
    check(Spaces.run(ctx,"list_workspaces",obj()).getJSONArray("items").length()==1);

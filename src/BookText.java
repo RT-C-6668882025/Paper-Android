@@ -10,6 +10,37 @@ final class BookText {
  interface Approval { boolean allow(String summary,String text)throws Exception; }
  interface Guard {void check();}
  final Mcp.Library lib;
+ File staging;
+ static String checksum(String body)throws Exception{
+  StringBuilder out=new StringBuilder();
+  for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)))out.append(Integer.toHexString((b&255)+256).substring(1));
+  return out.toString();
+ }
+ File staged(String id){return new File(staging,id+".json");}
+ ArrayList<String> load(String id)throws Exception{
+  if(staging==null)return pending.get(id);
+  File file=staged(id);
+  if(!file.exists()&&!new File(file+".bak").exists())return null;
+  JSONObject record=PaperEditor.read(file);
+  if(System.currentTimeMillis()-record.getLong("time")>86400000L){new android.util.AtomicFile(file).delete();return null;}
+  JSONArray parts=record.getJSONArray("parts");ArrayList<String> list=new ArrayList<>();
+  for(int i=0;i<parts.length();i++)list.add(parts.getString(i));
+  if(!checksum(String.join("",list)).equals(record.getString("hash")))throw new IOException("checksum");
+  return list;
+ }
+ synchronized JSONObject progress(JSONObject a)throws Exception{
+  active();ArrayList<String> parts=load(id(a,"upload_id"));
+  String joined=parts==null?"":String.join("",parts);
+  return obj("next_index",parts==null?0:parts.size(),"bytes",bytes(joined),"sha256",checksum(joined));
+ }
+ boolean full(){
+  if(staging==null)return pending.size()>=4;
+  int count=0;File[] files=staging.listFiles();if(files!=null)for(File file:files){
+   if(!file.getName().endsWith(".json"))continue;
+   if(System.currentTimeMillis()-file.lastModified()>86400000L)new android.util.AtomicFile(file).delete();else count++;
+  }
+  return count>=4;
+ }
  final Map<String,ArrayList<String>> pending=new HashMap<>();
  static final int PART=32768, TOTAL=524288;
  Approval approval;
@@ -22,7 +53,7 @@ final class BookText {
   if(!lib.writable||lib.scope==null)return;
   t.put(m.tool("create_document","Create PDF + Markdown in the selected Book. Send plain text or Markdown verbatim, up to 32768 UTF-8 bytes. Use a fresh UUID for each write and reuse only for identical retries.","book:string","title:string","content:string","operation_id:string"));
   t.put(m.tool("append_text","Append verbatim to existing Markdown. Include desired leading newline. Use a new UUID.","document_id:string","expected_revision:integer","content:string","operation_id:string"));
-  t.put(m.tool("write_chunk","Stage text in this session. Unique upload_id, consecutive zero-based index, each up to 32768 UTF-8 bytes, total 524288 bytes. Unique operation_id per chunk. No document is created yet.","upload_id:string","index:integer","content:string","operation_id:string"));
+  t.put(m.tool("write_chunk","Stage UTF-8 text. Use upload_status after a disconnect. Unique upload_id, consecutive zero-based index, each up to 32768 UTF-8 bytes, total 524288 bytes. Unique operation_id per chunk. No document is created yet.","upload_id:string","index:integer","content:string","operation_id:string"));
   t.put(m.tool("finish_document","Create PDF + Markdown by joining staged chunks without separators. Use exact count and fresh operation UUID.","book:string","title:string","upload_id:string","count:integer","operation_id:string"));
  }
  static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
@@ -49,14 +80,20 @@ final class BookText {
   String op=id(a,"operation_id");
   if(name.equals("write_chunk")){
    String key=id(a,"upload_id"),s=part(a);int i=a.getInt("index");
-   ArrayList<String> list=pending.get(key);
-   if(list==null){if(i!=0||pending.size()>=4)throw new IllegalArgumentException();list=new ArrayList<>();}
+   ArrayList<String> list=load(key);
+   if(list==null){if(i!=0||full())throw new IllegalArgumentException();list=new ArrayList<>();}
    if(i<0||i>list.size()||i>=256)throw new IllegalArgumentException();
    if(i<list.size()){if(!s.equals(list.get(i)))throw new IOException("chunk mismatch");}
    else{
     int n=bytes(s);for(String v:list)n+=bytes(v);
     if(n>TOTAL)throw new IOException("upload too large");
-    list.add(s);pending.put(key,list);
+    list.add(s);
+    if(staging==null)pending.put(key,list);
+    else{
+     if(!staging.isDirectory()&&!staging.mkdirs())throw new IOException();
+     active();
+     PaperEditor.write(staged(key),obj("parts",new JSONArray(list),"time",System.currentTimeMillis(),"hash",checksum(String.join("",list))).toString().getBytes(StandardCharsets.UTF_8));
+    }
    }
    return obj("status","staged","next_index",list.size(),"changed_count",0);
   }
@@ -74,7 +111,7 @@ final class BookText {
    docId="ai-"+digest(lib.scope+"\n"+op);
    String upload=finish?id(a,"upload_id"):"";
    if(finish){
-    ArrayList<String> chunks=pending.get(upload);
+    ArrayList<String> chunks=load(upload);
     if(chunks==null){
      JSONObject prior=lib.existing(docId).get();
      if(!upload.equals(prior.optString("upload"))||a.getInt("count")!=prior.optInt("count")||!title.equals(prior.optString("created_title")))throw new SecurityException();
@@ -82,6 +119,7 @@ final class BookText {
     }
     if(chunks.size()!=a.getInt("count"))throw new IOException("incomplete");
     body=String.join("",chunks);
+    if(a.has("sha256")&&!checksum(body).equalsIgnoreCase(a.getString("sha256")))return obj("status","conflict","changed_count",0,"reason","checksum_mismatch");
    }else body=part(a);
    if(body.trim().isEmpty())throw new IllegalArgumentException();
    fp=digest(obj("title",title,"content",body,"upload",upload,"count",finish?a.getInt("count"):0).toString());
@@ -123,7 +161,7 @@ final class BookText {
     if(finish)state.put("upload",a.getString("upload_id")).put("count",a.getInt("count"));
    }
    d.stage(state);active();d.publishHead(state);
-   if(finish)pending.remove(a.getString("upload_id"));
+   if(finish){String upload=id(a,"upload_id");pending.remove(upload);if(staging!=null)new android.util.AtomicFile(staged(upload)).delete();}
    if(changed!=null)changed.run();
    return receipt(state,false);
   }

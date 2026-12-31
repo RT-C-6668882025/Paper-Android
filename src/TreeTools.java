@@ -10,7 +10,7 @@ final class TreeTools {
  static final List<String> PAGE=Arrays.asList("read_pdf_page","edit_page","edit_blocks","set_page_tags","list_page_trash","restore_page");
  static void add(JSONArray list)throws Exception{
   Mcp m=new Mcp(new Mcp.Library(new File("."),false));
-  Spaces.add(m,list);
+  Spaces.add(m,list);BookTags.schema(m,list);
   list.put(m.tool("paper_info","Paper capabilities and authorized workspace. Only this workspace is accessible."));
   list.put(m.tool("list_book_trash","Recoverable authorized Books in the current workspace."));
   list.put(m.tool("create_book","Create Book only with explicit workspace management grant.","workspace_id:string","book:string","operation_id:string"));
@@ -77,6 +77,10 @@ final class TreeTools {
     d.put("document_id",id).put("copy_op",hash);
     for(String key:new String[]{"receipts","tree_op","upload","create_hash","created_title","count"})d.remove(key);
    }else throw new IllegalArgumentException();
+   if(!source.scope.equals(dest.scope)&&d.has("tags")){
+    List<String> names=new ArrayList<>();JSONArray tags=d.getJSONArray("tags");for(int i=0;i<tags.length();i++)names.add(tags.getString(i));
+    BookTags.bind(dest,d,names);
+   }
    d.remove("book_id");d.put("library_name",dest.scope).put("revision",rev).put("parent_id","");
    doc.stage(d);source.textApi.active();dest.textApi.active();doc.publishHead(d);
    return obj("document_id",doc.id,"revision",rev,"book",dest.scope,"changed_count",1);
@@ -136,7 +140,7 @@ final class TreeTools {
     Set<String> tags=new LinkedHashSet<>();
     for(String tag:a.getString("tags").split(","))if(!tag.trim().isEmpty()){Catalog.valid(tag.trim());tags.add(tag.trim());}
     if(tags.size()>64)throw new IllegalArgumentException();
-    d.put("tags",new JSONArray(tags));
+    BookTags.bind(l,d,tags);
    }else if(n.equals("edit_blocks")){
     JSONArray blocks=d.getJSONArray("blocks");JSONObject target=null;
     if(action.equals("insert")){

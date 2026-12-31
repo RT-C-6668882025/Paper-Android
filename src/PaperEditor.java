@@ -671,6 +671,16 @@ final class PaperEditor {
    float w=b.getWidth()*scale,h=b.getHeight()*scale;if(y+h>HEIGHT-MARGIN)next();
    stream.drawImage(LosslessFactory.createFromImage(pdf,b),MARGIN,HEIGHT-y-h,w,h);mark(MARGIN,y,MARGIN+w,y+h,"image:"+(activeBlock==null?"":activeBlock.optString("text")));y+=h+8;
   }
+  void code(String raw)throws IOException{
+   for(String piece:wrap(raw,INNER-20,11)){
+    if(y+19>HEIGHT-MARGIN)next();
+    stream.saveGraphicsState();
+    stream.setNonStrokingColor(242,241,236);stream.addRect(MARGIN,HEIGHT-y-19,INNER,19);stream.fill();
+    stream.restoreGraphicsState();
+    if(!piece.isEmpty())line(piece,MARGIN+10,y+3,11);
+    mark(MARGIN,y,WIDTH-MARGIN,y+19,"code:"+piece);y+=19;
+   }
+  }
   void table(String row)throws IOException{
    String cleaned=row.trim();if(cleaned.startsWith("|"))cleaned=cleaned.substring(1);if(cleaned.endsWith("|"))cleaned=cleaned.substring(0,cleaned.length()-1);
    String[] cells=cleaned.split("\\|",-1);if(cells.length>12){text(row,12,false);return;}
@@ -702,14 +712,15 @@ final class PaperEditor {
  }
  static JSONArray renderLayout(JSONArray blocks,File assets,File dest)throws IOException{
   try(Renderer r=new Renderer()){
+   Map<Integer,String> code=MarkdownCode.lines(Document.toMarkdown(blocks));
    for(int i=0;i<blocks.length();i++){
-    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");r.activeBlock=block;r.regionOrdinal=0;renderLine(r,block.getString("text"),assets);
+    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");r.activeBlock=block;r.regionOrdinal=0;if(code.containsKey(i))r.code(code.get(i));else renderLine(r,block.getString("text"),assets);
     JSONArray annotations=block.optJSONArray("annotations");if(annotations!=null)for(int j=0;j<annotations.length();j++)if(annotations.getJSONObject(j).getInt("region")>=r.regionOrdinal)block.put("annotations_need_review",true);
    }r.finish(dest);return r.locations;
   }catch(JSONException e){throw new IOException("内容块无效",e);}
  }
  static void render(String md,File assets,File dest)throws IOException{
-  try(Renderer r=new Renderer()){for(String line:md.split("\\n",-1))renderLine(r,line,assets);r.finish(dest);}
+  try(Renderer r=new Renderer()){Map<Integer,String> code=MarkdownCode.lines(md);int i=0;for(String line:md.split("\\n",-1)){if(code.containsKey(i))r.code(code.get(i));else renderLine(r,line,assets);i++;}r.finish(dest);}
  }
  static void renderLine(Renderer r,String line,File assets)throws IOException{
    Matcher m=IMAGE.matcher(line);
