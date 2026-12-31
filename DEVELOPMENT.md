@@ -6,6 +6,19 @@
 
 能用成熟方案，绝不自研。先检查现有依赖和成熟开源项目，核对 Android 兼容性、离线能力、许可证和维护情况。已有方案能满足需求时，Paper 只负责接入、数据转换和必要的交互。替换旧实现时用同一批样本验证识别结果和来源定位，删除被替代的算法。确有缺口时先记录候选方案和具体限制。
 
+### 0.6.28 GitHub 调研与选型记录（2026-12-31，待实现）
+
+**P0 工作区备份**。检索词为 AnkiDroid import disk space、Zip4j Android Zip64。参考 [AnkiDroid #6457](https://github.com/ankidroid/Anki-Android/pull/6457) 的解压前空间检查和空间不足提示，结合 [#9954](https://github.com/ankidroid/Anki-Android/issues/9954) 区分需要的总空间与还需释放的空间。只参考行为，保持 Paper 的工作区整体提交与失败回滚。评估了 [Zip4j](https://github.com/srikanth-lingala/zip4j)（Apache 2.0，支持 Android、Zip64 和分卷）。当前瓶颈在 Home.restoreBackup 的 ZIP 输入限制，换库无法解除它，暂不引入。
+
+- 将归档文件大小、单项展开大小、累计展开大小分开校验。导出最终 ZIP 和恢复输入使用同一归档上限，现有单项 1 GiB、累计 4 GiB、条目数及摘要校验继续生效。归档上限需考虑清单、压缩和目录开销。复制时实际计数，不依赖文件提供方声明的大小。
+- 先核对缓存可用空间，再按清单估算暂存及恢复空间，写入失败仍回滚。验证超过 1 GiB 的有效 ZIP、未知长度、低空间、中断、错误摘要及 v3–v6。检查原工作区未变，目标无残留。
+
+**P1 管理搜索**。检索词为 AndroidX AsyncListDiffer generation。参考 [AsyncListDiffer](https://github.com/androidx/androidx/blob/androidx-main/recyclerview/recyclerview/src/main/java/androidx/recyclerview/widget/AsyncListDiffer.java) 的后台差异计算和过期结果丢弃。Paper 已依赖 RecyclerView 1.3.2。先按工作区和数据快照缓存层级顺序，名称、层级、回收、排序或工作区改变时失效。搜索在后台过滤不可变快照，应用结果前检查查询序号和工作区。若大量命中仍卡顿，再复用现有样式迁到 RecyclerView。列表差异计算无法替代正文搜索。
+
+独立 JVM 模拟使用 Shelf.ordered，十页一组，随机排序，预热 10 次后取 31 次中位数。1 千、1 万、5 万页每次排序遍历并匹配标题分别耗时 0.584、4.566、30.921 ms，复用已排序列表分别为 0.094、0.071、0.570 ms，命中数一致。未计入正文、磁盘、控件或 Android 渲染。验收应覆盖中文连续输入、切库、重命名及大结果集。
+
+**P1 旧引用**。检索词为 AndroidX SharedPreferencesMigration idempotent cleanUp。参考 [迁移契约](https://github.com/androidx/androidx/blob/androidx-main/datastore/datastore-core/src/commonMain/kotlin/androidx/datastore/core/DataMigration.kt) 与 [Android 实现](https://github.com/androidx/androidx/blob/androidx-main/datastore/datastore/src/androidMain/kotlin/androidx/datastore/migrations/SharedPreferencesMigration.android.kt)。先按原页面 ID 和引用 ID 分开映射，保留别名、路径、收藏及独立回收状态。只迁移白名单字段，按工作区记录版本，验证重复运行无新增副本、断点重试、孤立引用可追踪、备份往返一致。验证前保留旧键。直接改用 DataStore 会牵涉同步读取和现有归档逻辑，本轮不引入。AndroidX 参考源码标注 Apache 2.0。
+
 当前范围和状态以 [P2 进度表](PROGRESS.md) 为准。0.6.8 起先校对、只读预览，用户确认入库后才能编辑 PDF。下文旧编号用于历史追踪。
 
 交接给 dot · 起点为 Android 0.4.0 · 目标是一次正式发布，用户只安装一个可覆盖升级的 APK。本文描述待开发能力。P0、P1、P2 表示依赖顺序，均在目标范围内。下面的技术选型和性能指标是建议基线，允许根据实测替换，保留理由和回归结果。
