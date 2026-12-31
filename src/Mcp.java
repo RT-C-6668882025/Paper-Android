@@ -17,6 +17,7 @@ final class Mcp implements Closeable {
   Library(File root,boolean writable){this(root,writable,null,null);}
   Library(File root,boolean writable,android.content.SharedPreferences prefs,String scope){this.scope=scope;this.root=root;this.writable=writable;this.prefs=prefs;}
   String key(String id){return "organize:"+root.getName()+":pdf-"+id+":";}
+  String displayTitle(JSONObject d){String title=d.optString("title");return prefs==null?title:prefs.getString(key(d.optString("document_id"))+"name",title);}
   boolean trashed(String id){return prefs!=null&&prefs.getBoolean(key(id)+"trash",false);}
   public Bitmap preview(){throw new SecurityException();}
   public String list(){throw new SecurityException();}
@@ -67,7 +68,7 @@ final class Mcp implements Closeable {
    PaperEditor.Document doc=existing(a.getString("document_id"));
    if(name.equals("update_block")&&writable){
     String line=a.getString("text");if(line.length()>4096||line.contains("\r")||line.contains("\n"))throw new IllegalArgumentException();
-    if(textApi.approval!=null&&!textApi.approval.allow("修改《"+doc.get().getString("title")+"》 · "+scope+"\n块 "+a.getString("block_id"),line))throw new SecurityException();
+    if(textApi.approval!=null&&!textApi.approval.allow("修改《"+displayTitle(doc.get())+"》 · "+scope+"\n块 "+a.getString("block_id"),line))throw new SecurityException();
     synchronized(PaperEditor.class){
      if(revoked||trashed(doc.id)||excluded(doc.get()))throw new SecurityException();
      JSONObject answer=doc.applyPatch(a.getLong("expected_revision"),a.getString("operation_id"),a.getString("block_id"),line,textApi::active);
@@ -150,7 +151,7 @@ final class Mcp implements Closeable {
   if(method.equals("initialize")){
    String v=p.optString("protocolVersion");
    if(!Arrays.asList("2025-03-26","2025-06-18","2025-11-25").contains(v))v="2025-06-18";
-   result=obj("protocolVersion",v,"serverInfo",obj("name","paper-android","version","0.4.0"),"capabilities",obj("tools",obj("listChanged",false)));
+   result=obj("protocolVersion",v,"serverInfo",obj("name","paper-android","version",BuildConfig.VERSION_NAME),"capabilities",obj("tools",obj("listChanged",false)));
   }else if(method.equals("ping"))result=obj();
   else if(method.equals("tools/list"))result=obj("tools",tools());
   else if(method.equals("tools/call")){

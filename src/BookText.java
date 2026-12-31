@@ -102,7 +102,7 @@ final class BookText {
   String title,body,docId,fp;long rev=-1;
   if(append){
    docId=id(a,"document_id");rev=a.getLong("expected_revision");
-   title=lib.existing(docId).get().getString("title");body=part(a);
+   title=lib.displayTitle(lib.existing(docId).get());body=part(a);
    fp=digest(obj("append",body,"revision",rev).toString());
   }else{
    if(!lib.scope.equals(a.getString("book")))throw new SecurityException();

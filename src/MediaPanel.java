@@ -62,7 +62,7 @@ final class MediaPanel {
    Dialog dialog=new Dialog(h);panelDialog=dialog;dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
    LinearLayout panel=h.box(1);panel.setBackground(h.round(h.sheet(),20));panel.setPadding(h.dp(16),h.dp(12),h.dp(16),h.dp(14));
    TextView title=h.label("附件  ·  "+entries.length(),21);title.setTypeface(h.serif());title.setAccessibilityHeading(true);panel.addView(title);
-   TextView caption=h.label(lib.scope+" › "+d.optString("title"),14);caption.setTextColor(h.gray());h.truncate(caption);panel.addView(caption);
+   TextView caption=h.label(lib.scope+" › "+lib.displayTitle(d),14);caption.setTextColor(h.gray());h.truncate(caption);panel.addView(caption);
    if(entries.length()==0)panel.addView(h.label("可添加图片、音频、视频和其他文件。每个文件最多 256 MiB。",15));
    for(int i=0;i<entries.length();i++){
     JSONObject m=entries.getJSONObject(i);

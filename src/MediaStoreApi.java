@@ -128,7 +128,7 @@ final class MediaStoreApi {
    }
   }
   String label=upload==null?filename(media(doc.get()).getJSONObject(index(media(doc.get()),a.getString("media_id"))).getString("filename")):filename(a.getString("filename"));
-  if(l.textApi.approval!=null&&!l.textApi.approval.allow("附件操作 · "+l.scope+" · "+doc.get().getString("title"),action+" · "+label+"\n"+a.optString("filename")+"\n"+a.optLong("byte_count")+" 字节"))throw new SecurityException();
+  if(l.textApi.approval!=null&&!l.textApi.approval.allow("附件操作 · "+l.scope+" · "+l.displayTitle(doc.get()),action+" · "+label+"\n"+a.optString("filename")+"\n"+a.optLong("byte_count")+" 字节"))throw new SecurityException();
   synchronized(PaperEditor.class){
    l.textApi.active();JSONObject d=l.existing(doc.id).get();
    JSONObject receipts=d.optJSONObject("media_receipts");if(receipts==null)receipts=obj();
@@ -141,18 +141,7 @@ final class MediaStoreApi {
    if(upload!=null){
     if(arr.length()>=128||!upload.isFile()||upload.length()==0||upload.length()>LIMIT||upload.length()!=a.getLong("byte_count")||!PaperSync.sha(upload).equals(a.getString("sha256")))
      return obj("status","conflict","reason","size_or_hash","changed_count",0);
-    String hash=a.getString("sha256");File file=new File(doc.assets,"m-"+hash+".bin");
-    if(!file.exists()||!PaperSync.sha(file).equals(hash))try(InputStream in=new FileInputStream(upload)){store(in,file);}
-    if(!PaperSync.sha(file).equals(hash))throw new IOException("校验失败");
-    m=obj("media_id",UUID.randomUUID().toString(),"filename",label,"mime",mime(label),"sha256",hash,"byte_count",file.length());
-    if(m.getString("mime").startsWith("image/")){
-     Bitmap b=MediaFiles.sample(file,2200);
-     try{
-      String preview="p-"+hash+".png";AtomicFile png=new AtomicFile(new File(doc.assets,preview));FileOutputStream out=png.startWrite();
-      try{if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();png.finishWrite(out);}catch(Exception e){png.failWrite(out);throw e;}
-      m.put("preview",preview);
-     }finally{b.recycle();}
-    }
+    m=savePayload(doc,upload,label,a.getString("sha256"));
     arr.put(m);
    }else{
     int ix=index(arr,a.getString("media_id"));m=arr.getJSONObject(ix);
@@ -181,4 +170,43 @@ final class MediaStoreApi {
    return obj("media_id",id,"revision",revision+1,"changed_count",1,"status","applied");
   }
  }
+ static JSONObject savePayload(PaperEditor.Document doc,File upload,String label,String hash)throws Exception{
+    File file=new File(doc.assets,"m-"+hash+".bin");
+    if(!file.exists()||!PaperSync.sha(file).equals(hash))try(InputStream in=new FileInputStream(upload)){store(in,file);}
+    if(!PaperSync.sha(file).equals(hash))throw new IOException("校验失败");
+    JSONObject m=obj("media_id",UUID.randomUUID().toString(),"filename",label,"mime",mime(label),"sha256",hash,"byte_count",file.length());
+    if(m.getString("mime").startsWith("image/")){
+     Bitmap b=MediaFiles.sample(file,2200);
+     try{
+      String preview="p-"+hash+".png";AtomicFile png=new AtomicFile(new File(doc.assets,preview));FileOutputStream out=png.startWrite();
+      try{if(!b.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException();png.finishWrite(out);}catch(Exception e){png.failWrite(out);throw e;}
+      m.put("preview",preview);
+     }finally{b.recycle();}
+    }
+    return m;
+ }
+ static String importPage(File root,String book,String name,File raw,String mime)throws Exception{
+  String label=filename(name),hash=PaperSync.sha(raw);
+  if(raw.length()<1||raw.length()>LIMIT)throw new IOException();
+  synchronized(PaperEditor.class){
+   if(!PaperEditor.Document.libraryNames(root).contains(book))throw new IOException("目标知识库已变更");
+   String id=UUID.randomUUID().toString();
+   PaperEditor.Document doc=PaperEditor.Document.unpublished(root,id);
+   try{
+    JSONObject m=savePayload(doc,raw,label,hash);
+    String content=label;
+    if(m.has("preview"))content="![图片](assets/"+m.getString("preview")+")";
+    else if(mime.startsWith("text/")&&raw.length()<=524288){
+     String text=new String(java.nio.file.Files.readAllBytes(raw.toPath()),"UTF-8");
+     if(!text.trim().isEmpty()&&!text.contains("\uFFFD")&&!text.contains("](assets/")&&text.split("\n",-1).length<=10000)content=text;
+    }
+    doc.publish(obj("document_id",id,"title",label,"revision",1,"library_name",book,"blocks",PaperEditor.Document.reconcile(new JSONArray(),content),"media",new JSONArray().put(m)));
+    return id;
+   }catch(Exception e){
+    if(!doc.head.exists()&&!new File(doc.head+".bak").exists())discard(doc.directory);
+    throw e;
+   }
+  }
+ }
+ private static void discard(File f){File[] files=f.listFiles();if(files!=null)for(File child:files)discard(child);f.delete();}
 }

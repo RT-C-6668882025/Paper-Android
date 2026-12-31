@@ -53,6 +53,10 @@ final class Shelf {
   return String.join(" › ",names);
  }
  List<Entry> tree(List<Entry> source){
+  return tree(source,filter,children,h.foldedPages);
+ }
+ static List<Entry> ordered(List<Entry> source){return tree(source,null,new HashMap<>(),Collections.emptySet());}
+ static List<Entry> tree(List<Entry> source,String filter,Map<String,List<Entry>> children,Set<String> folded){
   children.clear();ArrayDeque<Entry> stack=new ArrayDeque<>();List<Entry> visible=new ArrayList<>();
   for(Entry e:source){
    if(filter!=null){if(e.tags.contains(filter)){e.depth=0;visible.add(e);}continue;}
@@ -62,7 +66,7 @@ final class Shelf {
   Set<String> seen=new HashSet<>();
   while(!stack.isEmpty()){
    Entry e=stack.removeFirst();if(!seen.add(e.id))continue;visible.add(e);
-   if(h.foldedPages.contains(e.id))continue;
+   if(folded.contains(e.id))continue;
    List<Entry> rows=children.get(e.id);if(rows==null)continue;
    for(int i=rows.size()-1;i>=0;i--){Entry child=rows.get(i);child.depth=e.depth+1;stack.addFirst(child);}
   }
@@ -153,12 +157,12 @@ final class Shelf {
   List<Entry> items=h.chosenBook==null?all:books.get(h.chosenBook);
   if(items==null)return;items=tree(items);
   LinearLayout title=h.box(0);
-  TextView head=heading(h.chosenBook==null?"文档":h.chosenBook);h.truncate(head);h.cell(title,head);
+  TextView head=heading(h.chosenBook==null?"全部文档":h.chosenBook);h.truncate(head);h.cell(title,head);
   if(h.chosenBook!=null){
    if(!wide)title.addView(h.glyph("plus","添加资料",false,h::addPaper),h.dp(48),h.dp(48));
    TextView tags=h.action("标签",()->new PageActions(this,h.chosenBook).tags());tags.setTextSize(14);tags.setPadding(h.dp(8),0,h.dp(8),0);title.addView(tags);
   }
-  TextView manage=h.action("管理",()->{if(h.chosenBook==null)manage(null);else new PageActions(this,h.chosenBook).organize();});manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
+  TextView manage=h.action("管理",()->manage(h.chosenBook));manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
   details.addView(title,-1,-2);
   if(filter!=null){
    TextView selected=h.action("#"+filter+"   ×",()->{filter=null;draw(true);});
@@ -180,7 +184,7 @@ final class Shelf {
     arrow.setPadding(0,0,0,0);arrow.setTextSize(21);arrow.setContentDescription((folded?"展开":"收起")+e.name);line.addView(arrow,h.dp(48),h.dp(48));
    }
    Runnable actions=()->new PageActions(this,e.book).page(e);
-   if(wide||h.chosenBook!=null){
+   {
     TextView menu=h.glyph("more","页面操作 · "+e.name,false,actions);
     h.color(menu,h.gray());line.addView(menu,h.dp(48),h.dp(48));
    }
@@ -215,10 +219,10 @@ final class Shelf {
   for(Map.Entry<String,List<Entry>> section:books.entrySet()){
    TextView caption=h.label(section.getKey(),16);caption.setTypeface(h.serif());caption.setTextColor(h.gray());caption.setAccessibilityHeading(true);
    rail.addView(caption,-1,-2);
-   for(Entry e:section.getValue()){
+   for(Entry e:ordered(section.getValue())){
     boolean selected=e.id.equals(current);
-    TextView item=h.action(e.name,()->{if(!selected)choose.accept(e);});
-    item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setTextSize(15);item.setMaxLines(2);
+    TextView item=h.action((e.depth>0?"↳ ":"")+e.name,()->{if(!selected)choose.accept(e);});
+    item.setPaddingRelative(h.dp(12+Math.min(6,e.depth)*14),0,h.dp(8),0);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setTextSize(15);item.setMaxLines(2);
     item.setEllipsize(android.text.TextUtils.TruncateAt.END);item.setSelected(selected);
     item.setTextColor(selected?h.onTint():h.ink());h.touch(item,selected?h.tint():0,10);rail.addView(item,-1,-2);
    }

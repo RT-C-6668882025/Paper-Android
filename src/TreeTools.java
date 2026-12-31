@@ -92,7 +92,7 @@ final class TreeTools {
    JSONArray docs=PaperEditor.Document.list(l.root),items=new JSONArray();
    for(int i=0;i<docs.length();i++){
     JSONObject d=docs.getJSONObject(i);String id=d.getString("document_id");
-    if(!l.excluded(d)&&l.trashed(id))items.put(obj("document_id",id,"title",d.getString("title"),"revision",d.getLong("revision")));
+    if(!l.excluded(d)&&l.trashed(id))items.put(obj("document_id",id,"title",l.displayTitle(d),"revision",d.getLong("revision")));
    }
    return obj("items",items);
   }
@@ -120,7 +120,7 @@ final class TreeTools {
    if(restore||n.equals("edit_page")&&action.equals("trash")){
     if(!restore){
      JSONArray docs=PaperEditor.Document.list(l.root);
-     for(int i=0;i<docs.length();i++)if(id.equals(docs.getJSONObject(i).optString("parent_id")))throw new IllegalArgumentException();
+     for(int i=0;i<docs.length();i++)if(id.equals(docs.getJSONObject(i).optString("parent_id"))&&!l.trashed(docs.getJSONObject(i).getString("document_id")))throw new IllegalArgumentException();
     }else if(!d.optString("parent_id").isEmpty())l.existing(d.getString("parent_id"));
     String key=l.key(id);
     if(hash.equals(l.prefs.getString(key+"lastTrash","")))return obj("changed_count",0,"replayed",true);

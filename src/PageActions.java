@@ -30,11 +30,6 @@ final class PageActions {
    }});
   }catch(Exception error){h.runOnUiThread(()->{if(active())h.msg("操作未完成，请检查标签名称、页面层级或草稿");});}});
  }
- void organize(){
-  h.popup(lib.scope,new String[]{"整理顶层页面","页面回收站","管理文档"},i->{
-   if(i==2)shelf.manage(lib.scope);else new PageOrganizer(this,"",i==1).open();
-  });
- }
  void page(Shelf.Entry e){
   h.popup(e.name,new String[]{"编辑标签","移动到父页面","管理本库标签","整理同级页面","版本对比与恢复","页面回收站","附件"},i->{
    if(i==0)h.input(String.join(", ",e.tags),"页面标签","多个标签用逗号分隔",v->submit("set_page_tags",e,null,v.replace('，',',')));
@@ -43,16 +38,17 @@ final class PageActions {
    else if(i==4)PageHistory.open(this,e);
    else if(i==5)new PageOrganizer(this,"",true).open();
    else if(i==6){try{MediaPanel.open(h,lib.existing(e.id));}catch(Exception ex){h.msg("页面不可用");}}
-   else{
-    List<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("移到知识库顶层");ids.add("");
-    for(Shelf.Entry item:shelf.books.get(e.book)){
-     Shelf.Entry p=item;Set<String> seen=new HashSet<>();
-     while(p!=null&&p!=e&&seen.add(p.id))p=shelf.byId.get(p.parent);
-     if(p==null){names.add(shelf.path(item));ids.add(item.id);}
-    }
-    h.popup("移动到",names.toArray(new String[0]),n->submit("edit_page",e,null,ids.get(n)));
-   }
+   else move(e);
   });
+ }
+ void move(Shelf.Entry e){
+  List<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("移到知识库顶层");ids.add("");
+  for(Shelf.Entry item:shelf.books.get(e.book)){
+   Shelf.Entry p=item;Set<String> seen=new HashSet<>();
+   while(p!=null&&p!=e&&seen.add(p.id))p=shelf.byId.get(p.parent);
+   if(p==null){names.add(shelf.path(item));ids.add(item.id);}
+  }
+  h.popup("移动到",names.toArray(new String[0]),n->submit("edit_page",e,null,ids.get(n)));
  }
  void tags(){
   h.work.execute(()->{try{
