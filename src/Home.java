@@ -27,7 +27,12 @@ public class Home extends Chrome {
 
  LinearLayout screen(){return screen(false);}
  LinearLayout screen(boolean sameDocumentNavigation){
-  pageText=null;readerRow=null;tabletReviewPane=null;version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);return l;
+  pageText=null;readerRow=null;tabletReviewPane=null;version++;LinearLayout l=box(1);l.setBackgroundColor(bg());l.setPadding(0,dp(4),0,dp(6));setContentView(l);
+  LinearLayout bar=box(0);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(16),0);
+  aiBadge=label("",13);aiBadge.setPadding(dp(8),0,dp(8),0);aiBadge.setMinHeight(dp(40));aiBadge.setGravity(Gravity.CENTER);
+  aiBadge.setOnClickListener(v->libraryGrant(composerRoot()));aiBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  aiAction=label("",13);aiAction.setTextColor(gray());truncate(aiAction);aiAction.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+  bar.addView(aiBadge);cell(bar,aiAction);l.addView(bar,-1,-2);updateAi();return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
@@ -73,7 +78,29 @@ public class Home extends Chrome {
    if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);
   }catch(Exception ignored){}String last=u.getLastPathSegment();return last==null?"文档":last;
  }
- TextView buildLabel;
+ TextView buildLabel,aiBadge,aiInfo,aiAction;
+ final Handler aiClock=new Handler(Looper.getMainLooper());
+ final Runnable aiTick=new Runnable(){public void run(){
+  updateAi();aiClock.postDelayed(this,1000);
+ }};
+ final AiConnectionService.Observer liveAi=event->updateAi();
+ void updateAi(){
+  if(aiBadge==null)return;
+  long now=SystemClock.elapsedRealtime(),stamp=AiConnectionService.acknowledged,age=stamp==0?-1:now-stamp;
+  boolean paired=BookLink.keys(this).hasToken();
+  String state=LinkState.label(paired,AiConnectionService.phase,age);
+  String title="●  "+state;
+  if(!title.contentEquals(aiBadge.getText())){
+   aiBadge.setText(title);aiBadge.setContentDescription("AI 连接状态："+state);
+   aiBadge.setTextColor(state.equals("已就绪")?(dark()?0xff93d5bc:0xff286453):!paired?gray():blue());
+  }
+  String action=paired&&now-AiConnectionService.actionTime<4500?AiConnectionService.lastAction:"";
+  if(!action.contentEquals(aiAction.getText()))aiAction.setText(action);
+  if(aiInfo!=null){
+   String info=state+(paired&&age>=0?" · 上次中继响应 "+age/1000+" 秒前":"");
+   if(!info.contentEquals(aiInfo.getText()))aiInfo.setText(info);
+  }
+ }
  PageText pageText;
  String chosenBook;
  void newHandout(){openComposer("新讲义","");}
@@ -476,7 +503,7 @@ public class Home extends Chrome {
    android.transition.TransitionManager.beginDelayedTransition((ViewGroup)header.getParent(),fade);
   }
   hidden=!hidden;int v=hidden?View.GONE:View.VISIBLE;
-  header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
+  ((View)aiBadge.getParent()).setVisibility(v);header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
  }
  void turn(int delta){
   if(busy||page+delta<0||page+delta>=count)return;
@@ -756,10 +783,15 @@ public class Home extends Chrome {
  void pendingLibrary(){msg("请返回识别页重新生成 PDF");}
 
  void appearance(){
+  popup("外观",new String[]{"默认主题 · 跟随系统","自定义主题"},i->{
+   if(i==0){appearancePrefs().edit().clear().apply();recreate();}else customAppearance();
+  });
+ }
+ void customAppearance(){
   int mode=appearancePrefs().getInt("mode",0);
   String[] options={"跟随系统","浅色","深色","自定义强调色","导入外部配色","恢复默认配色"};
   options[mode]+="  ✓";
-  popup("外观",options,i->{
+  popup("自定义主题",options,i->{
    if(i<3){appearancePrefs().edit().putInt("mode",i).apply();recreate();}
    else if(i==3)popup("强调色",new String[]{"陶土","松绿","靛蓝"},k->applyColors(new int[]{0xffa34427,0xff286453,0xff425792}[k],new int[]{0xfff1a78c,0xff93d5bc,0xffaabbff}[k]));
    else if(i==4)new AlertDialog.Builder(this).setTitle("导入 JSON 配色").setMessage("分别指定浅色和深色模式下的强调色，例如\n{\"light\":\"#286453\",\"dark\":\"#93D5BC\"}")
@@ -777,8 +809,8 @@ public class Home extends Chrome {
  void applyColors(int light,int night){
   appearancePrefs().edit().putInt("light",light).putInt("night",night).apply();recreate();
  }
- protected void onResume(){super.onResume();BookLink.visible=this;}
- protected void onPause(){if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
+ protected void onResume(){super.onResume();BookLink.visible=this;AiConnectionService.observer=liveAi;aiTick.run();}
+ protected void onPause(){aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
   if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
   new AlertDialog.Builder(this).setTitle("连接 AI").setMessage("配对后可复制固定 MCP 地址。默认所有 Book 私密。中继可见授权内容，连接期间会在后台运行。")
@@ -816,8 +848,8 @@ public class Home extends Chrome {
      stopService(new Intent(this,AiConnectionService.class));BookLink.connect(this,null,false,true);
     }).setNegativeButton("取消",null).show());unlink.setTextColor(red());body.addView(unlink,-1,-2);
   body.addView(action("完成",dialog::dismiss),-1,-2);
-  AiConnectionService.Observer observer=event->{if(event.has("message")&&!event.optString("message").contentEquals(status.getText()))status.setText(event.optString("message"));};
-  AiConnectionService.observer=observer;dialog.setOnDismissListener(d->{if(AiConnectionService.observer==observer)AiConnectionService.observer=null;});
+  aiInfo=status;status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);updateAi();
+  dialog.setOnDismissListener(d->{if(aiInfo==status)aiInfo=null;});
   showSheet(dialog,body);
  }
  void libraryGrant(File dir,String scope){

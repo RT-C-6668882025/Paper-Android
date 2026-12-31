@@ -87,7 +87,7 @@ final class BookLink {
     }
     PaperModelClient.Config saved=key.load();String[] tokens=saved.token.split(":");
     if(unlink){
-     post(saved.endpoint,"/device/close",tokens[0],new JSONObject());key.clear();
+     post(saved.endpoint,"/device/close",tokens[0],new JSONObject());key.clear();AiConnectionService.forget();
      h.runOnUiThread(()->h.msg("已解除配对"));return;
     }
     h.runOnUiThread(()->{

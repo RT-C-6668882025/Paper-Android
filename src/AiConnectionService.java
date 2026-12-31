@@ -17,6 +17,9 @@ public class AiConnectionService extends Service {
     public interface Observer { void event(JSONObject value); }
     public static volatile Observer observer;
     private static volatile AiConnectionService current;
+    static volatile String phase="connecting", lastAction="";
+    static volatile long acknowledged,actionTime;
+    static void forget(){phase="connecting";acknowledged=actionTime=0;lastAction="";}
     static volatile String status="未连接";
     final BookLink books = new BookLink();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -31,6 +34,11 @@ public class AiConnectionService extends Service {
     private boolean pending;
     private final android.net.ConnectivityManager.NetworkCallback network=new android.net.ConnectivityManager.NetworkCallback(){
         @Override public void onAvailable(android.net.Network n){wake();}
+        @Override public void onLost(android.net.Network n){
+            if(current==AiConnectionService.this&&running.get()&&"ready".equals(phase)){
+                state("reconnecting","网络已断开，正在重连");wake();
+            }
+        }
     };
     private void wake(){synchronized(signal){pending=true;signal.notifyAll();}}
     private void pause(long millis)throws InterruptedException{
@@ -65,7 +73,7 @@ public class AiConnectionService extends Service {
             .setContentText(text).setContentIntent(action).setOngoing(true).setOnlyAlertOnce(true).build();
     }
     private void state(String state, String text) {
-        status=text;
+        phase=state;status=text;
         getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(text));
         JSONObject event = new JSONObject();
         try { event.put("type", "state").put("owner", owner).put("state", state).put("message", text); } catch (JSONException ignored) {}
@@ -93,10 +101,10 @@ public class AiConnectionService extends Service {
         try { while (session.get()) {
             lock.acquire(60000);
             try {
-                if (outbox != null) { deliver(base,secret,outbox); outbox = null; }
+                if (outbox != null) { boolean ok=deliver(base,secret,outbox); outbox = null;lastAction=ok?"回执已补交":"请核对文档";actionTime=SystemClock.elapsedRealtime(); }
                 JSONArray rows = new JSONArray(request(base, secret, "/device/poll", null));
                 if (!session.get()) break;
-                failures = 0; sessionState(session, "ready", "已就绪 · 切换应用后仍可接收指令");
+                acknowledged=SystemClock.elapsedRealtime(); failures = 0; sessionState(session, "ready", "已就绪 · 切换应用后仍可接收指令");
                 for (int i = 0; i < rows.length() && session.get(); i++) {
                     JSONObject row = rows.getJSONObject(i); String id = row.getString("id");
                     sessionState(session, "working", "AI 正在操作Book");
@@ -106,8 +114,12 @@ public class AiConnectionService extends Service {
                     JSONObject response = transaction.getJSONObject("response"); response.put("id", id); outbox = response;
                     JSONObject event = new JSONObject().put("type", "completed").put("owner", sessionOwner).put("request", row).put("response", response);
                     if (transaction.optBoolean("changed")) BookLink.refresh();
-                    emit(event);
-                    deliver(base,secret,outbox); outbox = null;
+                    boolean accepted=deliver(base,secret,outbox); outbox = null;
+                    if(session.get()){
+                        lastAction=!accepted?"回执未确认，请核对文档":response.has("error")?"AI 操作未完成":transaction.optBoolean("changed")?"AI 已更新文档":"AI 已处理请求";
+                        actionTime=SystemClock.elapsedRealtime();
+                        emit(event);
+                    }
                 }
                 // The relay currently waits one second; keep idle polling below one request per second.
                 if (rows.length() == 0) pause(4000);
@@ -119,16 +131,18 @@ public class AiConnectionService extends Service {
             }
         } } finally { if (lock.isHeld()) lock.release(); }
     }
-    private void deliver(String base,String secret,JSONObject response)throws Exception{
+    private boolean deliver(String base,String secret,JSONObject response)throws Exception{
         JSONObject payload=response;
         if(ReceiptPolicy.oversized(response.toString().getBytes(StandardCharsets.UTF_8).length))
             payload=new JSONObject().put("id",response.getString("id")).put("error","回执超过 1 MiB，请缩小读取范围。写入请先核对文档");
         try{request(base,secret,"/device/result",payload);}
         catch(Rejected e){
-            if(e.code==404)return; // Operation expired at relay. Never execute it again here.
+            if(e.code==404)return false; // Operation expired at relay. Never execute it again here.
             try{request(base,secret,"/device/result",new JSONObject().put("id",response.getString("id")).put("error","中继拒绝回执，请核对文档"));}
             catch(Rejected permanent){sessionError();}
+            return false;
         }
+        return payload==response;
     }
     private void sessionError(){state("error","回执未确认，请核对文档");}
     private static final class Rejected extends IOException {final int code;Rejected(int code){this.code=code;}}
@@ -156,7 +170,7 @@ public class AiConnectionService extends Service {
     @Override public void onDestroy() {
         try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
         books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
-        if (current == this) {current = null;if(!status.contains("失效"))status="未连接";}
+        if (current == this) {current = null;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }
