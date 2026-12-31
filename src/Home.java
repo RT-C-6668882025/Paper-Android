@@ -128,11 +128,11 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.21",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.22",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","外观","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复","外观"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
-  TextView plus=glyph("plus","添加资料",false,this::addPaper);touch(plus,clay(),30);color(plus,0xff261914);plus.setElevation(dp(5));
+  TextView plus=glyph("plus","添加资料",false,this::addPaper);touch(plus,clay(),30);color(plus,!dark()&&clay()==blue()?Color.WHITE:0xff261914);plus.setElevation(dp(5));
   FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(60),dp(60),Gravity.END|Gravity.BOTTOM);
   fp.setMargins(0,0,dp(22),dp(24));stage.addView(plus,fp);
   stage.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->{int inset=Math.max(dp(22),(r-x-dp(1144))/2);if(fp.rightMargin!=inset){fp.rightMargin=inset;plus.post(()->plus.setLayoutParams(fp));}});
@@ -179,6 +179,19 @@ public class Home extends Chrome {
  }
  protected void onActivityResult(int code,int result,Intent data){
   super.onActivityResult(code,result,data);
+  if(code==873){
+   if(result==RESULT_OK&&data!=null&&data.getData()!=null){
+    Uri uri=data.getData();
+    work.execute(()->{
+     try(InputStream in=getContentResolver().openInputStream(uri)){
+      org.json.JSONObject theme=new org.json.JSONObject(new String(PaperModelClient.readBounded(in,8192),java.nio.charset.StandardCharsets.UTF_8));
+      int light=accent(theme.getString("light"),false),night=accent(theme.getString("dark"),true);
+      runOnUiThread(()->{if(!isDestroyed())applyColors(light,night);});
+     }catch(Exception e){runOnUiThread(()->msg("请选择含 light 和 dark 的 JSON 配色，文字对比度需达到 4.5:1"));} 
+    });
+   }
+   return;
+  }
   if(code==731){
    if(cameraName==null)return;
    File photo=new File(photos(),cameraName);cameraName=null;
@@ -742,6 +755,28 @@ public class Home extends Chrome {
  void knowledge(){new LibraryPanel().show();}
  void pendingLibrary(){msg("请返回识别页重新生成 PDF");}
 
+ void appearance(){
+  int mode=appearancePrefs().getInt("mode",0);
+  String[] options={"跟随系统","浅色","深色","自定义强调色","导入外部配色","恢复默认配色"};
+  options[mode]+="  ✓";
+  popup("外观",options,i->{
+   if(i<3){appearancePrefs().edit().putInt("mode",i).apply();recreate();}
+   else if(i==3)popup("强调色",new String[]{"陶土","松绿","靛蓝"},k->applyColors(new int[]{0xffa34427,0xff286453,0xff425792}[k],new int[]{0xfff1a78c,0xff93d5bc,0xffaabbff}[k]));
+   else if(i==4)new AlertDialog.Builder(this).setTitle("导入 JSON 配色").setMessage("分别指定浅色和深色模式下的强调色，例如\n{\"light\":\"#286453\",\"dark\":\"#93D5BC\"}")
+    .setPositiveButton("选择文件",(d,k)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),873)).setNegativeButton("取消",null).show();
+   else applyColors(0xffa34427,0xfff1a78c);
+  });
+ }
+ int accent(String hex,boolean night){
+  if(!hex.matches("#[0-9a-fA-F]{6}"))throw new IllegalArgumentException();
+  int color=Color.parseColor(hex);
+  for(int background:new int[]{night?0xff262624:0xfffaf9f5,night?0xff323230:0xfffffefa,night?0xff391606:Color.WHITE})
+   if(androidx.core.graphics.ColorUtils.calculateContrast(color,background)<4.5)throw new IllegalArgumentException();
+  return color;
+ }
+ void applyColors(int light,int night){
+  appearancePrefs().edit().putInt("light",light).putInt("night",night).apply();recreate();
+ }
  protected void onResume(){super.onResume();BookLink.visible=this;}
  protected void onPause(){if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
@@ -764,6 +799,16 @@ public class Home extends Chrome {
     getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
   });primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
   body.addView(action("Book 权限",()->{dialog.dismiss();libraryGrant(composerRoot(),null);}),-1,-2);
+  body.addView(action("重新连接",()->{
+    status.setText("正在连接");
+    if(!AiConnectionService.retry())BookLink.connect(this,null,false,false);
+  }),-1,-2);
+  body.addView(action("后台连接与电池优化",()->new AlertDialog.Builder(this).setTitle("后台连接")
+    .setMessage("锁屏后经常掉线时，可在系统电池优化中将纸页设为不受限制。这可能增加耗电。")
+    .setPositiveButton("打开设置",(d,i)->{
+      try{startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+      catch(ActivityNotFoundException e){msg("请在系统设置中打开纸页的电池选项");}
+    }).setNegativeButton("取消",null).show()),-1,-2);
   View rule=new View(this);rule.setBackgroundColor(gray());rule.setAlpha(.2f);body.addView(rule,-1,1);
   TextView unlink=action("解除配对",()->new AlertDialog.Builder(this).setTitle("解除配对？").setMessage("原地址将失效，所有 Book 恢复私密。")
     .setPositiveButton("解除配对",(x,j)->{

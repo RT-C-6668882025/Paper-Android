@@ -27,6 +27,20 @@ public class AiConnectionService extends Service {
     private static final int NOTIFICATION = 18766;
     private static final String CHANNEL = "paper_ai_connection";
 
+    private final Object signal=new Object();
+    private boolean pending;
+    private final android.net.ConnectivityManager.NetworkCallback network=new android.net.ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(android.net.Network n){wake();}
+    };
+    private void wake(){synchronized(signal){pending=true;signal.notifyAll();}}
+    private void pause(long millis)throws InterruptedException{
+        synchronized(signal){if(!pending)signal.wait(millis);pending=false;}
+    }
+    static boolean retry(){
+        AiConnectionService s=current;
+        if(s==null||!s.running.get())return false;
+        s.wake();return true;
+    }
     static void resetGrants(){if(current!=null)current.books.clear();}
     public static void stopOwner(String owner) {
         AiConnectionService s = current;
@@ -34,6 +48,7 @@ public class AiConnectionService extends Service {
     }
     @Override public void onCreate() {
         super.onCreate(); current = this;
+        try{getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(network);}catch(RuntimeException ignored){}
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());
         PaperEditor.Renderer.resources=getAssets(); PaperRegions.assets=getAssets();
         if (Build.VERSION.SDK_INT >= 26) {
@@ -63,12 +78,12 @@ public class AiConnectionService extends Service {
         if (intent == null) { stopSelf(); return START_NOT_STICKY; }
         String nextOwner = intent.getStringExtra("owner"), nextUrl = intent.getStringExtra("url"), nextToken = intent.getStringExtra("token");
         if (nextOwner == null || nextUrl == null || nextToken == null || !nextUrl.startsWith("https://")) { stopSelf(); return START_NOT_STICKY; }
-        if (running.get() && nextOwner.equals(owner)) return START_REDELIVER_INTENT;
-        running.set(false); disconnect();
+        if (running.get() && nextOwner.equals(owner) && nextUrl.equals(url) && nextToken.equals(token)) return START_REDELIVER_INTENT;
+        running.set(false); wake(); disconnect();
         owner = nextOwner; url = nextUrl; token = nextToken; AtomicBoolean session = new AtomicBoolean(true); running = session;
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification("正在连接"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTIFICATION, notification("正在连接"));
-        worker.submit(() -> loop(session, nextOwner, nextUrl, nextToken)); return START_REDELIVER_INTENT;
+        state("connecting","正在连接"); worker.submit(() -> loop(session, nextOwner, nextUrl, nextToken)); return START_REDELIVER_INTENT;
     }
     private void sessionState(AtomicBoolean session, String value, String text) { if (running == session && session.get()) state(value, text); }
     private void loop(AtomicBoolean session, String sessionOwner, String base, String secret) {
@@ -78,7 +93,7 @@ public class AiConnectionService extends Service {
         try { while (session.get()) {
             lock.acquire(60000);
             try {
-                if (outbox != null) { request(base, secret, "/device/result", outbox); outbox = null; }
+                if (outbox != null) { deliver(base,secret,outbox); outbox = null; }
                 JSONArray rows = new JSONArray(request(base, secret, "/device/poll", null));
                 if (!session.get()) break;
                 failures = 0; sessionState(session, "ready", "已就绪 · 切换应用后仍可接收指令");
@@ -92,18 +107,31 @@ public class AiConnectionService extends Service {
                     JSONObject event = new JSONObject().put("type", "completed").put("owner", sessionOwner).put("request", row).put("response", response);
                     if (transaction.optBoolean("changed")) BookLink.refresh();
                     emit(event);
-                    request(base, secret, "/device/result", outbox); outbox = null;
+                    deliver(base,secret,outbox); outbox = null;
                 }
                 // The relay currently waits one second; keep idle polling below one request per second.
-                if (rows.length() == 0) Thread.sleep(4000);
+                if (rows.length() == 0) pause(4000);
             } catch (Unauthorized e) { if (!session.get()) break; sessionState(session, "revoked", "配对已失效，请打开应用处理"); session.set(false); main.post(() -> { if (running == session) stopSelf(); }); }
             catch (Exception e) {
                 if (!session.get()) break;
                 sessionState(session, "reconnecting", "连接中断，正在重连");
-                try { Thread.sleep(Math.min(15000, 1000L << Math.min(failures++, 4))); } catch (InterruptedException interrupted) { break; }
+                try { pause(Math.min(15000, 1000L << Math.min(failures++, 4))); } catch (InterruptedException interrupted) { break; }
             }
         } } finally { if (lock.isHeld()) lock.release(); }
     }
+    private void deliver(String base,String secret,JSONObject response)throws Exception{
+        JSONObject payload=response;
+        if(ReceiptPolicy.oversized(response.toString().getBytes(StandardCharsets.UTF_8).length))
+            payload=new JSONObject().put("id",response.getString("id")).put("error","回执超过 1 MiB，请缩小读取范围。写入请先核对文档");
+        try{request(base,secret,"/device/result",payload);}
+        catch(Rejected e){
+            if(e.code==404)return; // Operation expired at relay. Never execute it again here.
+            try{request(base,secret,"/device/result",new JSONObject().put("id",response.getString("id")).put("error","中继拒绝回执，请核对文档"));}
+            catch(Rejected permanent){sessionError();}
+        }
+    }
+    private void sessionError(){state("error","回执未确认，请核对文档");}
+    private static final class Rejected extends IOException {final int code;Rejected(int code){this.code=code;}}
     protected String request(String base, String secret, String path, JSONObject body) throws Exception {
         HttpURLConnection connection = (HttpURLConnection)new URL(base + path).openConnection(); activeConnection = connection;
         try {
@@ -114,7 +142,7 @@ public class AiConnectionService extends Service {
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8); connection.setFixedLengthStreamingMode(bytes.length);
                 try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
             }
-            int status = connection.getResponseCode(); if (status == 401) throw new Unauthorized(); if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+            int status = connection.getResponseCode(); if (status == 401) throw new Unauthorized(); if(body!=null&&ReceiptPolicy.rejected(status))throw new Rejected(status); if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
             try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096]; int count;
                 while ((count = in.read(buffer)) != -1) { if (out.size() + count > 4 * 1024 * 1024) throw new IOException("Response too large"); out.write(buffer, 0, count); }
@@ -126,7 +154,8 @@ public class AiConnectionService extends Service {
     @Override public void onTimeout(int startId, int foregroundServiceType) { state("reconnecting", "后台时限已到，打开应用可恢复连接"); stopSelf(); }
     @Override public void onTaskRemoved(Intent rootIntent) { stopSelf(); }
     @Override public void onDestroy() {
-        books.clear();running.set(false); disconnect(); worker.shutdownNow();
+        try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
+        books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
         if (current == this) {current = null;if(!status.contains("失效"))status="未连接";}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }

@@ -7,13 +7,22 @@ import android.widget.*;
 import android.text.*;
 
 class Chrome extends android.app.Activity {
+ android.content.SharedPreferences appearancePrefs(){return getSharedPreferences("paper_appearance",0);}
+ @Override protected void attachBaseContext(android.content.Context base){
+  int mode=base.getSharedPreferences("paper_appearance",0).getInt("mode",0);
+  super.attachBaseContext(base);
+  if(mode!=0){
+   android.content.res.Configuration config=new android.content.res.Configuration();
+   config.uiMode=mode==2?32:16;applyOverrideConfiguration(config);
+  }
+ }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  boolean dark(){return (getResources().getConfiguration().uiMode&48)==32;}
  int bg(){return dark()?0xff262624:0xfffaf9f5;}
  int sheet(){return dark()?0xff323230:0xfffffefa;}
  int ink(){return dark()?0xfffaf9f5:0xff141413;}
  int gray(){return dark()?0xffc5c2ba:0xff67655f;}
- int blue(){return dark()?0xfff1a78c:0xffa34427;}
+ int blue(){return dark()?appearancePrefs().getInt("night",0xfff1a78c):appearancePrefs().getInt("light",0xffa34427);}
  int tint(){return dark()?0xff603828:0xfff7e1d7;}
  int surface(){return dark()?0xff3e3d39:0xffeeede7;}
  int onTint(){return dark()?0xfff7e1d7:0xff772d15;}
@@ -30,7 +39,7 @@ class Chrome extends android.app.Activity {
   Icon icon=new Icon(name,dp(22));icon.setBounds(0,0,dp(22),dp(22));
   t.setCompoundDrawablesRelative(icon,null,null,null);t.setCompoundDrawableTintList(ColorStateList.valueOf(color));t.setCompoundDrawablePadding(dp(9));
  }
- int clay(){return dark()?0xffeb9979:0xffd97757;}
+ int clay(){return blue()==(dark()?0xfff1a78c:0xffa34427)?(dark()?0xffeb9979:0xffd97757):blue();}
  int rule(){return dark()?0xff494842:0xffe8e6dc;}
  private Typeface serif,roman,sans;
  Typeface font(String name,Typeface fallback){
