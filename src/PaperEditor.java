@@ -1022,7 +1022,7 @@ final class PaperEditor {
   Window w=win.getWindow();w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
   w.setStatusBarColor(h.sheet());w.setNavigationBarColor(h.sheet());
   w.getDecorView().setSystemUiVisibility(h.dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  win.setCanceledOnTouchOutside(false);win.show();w.setLayout(-1,-1);h.appear(body,false);return win;
+  win.setCanceledOnTouchOutside(false);win.show();w.setLayout(-1,-1);if(h.shelfOrigin==null)h.appear(body,false);return win;
  }
  // The PDF remains the only visible document. EditText is the IME connection.
  static void inline(Home h,Document d,JSONObject state,int pos,Dialog win,int page,LinkedEdit callback,ImageView image,ScrollView sc,LinearLayout nav,LinearLayout bottom,LinearLayout body,JSONArray locations,View.OnTouchListener restore)throws Exception{
@@ -1234,10 +1234,28 @@ final class PaperEditor {
   PaperZoom sc=new PaperZoom(h,image);h.fill(body,sc);
   boolean pending=state.optBoolean("pending_review");
   image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
-  LinearLayout bottom=h.box(0);bottom.setBackground(h.round(h.surface(),26));bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);
+  LinearLayout bottom=h.box(0);h.floating(bottom);bottom.setPadding(h.dp(4),0,h.dp(4),0);bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);bottom.setTranslationZ(h.dp(1));
+  View origin=h.shelfOrigin;
   Dialog dialog=full(h,body);
+  Runnable close=()->{
+   if(origin==null||!origin.isAttachedToWindow()||!h.motion()){dialog.dismiss();return;}
+   if(!body.isEnabled())return;body.setEnabled(false);
+   int[] a=new int[2],b=new int[2];origin.getLocationOnScreen(a);body.getLocationOnScreen(b);
+   body.animate().cancel();body.setPivotX(0);body.setPivotY(0);
+   body.animate().translationX(a[0]-b[0]).translationY(a[1]-b[1]).scaleX(origin.getWidth()/(float)Math.max(1,body.getWidth())).scaleY(origin.getHeight()/(float)Math.max(1,body.getHeight())).alpha(.1f).setDuration(210).withEndAction(dialog::dismiss).start();
+  };
+  if(origin!=null&&h.motion()){
+   body.setAlpha(0f);body.post(()->{
+    if(!dialog.isShowing())return;
+    int[] a=new int[2],b=new int[2];origin.getLocationOnScreen(a);body.getLocationOnScreen(b);
+    body.setPivotX(0);body.setPivotY(0);body.setTranslationX(a[0]-b[0]);body.setTranslationY(a[1]-b[1]);
+    body.setScaleX(origin.getWidth()/(float)Math.max(1,body.getWidth()));body.setScaleY(origin.getHeight()/(float)Math.max(1,body.getHeight()));
+    body.animate().translationX(0).translationY(0).scaleX(1).scaleY(1).alpha(1).setDuration(290).setInterpolator(new android.view.animation.PathInterpolator(.2f,0,0,1)).start();
+   });
+   dialog.setOnKeyListener((dlg,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP)close.run();return true;});
+  }
   dialog.setOnDismissListener(q->{if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);bitmap.recycle();});
-  nav.addView(h.glyph("back","返回",false,dialog::dismiss));
+  nav.addView(h.glyph("back","返回",false,close));
   TextView title=h.label(pending?"预览":state.optString("title","PDF"),16);title.setGravity(Gravity.CENTER);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);h.cell(nav,title);
   nav.addView(h.action(pending?"确认入库":callback==null?"更多":"返回",(()->{
    if(pending){chooseLibrary(h,d,expected,updated->{dialog.dismiss();if(callback!=null)callback.edited(updated);try{previewLinked(h,d,page,callback,sc.getScrollY(),sc.scale,sc.pan);}catch(Exception ex){h.msg("已保存，请从知识库打开");}});}else{dialog.dismiss();if(callback==null)h.pdfActions(d);}
@@ -1249,7 +1267,9 @@ final class PaperEditor {
    public void onLongPress(MotionEvent e){hit(e,true);}
    public boolean onSingleTapUp(MotionEvent e){hit(e,false);return true;}
    void hit(MotionEvent event,boolean menu){
-    if(pending||locating||!dialog.isShowing())return;
+    if(locating||!dialog.isShowing())return;
+    if(nav.getVisibility()!=View.VISIBLE){nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);h.appear(bottom,true);return;}
+    if(pending)return;
     try{
      Matrix inv=new Matrix();if(!image.getImageMatrix().invert(inv)||image.getDrawable()==null)return;
      float[] xy={event.getX(),event.getY()};inv.mapPoints(xy);
@@ -1260,7 +1280,7 @@ final class PaperEditor {
       JSONArray box=item.getJSONArray("rect");float dist=(float)Math.max(0,Math.max(box.getDouble(1)-ny,ny-box.getDouble(3)));
       if(dist<min){best=item;min=dist;}
      }
-     if(best==null){if(locations.length()==0)inline(h,d,state,0,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);else h.msg("轻点文字编辑，长按可查看来源");return;}
+     if(best==null){if(locations.length()==0)inline(h,d,state,0,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);else if(!menu){nav.setVisibility(View.GONE);bottom.setVisibility(View.GONE);}return;}
      JSONObject loc=best;String id=loc.getString("block_id");
      JSONObject chosen=null;for(int i=0;i<blocks.length();i++)if(id.equals(blocks.getJSONObject(i).getString("block_id")))chosen=blocks.getJSONObject(i);
      if(chosen==null)return;JSONObject block=chosen;

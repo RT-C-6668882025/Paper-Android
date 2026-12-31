@@ -25,7 +25,7 @@ final class TabletReviewProbe {
   try{
    p.runOnMainSync(()->{h.setRequestedOrientation(0);});
    IntegrationProbe.await(p,()->h.list!=null&&h.list.getChildCount()>0,"tablet library");
-   Thread.sleep(650);
+   Thread.sleep(1100);
    AppearanceProbe.screenshot(p,"TABLET_SHELF");
    p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&h.tabletReviewAvailable()&&!h.busy,"tablet landscape ready");

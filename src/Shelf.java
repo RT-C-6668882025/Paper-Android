@@ -1,7 +1,11 @@
 package studio.paper.workspace;
 
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
+import java.io.File;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -19,13 +23,13 @@ final class Shelf {
  final List<TextView> choices=new ArrayList<>();
  final List<String> keys=new ArrayList<>();
  static final class Entry {
-  String name,id,book;long last;boolean starred;
+  String name,id,book;long revision;long last;boolean starred;
  }
  Shelf(Home home,String ws,SharedPreferences prefs,JSONArray docs){
   h=home;workspace=ws;meta=prefs;wide=h.wide();details=h.box(1);details.setGravity(Gravity.TOP);
   for(int i=0;i<docs.length();i++){
    JSONObject doc=docs.optJSONObject(i);if(doc==null||doc.optBoolean("pending_review"))continue;
-   Entry e=new Entry();e.id=doc.optString("document_id");String k=prefix(e);
+   Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
    e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
@@ -34,90 +38,120 @@ final class Shelf {
   all.sort((a,b)->Long.compare(b.last,a.last));
  }
  String prefix(Entry e){return "organize:"+workspace+":pdf-"+e.id+":";}
+ static final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(4096){
+  protected int sizeOf(String key,Bitmap value){return Math.max(1,value.getAllocationByteCount()/1024);}
+ };
+ static final int[] covers={0xffa64e34,0xff3f5a51,0xff344866,0xff735344,0xff65536d,0xff7a633d};
+ final List<View> indicators=new ArrayList<>();
  TextView heading(String title){
-  TextView v=h.label(title,19);v.setTypeface(Typeface.DEFAULT_BOLD);v.setAccessibilityHeading(true);v.setPadding(h.dp(4),h.dp(6),h.dp(4),h.dp(12));return v;
+  TextView v=h.label(title,21);v.setTypeface(h.serif());v.setAccessibilityHeading(true);v.setPadding(0,h.dp(6),0,h.dp(12));return v;
+ }
+ void manage(String book){
+  Home.LibraryPanel panel=h.new LibraryPanel();panel.libraryName=book;panel.show();
  }
  void render(){
   LinearLayout root=h.list;boolean first=root.getChildCount()==0;root.removeAllViews();
   if(h.chosenBook!=null&&!books.containsKey(h.chosenBook))h.chosenBook=null;
-  LinearLayout rail=h.box(1);rail.setGravity(Gravity.TOP);
+  LinearLayout rail=h.box(1);rail.setGravity(Gravity.TOP);h.gap(root,6);
   if(wide){
    LinearLayout panes=h.box(0);panes.setGravity(Gravity.TOP);root.addView(panes,-1,-2);
-   panes.addView(rail,h.dp(276),-2);h.gap(panes,24);h.cell(panes,details);
+   panes.addView(rail,h.dp(238),-2);h.gap(panes,26);
+   View rule=h.hairline();panes.addView(rule,1,-1);h.gap(panes,28);h.cell(panes,details);
   }else{root.addView(rail,-1,-2);root.addView(details,-1,-2);}
-  boolean stack=wide||h.getResources().getConfiguration().screenWidthDp<360||h.getResources().getConfiguration().fontScale>1.25f;
-  LinearLayout quick=h.box(stack?1:0);
-  TextView add=h.action("导入资料",()->h.pick(2)),write=h.action("新建讲义",h::newHandout);
-  h.primary(add);h.leading(add,"import",add.getCurrentTextColor());
-  h.touch(write,h.tint(),28);write.setTextColor(h.onTint());h.leading(write,"pen",h.onTint());
-  for(TextView a:new TextView[]{add,write}){a.setMinimumHeight(h.dp(56));a.setPadding(h.dp(18),h.dp(10),h.dp(18),h.dp(10));}
-  if(stack){quick.addView(add,-1,-2);h.gap(quick,10);quick.addView(write,-1,-2);}
-  else{h.cell(quick,add);h.gap(quick,12);h.cell(quick,write);}
-  rail.addView(quick,-1,-2);h.gap(rail,22);
-  rail.addView(heading("知识库"),-1,-2);
+  LinearLayout top=h.box(0);h.cell(top,heading("知识库"));
   if(!books.isEmpty()){
-   LinearLayout options=h.box(wide?1:0);
-   if(wide)rail.addView(options,-1,-2);
-   else{
-    HorizontalScrollView scroll=new HorizontalScrollView(h);scroll.setHorizontalScrollBarEnabled(false);
-    scroll.addView(options);rail.addView(scroll,-1,-2);h.gap(rail,18);
-   }
-   option(options,null,all.size());
-   for(String name:books.keySet())option(options,name,books.get(name).size());
+   TextView total=h.action("全部",()->{h.chosenBook=null;draw(true);});
+   total.setTextSize(14);total.setPadding(h.dp(4),0,0,0);total.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);top.addView(total);
   }
-  else if(wide){TextView note=h.label("保存第一份文档后，知识库会显示在这里。",15);note.setTextColor(h.gray());rail.addView(note);}
+  rail.addView(top,-1,-2);
+  if(books.isEmpty()){empty(wide?details:rail);return;}
+  LinearLayout row=h.box(wide?1:0);
+  if(wide)rail.addView(row,-1,-2);
+  else{HorizontalScrollView scroll=new HorizontalScrollView(h);scroll.setHorizontalScrollBarEnabled(false);scroll.setClipToPadding(false);scroll.addView(row);rail.addView(scroll,-1,-2);}
+  for(String name:books.keySet())cover(row,name,books.get(name).size());
+  if(!wide)h.gap(rail,16);
   draw(false);if(first)h.appear(root,true);
  }
- void option(LinearLayout parent,String key,int count){
-  String name=key==null?"全部":key;TextView v=h.action(name+"  "+count,()->{
-   if(Objects.equals(key,h.chosenBook))return;
-   h.chosenBook=key;draw(true);
-  });
-  v.setContentDescription(name+"，"+count+" 份文档");h.truncate(v);
-  v.setMaxWidth(h.dp(252));v.setGravity(Gravity.CENTER_VERTICAL);v.setPadding(h.dp(16),0,h.dp(16),0);
-  if(!keys.isEmpty())h.gap(parent,wide?4:8);
-  keys.add(key);choices.add(v);parent.addView(v,wide?-1:-2,-2);
-  if(!wide&&Objects.equals(key,h.chosenBook))v.post(()->v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()),true));
+ void empty(LinearLayout host){
+  LinearLayout group=h.box(1);group.setGravity(Gravity.CENTER);group.setPadding(0,h.dp(20),0,h.dp(24));
+  FrameLayout art=new FrameLayout(h);art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  for(int i=0;i<3;i++){
+   int k=i==0?-1:i==1?1:0;
+   LinearLayout book=h.box(1);book.setGravity(Gravity.CENTER);book.setBackground(h.round(covers[i==0?1:i==1?5:0],5));book.setElevation(h.dp(3));book.setRotation(k*13);
+   TextView emblem=h.label(k==0?"P":"",39);emblem.setTypeface(h.roman());emblem.setTextColor(0xffffedcf);emblem.setGravity(Gravity.CENTER);book.addView(emblem);
+   View stripe=new View(h);stripe.setBackgroundColor(0x99ffdfb7);book.addView(stripe,h.dp(32),h.dp(1));
+   FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(h.dp(86),h.dp(118),Gravity.CENTER);book.setTranslationX(k*h.dp(48));book.setTranslationY(k==0?-h.dp(5):h.dp(5));art.addView(book,p);
+  }
+  group.addView(art,-1,h.dp(166));TextView title=heading("从第一份资料开始");title.setGravity(Gravity.CENTER);group.addView(title);
+  TextView note=h.label("拍下书页、导入文件，或写一份新讲义。",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
+  h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.leading(start,"plus",h.blue());group.addView(start);
+  host.addView(group,-1,-2);h.appear(group,true);
+ }
+ void cover(LinearLayout parent,String name,int count){
+  int n=keys.size();keys.add(name);int tone=covers[n%covers.length];
+  LinearLayout tile=h.box(wide?0:1);tile.setGravity(wide?Gravity.CENTER_VERTICAL:Gravity.TOP);
+  tile.setPadding(h.dp(5),h.dp(6),h.dp(5),h.dp(6));tile.setFocusable(true);tile.setContentDescription(name+"，"+count+" 份文档");tile.setClickable(true);
+  LinearLayout spine=h.box(0);spine.setBackground(h.round(tone,5));spine.setElevation(h.dp(2));spine.setGravity(Gravity.TOP);
+  h.gap(spine,wide?4:8);View seam=new View(h);seam.setBackgroundColor(0x50000000);spine.addView(seam,h.dp(1),-1);
+  View glint=new View(h);glint.setBackgroundColor(0x33ffffff);spine.addView(glint,h.dp(1),-1);
+  LinearLayout face=h.box(1);face.setGravity(Gravity.TOP);face.setPadding(h.dp(wide?5:11),h.dp(wide?8:14),h.dp(7),h.dp(wide?6:12));
+  TextView index=h.label(String.format(Locale.ROOT,"%02d",n+1),wide?12:13);index.setTypeface(h.roman());index.setTextColor(0xffffead0);index.setPadding(0,0,0,h.dp(5));face.addView(index);
+  View rule=new View(h);rule.setBackgroundColor(0x80ffead0);face.addView(rule,-1,1);
+  if(!wide){
+   TextView title=h.label(name,18);title.setTypeface(h.serif());title.setPadding(0,h.dp(7),0,0);title.setTextColor(0xfffff9ee);title.setMaxLines(3);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setGravity(Gravity.TOP);h.fill(face,title);
+   TextView imprint=h.label("Paper",11);imprint.setPadding(0,0,0,0);imprint.setTypeface(h.roman());imprint.setTextColor(0xffffe1bf);face.addView(imprint);
+  }
+  spine.addView(face,-1,-1);int width=h.dp(wide?44:116);
+  tile.addView(spine,width,h.dp(wide?59:Math.max(158,Math.min(215,(int)(154*h.getResources().getConfiguration().fontScale)))));
+  LinearLayout caption=h.box(1);caption.setPadding(h.dp(wide?12:1),h.dp(wide?0:8),0,0);
+  if(wide){TextView nameView=h.label(name,17);nameView.setTypeface(h.serif());nameView.setPadding(0,0,0,0);nameView.setMaxLines(2);nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);caption.addView(nameView);}
+  TextView countView=h.label(count+" 份文档",13);countView.setTextColor(h.gray());countView.setPadding(0,0,0,0);caption.addView(countView);
+  if(wide)h.cell(tile,caption);else tile.addView(caption,width,-2);
+  indicators.add(tile);
+  tile.setOnClickListener(v->{h.chosenBook=name.equals(h.chosenBook)?null:name;draw(true);});
+  tile.setOnLongClickListener(v->{manage(name);return true;});
+  if(n>0)h.gap(parent,wide?6:8);parent.addView(tile,wide?-1:-2,-2);
  }
  void draw(boolean animate){
   details.removeAllViews();
-  for(int i=0;i<keys.size();i++){
-   TextView v=choices.get(i);boolean selected=Objects.equals(keys.get(i),h.chosenBook);
-   v.setSelected(selected);v.setTextColor(selected?h.onTint():h.gray());h.touch(v,selected?h.tint():h.surface(),wide?25:16);
-   h.leading(v,selected?"check":keys.get(i)==null?"layers":"folder",v.getCurrentTextColor());
-  }
-  if(all.isEmpty()){
-   LinearLayout empty=h.box(1);empty.setGravity(Gravity.CENTER);empty.setPadding(h.dp(24),h.dp(36),h.dp(24),h.dp(36));empty.setBackground(h.round(h.sheet(),28));
-   TextView title=heading("从第一份讲义开始");title.setGravity(Gravity.CENTER);
-   TextView hint=h.label("导入图片或 PDF，校对后保存到知识库。也可以从空白讲义开始。",15);hint.setGravity(Gravity.CENTER);hint.setLineSpacing(h.dp(4),1);hint.setTextColor(h.gray());
-   empty.addView(mark("layers",0),h.dp(64),h.dp(64));h.gap(empty,14);empty.addView(title);empty.addView(hint);details.addView(empty,-1,-2);return;
-  }
+  for(int i=0;i<keys.size();i++){View v=indicators.get(i);boolean active=keys.get(i).equals(h.chosenBook);v.setSelected(active);h.touch(v,active?h.tint():0,12);}
   List<Entry> items=h.chosenBook==null?all:books.get(h.chosenBook);
-  LinearLayout title=h.box(0);TextView head=heading(h.chosenBook==null?(all.get(0).last>0?"文档":"全部文档"):h.chosenBook);
-  h.truncate(head);h.cell(title,head);
-  title.addView(h.action("管理",()->{Home.LibraryPanel panel=h.new LibraryPanel();panel.libraryName=h.chosenBook;panel.show();}));
-  details.addView(title,-1,-2);h.gap(details,6);
-  LinearLayout group=h.box(1);group.setBackground(h.round(h.sheet(),24));details.addView(group,-1,-2);
-  int limit=Math.min(20,items.size());
-  for(int i=0;i<limit;i++){
-   Entry e=items.get(i);
-   if(i>0){View line=new View(h);line.setBackgroundColor(h.surface());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,h.dp(1));lp.setMarginStart(h.dp(78));group.addView(line,lp);}
-   LinearLayout row=h.box(0);h.touch(row,0,20);row.setPadding(h.dp(16),h.dp(14),h.dp(12),h.dp(14));
-   row.addView(mark("page",Math.floorMod(e.book.hashCode(),3)),h.dp(48),h.dp(52));h.gap(row,14);
-   LinearLayout labels=h.box(1);TextView name=h.label(e.name,17);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));name.setPadding(0,0,0,0);
-   TextView info=h.label((e.starred?"已收藏  ·  ":"")+e.book+"  ·  PDF",14);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(5),0,0);
-   labels.addView(name);labels.addView(info);h.cell(row,labels);
-   TextView arrow=h.label("›",20);arrow.setTextColor(h.gray());row.addView(arrow);
-   row.setFocusable(true);row.setContentDescription(e.name+"，"+info.getText());row.setOnClickListener(v->open(e));group.addView(row,-1,-2);
+  if(items==null||items.isEmpty())return;
+  LinearLayout title=h.box(0);
+  TextView head=heading(h.chosenBook==null?"文档":h.chosenBook);h.truncate(head);h.cell(title,head);
+  TextView manage=h.action("管理",()->manage(h.chosenBook));manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
+  details.addView(title,-1,-2);
+  for(int i=0;i<Math.min(items.size(),20);i++){
+   Entry e=items.get(i);details.addView(h.hairline(),-1,1);
+   LinearLayout line=h.box(0);line.setPadding(h.dp(3),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
+   ImageView thumb=new ImageView(h);thumb.setBackgroundColor(Color.WHITE);thumb.setElevation(h.dp(2));thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   line.addView(thumb,h.dp(wide?80:58),h.dp(wide?104:76));h.gap(line,17);thumbnail(thumb,e);
+   LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
+   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+"  ·  PDF",13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
+   h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
+   line.setOnClickListener(v->{h.shelfOrigin=thumb;open(e);h.shelfOrigin=null;});details.addView(line,-1,-2);
   }
-  if(items.size()>limit)details.addView(h.action("查看全部 "+items.size()+" 份文档",()->{Home.LibraryPanel p=h.new LibraryPanel();p.libraryName=h.chosenBook;p.show();}),-1,-2);
+  if(items.size()>20)details.addView(h.action("查看全部 "+items.size()+" 份文档",()->manage(h.chosenBook)),-1,-2);
   if(animate)h.appear(details,false);
  }
- TextView mark(String icon,int tone){
-  TextView v=h.glyph(icon,"",false,()->{});v.setClickable(false);v.setFocusable(false);v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  int bg=tone==0?h.tint():tone==1?h.dark()?0xff39435d:0xffdce5ff:h.dark()?0xff533d28:0xffffe4c7;
-  int fg=tone==0?h.onTint():tone==1?h.dark()?0xffdce5ff:0xff34476b:h.dark()?0xffffe4c7:0xff6c4014;
-  v.setBackground(h.round(bg,15));h.color(v,fg);return v;
+ void thumbnail(ImageView v,Entry e){
+  String key=prefix(e)+e.revision;Bitmap cached=thumbnails.get(key);
+  if(cached!=null){v.setImageBitmap(cached);return;}
+  File root=h.composerRoot();v.post(()->{
+   if(!v.isAttachedToWindow()||h.work.isShutdown())return;
+   h.work.execute(()->{
+    try{
+     File file=PaperEditor.Document.existing(root,e.id).currentPdf();
+     try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);
+         PdfRenderer pdf=new PdfRenderer(fd);PdfRenderer.Page page=pdf.openPage(0)){
+      float ratio=256f/Math.max(page.getWidth(),page.getHeight());
+      Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(page.getWidth()*ratio)),Math.max(1,Math.round(page.getHeight()*ratio)),Bitmap.Config.ARGB_8888);
+      b.eraseColor(Color.WHITE);page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);thumbnails.put(key,b);
+      h.runOnUiThread(()->{if(v.isAttachedToWindow())v.setImageBitmap(b);});
+     }
+    }catch(Exception ignored){h.runOnUiThread(()->{if(v.isAttachedToWindow())v.setImageResource(android.R.drawable.ic_menu_view);});}
+   });
+  });
  }
  void open(Entry e){
   try{

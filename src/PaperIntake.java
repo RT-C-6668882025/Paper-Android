@@ -152,7 +152,7 @@ final class PaperIntake {
   hideBubble();
   Board b=h.board;
   if(!enabled||!hasSelection()||b==null||!b.isAttachedToWindow()||b.getWidth()<h.dp(160))return;
-  LinearLayout row=h.box(0);row.setBackground(h.round(0xff25312f,18));
+  LinearLayout row=h.box(0);row.setBackground(h.round(0xff323230,18));
   String[] names={"复制","全选","分享"};
   for(int i=0;i<names.length;i++){
    final int n=i;
@@ -244,7 +244,7 @@ final class PaperIntake {
   if(h.recognitionRow==null||h.board==null||h.editing)return;
   if(h.pageText!=null)h.pageText.sync();
   hideBubble();showText();LinearLayout row=(LinearLayout)h.recognitionRow;row.removeAllViews();
-  row.setBackground(h.round(h.surface(),28));row.setPadding(h.dp(4),h.dp(3),h.dp(4),h.dp(3));
+  h.floating(row);row.setPadding(h.dp(4),h.dp(3),h.dp(4),h.dp(3));
   if(enabled)h.expandedTools=false;
   h.footer.setVisibility(h.expandedTools&&!h.hidden?View.VISIBLE:View.GONE);
   h.header.setVisibility(enabled?View.GONE:View.VISIBLE);

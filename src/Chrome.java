@@ -9,14 +9,14 @@ import android.text.*;
 class Chrome extends android.app.Activity {
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  boolean dark(){return (getResources().getConfiguration().uiMode&48)==32;}
- int bg(){return dark()?0xff0e1514:0xfff4f8f6;}
- int sheet(){return dark()?0xff1b2523:0xffffffff;}
- int ink(){return dark()?0xffe0eae6:0xff14201e;}
- int gray(){return dark()?0xffb4c5c0:0xff50615d;}
- int blue(){return dark()?0xff80d6c5:0xff006b5d;}
- int tint(){return dark()?0xff164f46:0xffb4f2e3;}
- int surface(){return dark()?0xff25312f:0xffe6eeeb;}
- int onTint(){return dark()?0xffb4f2e3:0xff004d42;}
+ int bg(){return dark()?0xff262624:0xfffaf9f5;}
+ int sheet(){return dark()?0xff323230:0xfffffefa;}
+ int ink(){return dark()?0xfffaf9f5:0xff141413;}
+ int gray(){return dark()?0xffc5c2ba:0xff67655f;}
+ int blue(){return dark()?0xfff1a78c:0xffa34427;}
+ int tint(){return dark()?0xff603828:0xfff7e1d7;}
+ int surface(){return dark()?0xff3e3d39:0xffeeede7;}
+ int onTint(){return dark()?0xfff7e1d7:0xff772d15;}
  boolean wide(){return getResources().getConfiguration().screenWidthDp>=840;}
  boolean motion(){return android.animation.ValueAnimator.areAnimatorsEnabled();}
  void appear(View v,boolean slide){
@@ -30,12 +30,23 @@ class Chrome extends android.app.Activity {
   Icon icon=new Icon(name,dp(22));icon.setBounds(0,0,dp(22),dp(22));
   t.setCompoundDrawablesRelative(icon,null,null,null);t.setCompoundDrawableTintList(ColorStateList.valueOf(color));t.setCompoundDrawablePadding(dp(9));
  }
+ int clay(){return dark()?0xffeb9979:0xffd97757;}
+ int rule(){return dark()?0xff494842:0xffe8e6dc;}
+ private Typeface serif,roman,sans;
+ Typeface font(String name,Typeface fallback){
+  try{return Typeface.createFromAsset(getAssets(),"fonts/"+name+".ttf");}catch(RuntimeException bad){return fallback;}
+ }
+ Typeface roman(){if(roman==null)roman=font("Lora",Typeface.SERIF);return roman;}
+ Typeface serif(){if(serif==null)serif=font("PaperSerifSC",Typeface.SERIF);return serif;}
+ Typeface sans(){if(sans==null)sans=font("PaperSansSC-Regular",Typeface.DEFAULT);return sans;}
+ View hairline(){View line=new View(this);line.setBackgroundColor(rule());return line;}
+ void floating(View v){v.setBackground(round(sheet(),16));v.setElevation(dp(3));}
  int red(){return dark()?0xffffb4ab:0xffba1a1a;}
  GradientDrawable round(int color,int radius){
   GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
  }
  void touch(View v,int bg,int radius){
-  v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2662b8a7),round(bg,radius),round(Color.WHITE,radius)));
+  v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24d97757),round(bg,radius),round(Color.WHITE,radius)));
   v.setMinimumHeight(dp(48));v.setMinimumWidth(dp(48));
  }
  LinearLayout box(int dir){
@@ -44,13 +55,13 @@ class Chrome extends android.app.Activity {
  TextView label(String s,int size){
   TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(ink());
   t.setPadding(dp(12),dp(10),dp(12),dp(10));t.setGravity(Gravity.CENTER_VERTICAL);
-  if(size>19)t.setTypeface(Typeface.DEFAULT_BOLD);return t;
+  t.setTypeface(size>19?serif():sans());return t;
  }
  TextView action(String s,Runnable r){
   TextView t=label(s,16);t.setGravity(Gravity.CENTER);t.setTextColor(blue());t.setOnClickListener(v->r.run());t.setFocusable(true);t.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo n){super.onInitializeAccessibilityNodeInfo(v,n);n.setClassName(Button.class.getName());}});
-  touch(t,0,20);return t;
+  touch(t,0,12);return t;
  }
- void primary(TextView t){touch(t,blue(),28);t.setTextColor(dark()?0xff00382f:Color.WHITE);t.setTypeface(Typeface.DEFAULT_BOLD);}
+ void primary(TextView t){touch(t,blue(),14);t.setTextColor(dark()?0xff391606:Color.WHITE);t.setTypeface(Typeface.DEFAULT_BOLD);}
  void cell(LinearLayout bar,View t){bar.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
  void fill(LinearLayout l,View t){l.addView(t,new LinearLayout.LayoutParams(-1,0,1));}
  void gap(LinearLayout l,int x){l.addView(new Space(this),dp(x),dp(x));}
@@ -73,7 +84,7 @@ class Chrome extends android.app.Activity {
  }
  void color(TextView t,int c){t.setTextColor(c);t.setCompoundDrawableTintList(ColorStateList.valueOf(c));}
  LinearLayout dock(LinearLayout l){
-  LinearLayout b=box(0);b.setBackground(round(sheet(),31));b.setElevation(dp(1));b.setPadding(dp(5),dp(4),dp(5),dp(4));
+  LinearLayout b=box(0);b.setBackground(round(sheet(),18));b.setElevation(dp(1));b.setPadding(dp(5),dp(4),dp(5),dp(4));
   narrow(l,b,520,10);return b;
  }
  ScrollView scrollForm(View body){
@@ -93,8 +104,8 @@ class Chrome extends android.app.Activity {
  void popup(String title,String[] options,java.util.function.IntConsumer run){
   android.app.Dialog dialog=new android.app.Dialog(this);
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-  LinearLayout stack=box(1);stack.setPadding(dp(14),dp(8),dp(14),dp(12));stack.setBackground(round(sheet(),25));
-  TextView heading=label(title,19);heading.setAccessibilityHeading(true);heading.setTypeface(Typeface.DEFAULT_BOLD);stack.addView(heading);
+  LinearLayout stack=box(1);stack.setPadding(dp(14),dp(8),dp(14),dp(12));stack.setBackground(round(sheet(),20));
+  TextView heading=label(title,19);heading.setAccessibilityHeading(true);heading.setTypeface(serif());stack.addView(heading);
   for(int j=0;j<options.length;j++){
    int id=j;TextView t=action(options[j],()->{dialog.dismiss();run.accept(id);});t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
    t.setTextColor(options[j].startsWith("删除")?red():ink());stack.addView(t,-1,-2);
@@ -118,6 +129,7 @@ class Chrome extends android.app.Activity {
   public void draw(Canvas c){
    c.save();c.translate(getBounds().left,getBounds().top);c.scale(getBounds().width()/24f,getBounds().height()/24f);
    switch(key){
+    case "camera":path(c,3,7,7,7,9,4,15,4,17,7,21,7,21,20,3,20,3,7);c.drawCircle(12,13,3.6f,p);break;
     case "search":c.drawCircle(10,10,6.8f,p);path(c,15,15,21,21);break;
     case "page":path(c,5,2,14,2,19,7,19,22,5,22,5,2);path(c,14,2,14,7,19,7);path(c,9,12,15,12);path(c,9,16,14,16);break;
     case "import":path(c,12,3,12,15);path(c,7,10,12,15,17,10);path(c,4,15,4,20,20,20,20,15);break;

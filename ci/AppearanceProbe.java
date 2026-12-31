@@ -96,7 +96,7 @@ final class AppearanceProbe {
    String identity="v"+pkg.versionName+" · "+pkg.getLongVersionCode();
    IntegrationProbe.await(p,()->h.buildLabel!=null&&identity.contentEquals(h.buildLabel.getText()),"home build identity");
    IntegrationProbe.await(p,()->h.list!=null&&h.list.getChildCount()>0,"library snapshot");
-   Thread.sleep(450);
+   Thread.sleep(3600);
    screenshot(p,"DARK_LARGE_HOME");
    p.runOnMainSync(()->h.open(Uri.fromFile(f)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&!h.busy,"dark document");

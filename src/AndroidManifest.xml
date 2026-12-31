@@ -7,6 +7,9 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
 <application android:icon="@drawable/paper" android:label="纸页" android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+<provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.capture" android:exported="false" android:grantUriPermissions="true">
+<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paper_capture"/>
+</provider>
 <service android:name=".AiConnectionService" android:exported="false" android:foregroundServiceType="specialUse">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-paired MCP commands for authorized Books"/>
 </service>

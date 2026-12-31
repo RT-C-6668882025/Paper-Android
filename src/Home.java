@@ -31,7 +31,7 @@ public class Home extends Chrome {
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
-  super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
+  super.onCreate(b);if(b!=null)cameraName=b.getString("paper.camera");requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
   getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();BookLink.connect(this,null,false,false);
  }
  static final String OLD_EXCERPTS="SELECT b.block_id,b.revision FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND EXISTS(SELECT 1 FROM block_anchors a WHERE a.block_id=b.block_id) ORDER BY b.block_id";
@@ -83,12 +83,42 @@ public class Home extends Chrome {
    if(p.search.isAttachedToWindow()){p.search.requestFocus();getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(p.search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}
   });
  }
+ String cameraName;
+ View shelfOrigin;
+ @Override protected void onSaveInstanceState(Bundle state){
+  super.onSaveInstanceState(state);state.putString("paper.camera",cameraName);
+ }
+ File photos(){return new File(getCacheDir(),"paper-camera");}
+ Uri photoUri(File file){return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".capture",file);}
+ void takePhoto(){
+  File file=null;
+  try{
+   photos().mkdirs();file=File.createTempFile("Paper-",".jpg",photos());cameraName=file.getName();
+   Uri output=photoUri(file);
+   Intent intent=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+   intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT,output);
+   intent.setClipData(ClipData.newRawUri("Photo",output));
+   intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);
+   startActivityForResult(intent,731);
+  }catch(Exception ex){if(file!=null)file.delete();cameraName=null;msg("无法打开相机，请从相册导入");}
+ }
+ void addPaper(){
+  String[] names={"拍照","导入图片或 PDF","新建讲义"};String[] icons={"camera","import","pen"};
+  Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout stack=box(1);stack.setBackground(round(sheet(),22));stack.setPadding(dp(16),dp(8),dp(16),dp(12));
+  TextView title=label("添加资料",22);title.setAccessibilityHeading(true);stack.addView(title);
+  for(int i=0;i<names.length;i++){
+   int k=i;TextView item=action(names[i],()->{d.dismiss();if(k==0)takePhoto();else if(k==1)pick(2);else newHandout();});
+   item.setTextColor(ink());item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setMinHeight(dp(56));leading(item,icons[i],blue());stack.addView(item,-1,-2);
+  }
+  stack.addView(hairline(),-1,1);stack.addView(action("取消",d::dismiss),-1,-2);showSheet(d,stack);
+ }
  void home(){
   tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
   LinearLayout l=screen();int token=version;
-  LinearLayout top=box(0);TextView head=label("Paper",32);head.setLetterSpacing(-.025f);head.setAccessibilityHeading(true);truncate(head);cell(top,head);
+  LinearLayout top=box(0);TextView head=label("Paper",34);head.setTypeface(roman());head.setLetterSpacing(-.035f);head.setAccessibilityHeading(true);truncate(head);cell(top,head);
   try{
    android.content.pm.PackageInfo pkg=getPackageManager().getPackageInfo(getPackageName(),0);
    buildLabel=label("v"+pkg.versionName+" · "+pkg.getLongVersionCode(),13);
@@ -97,8 +127,14 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.20",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1120,12);
-  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1120,18);fill(l,sc);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.21",legacy?new String[]{"管理文档","连接 AI","备份 / 恢复","旧版及恢复数据"}:new String[]{"管理文档","连接 AI","备份 / 恢复"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
+  FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
+  sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
+  TextView plus=glyph("plus","添加资料",false,this::addPaper);touch(plus,clay(),30);color(plus,0xff261914);plus.setElevation(dp(5));
+  FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(60),dp(60),Gravity.END|Gravity.BOTTOM);
+  fp.setMargins(0,0,dp(22),dp(24));stage.addView(plus,fp);
+  stage.addOnLayoutChangeListener((v,x,y,r,b,ox,oy,or,ob)->{int inset=Math.max(dp(22),(r-x-dp(1144))/2);if(fp.rightMargin!=inset){fp.rightMargin=inset;plus.post(()->plus.setLayoutParams(fp));}});
   refreshLibraries();
  }
  void refreshLibraries(){
@@ -142,6 +178,12 @@ public class Home extends Chrome {
  }
  protected void onActivityResult(int code,int result,Intent data){
   super.onActivityResult(code,result,data);
+  if(code==731){
+   if(cameraName==null)return;
+   File photo=new File(photos(),cameraName);cameraName=null;
+   if(result!=RESULT_OK||photo.length()==0){photo.delete();if(result==RESULT_OK)msg("相机没有返回照片");return;}
+   open(photoUri(photo));work.execute(()->photo.delete());return;
+  }
   if(PaperEditor.handleActivityResult(this,code,result,data))return;
   if(code==8&&result==RESULT_OK&&data!=null){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -246,7 +288,7 @@ public class Home extends Chrome {
     if(i==0)newFolder();else if(i==1){dialog.dismiss();pickBatch();}else if(i==2)libraryGrant(composerRoot(),libraryName);else {dialog.dismiss();backupMenu();}
    })));layout.addView(top);
 
-   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(surface(),28));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
+   search=new EditText(Home.this);search.setHint("搜索标题、正文或文件夹");search.setSingleLine();search.setTextSize(16);search.setBackground(round(surface(),14));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
    LinearLayout options=box(0);filter=action("全部",()->popup("查看",filters,i->{mode=i;folder="";checked.clear();order=i==2?3:0;refresh();}));
    truncate(filter);cell(options,filter);sort=action("排序",()->popup("排序",orders,i->{order=i;refresh();}));options.addView(sort);layout.addView(options);
    ScrollView sc=new ScrollView(Home.this);rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(layout,sc);
@@ -531,7 +573,7 @@ public class Home extends Chrome {
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
   pageText=new PageText(this);readerRow.addView(pageText);
   tabletReviewPane=box(1);tabletReviewPane.setBackground(round(sheet(),18));tabletReviewPane.setPadding(dp(12),dp(8),dp(12),dp(8));tabletReviewPane.setContentDescription("原件与选区校对并排面板");readerRow.addView(tabletReviewPane,new LinearLayout.LayoutParams(dp(340),-1));setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable())intake.populateTabletReview();
-  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);nav.setBackground(round(surface(),26));narrow(l,nav,520,6);
+  LinearLayout nav=box(0);pageBar=nav;nav.setGravity(Gravity.CENTER);floating(nav);narrow(l,nav,520,6);
   TextView prev=glyph("back","上一页",false,()->turn(-1)),next=glyph("next","下一页",false,()->turn(1));
   prev.setEnabled(page>0);next.setEnabled(page+1<count);prev.setAlpha(page>0?1:.23f);next.setAlpha(page+1<count?1:.23f);
   nav.addView(prev);TextView pages=action((page+1)+" / "+count,this::jump);pages.setTextColor(ink());pages.setTextSize(15);pages.setPadding(0,0,0,0);pages.setMinHeight(dp(48));pages.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");pages.setTypeface(Typeface.DEFAULT_BOLD);cell(nav,pages);nav.addView(next);
@@ -711,7 +753,7 @@ public class Home extends Chrome {
  }
  void aiPanel(String endpoint){
   Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-  LinearLayout body=box(1);body.setPadding(dp(18),dp(10),dp(18),dp(14));body.setBackground(round(sheet(),24));
+  LinearLayout body=box(1);body.setPadding(dp(18),dp(10),dp(18),dp(14));body.setBackground(round(sheet(),20));
   TextView heading=label("连接 AI",22);heading.setAccessibilityHeading(true);body.addView(heading);
   TextView status=label(AiConnectionService.status,15);status.setTextColor(blue());status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status,-1,-2);
   TextView hint=label("只把地址交给可信的 AI。你可以随时调整每个知识库的权限，无需更换地址。",14);hint.setTextColor(gray());hint.setLineSpacing(dp(3),1);body.addView(hint,-1,-2);gap(body,10);
