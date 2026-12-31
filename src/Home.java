@@ -247,7 +247,7 @@ public class Home extends Chrome {
   }else if(code==2)open(u);else if(code==3)blank(u,null);
  }
  void backupMenu(){
-  new PaperSheet().setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源、知识库、讲义文件及笔迹。恢复创建独立本机工作区，不覆盖现有记录。")
+  new PaperSheet().setTitle("工作区备份与恢复").setMessage("保存原件、识别、来源、知识库、页面、附件、收藏、排序、回收状态及笔迹。AI 授权不随备份迁移。恢复创建独立本机工作区，不覆盖现有记录。")
    .setPositiveButton("导出",(d,i)->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Paper-workspace.zip"),9))
    .setNeutralButton("恢复",(d,i)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"),10))
    .setNegativeButton("取消",null).show();
@@ -266,8 +266,8 @@ public class Home extends Chrome {
     try(InputStream in=cr.openInputStream(src);OutputStream out=new FileOutputStream(archive)){
      byte[] buf=new byte[65536];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;if(total>1024L*1024*1024)throw new IOException("备份过大");out.write(buf,0,n);}
     }
-    intake.store.restoreWorkspace(archive,ws);
-    runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();msg("恢复成功，已切换到新工作区");});
+    boolean hasState=intake.store.restoreWorkspace(archive,ws).optBoolean("includes_page_state");
+    runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();if(hasState)msg("恢复成功，已切换到新工作区");else popup("已恢复到新工作区。旧备份不含页面回收状态、收藏或自定义排序。请先核对页面，再授权 AI。",new String[]{"知道了"},k->{});});
    }catch(Exception e){runOnUiThread(()->msg("恢复失败："+PaperStore.userError(e)));}finally{if(archive!=null)archive.delete();}});
   }).show();
  }
@@ -314,7 +314,7 @@ public class Home extends Chrome {
   final HashMap<String,org.json.JSONObject> docs=new HashMap<>();
   final LinkedHashSet<String> checked=new LinkedHashSet<>();
   final String[] filters={"全部","收藏","最近打开","回收站","旧路径"};
-  final String[] orders={"导入顺序","名称","页数","最近打开"};
+  final String[] orders={"页面层级","名称","页数","最近打开","导入顺序"};
   int mode,order;boolean multiple;
   Dialog dialog;LinearLayout rows,bar;EditText search;TextView filter,sort,selectMany;
   String key(String id,String prop){return prefix+id+":"+prop;}
@@ -342,7 +342,7 @@ public class Home extends Chrome {
       org.json.JSONArray layout=item.optJSONArray("layout");int pages=1;
       if(layout!=null)for(int j=0;j<layout.length();j++)pages=Math.max(pages,1+layout.getJSONObject(j).optInt("page"));
       bookNames.add(PaperEditor.Document.libraryName(item));contents.put(id,PaperEditor.Document.toMarkdown(item.getJSONArray("blocks")).toLowerCase(Locale.ROOT));
-      ids.add(id);docs.put(id,new org.json.JSONObject().put("version_id",id).put("doc",docId).put("parent",item.optString("parent_id")).put("library",PaperEditor.Document.libraryName(item)).put("name",item.optString("title","未命名")).put("page_count",pages).put("rev",item.optLong("revision")));
+      ids.add(id);docs.put(id,new org.json.JSONObject().put("version_id",id).put("doc",docId).put("order",item.optInt("sort_order")).put("parent",item.optString("parent_id")).put("library",PaperEditor.Document.libraryName(item)).put("name",item.optString("title","未命名")).put("page_count",pages).put("rev",item.optLong("revision")));
      }
     }
     for(String alias:meta.getStringSet(prefix+"copies",Collections.emptySet())){
@@ -391,13 +391,35 @@ public class Home extends Chrome {
     if(flag(id,"trash")!=(mode==3)||mode==1&&!flag(id,"star")||mode==2&&recent(id)==0||mode==4&&path(id).isEmpty())continue;
     if((nameOf(id)+" "+v.optString("name")+" "+v.optString("library")+" "+path(id)).toLowerCase(Locale.ROOT).contains(q)||contents.getOrDefault(v.optString("version_id"),"").contains(q))shown.add(id);
    }
+   Map<String,Integer> depths=new HashMap<>();
+   if(order==0){
+    // Sort siblings once, then filter the traversal so searches retain depth.
+    ArrayList<Shelf.Entry> entries=new ArrayList<>();
+    for(String id:ids){
+     org.json.JSONObject v=docs.get(id);
+     if(!id.equals(v.optString("version_id")))continue;
+     Shelf.Entry row=new Shelf.Entry();row.id=id;
+     String parent="pdf-"+v.optString("parent");
+     row.parent=docs.containsKey(parent)&&docs.get(parent).optString("library").equals(v.optString("library"))?parent:"";
+     row.order=meta.getInt(key(id,"order"),v.optInt("order"));entries.add(row);
+    }
+    entries.sort(Comparator.comparingInt(row->row.order));
+    LinkedHashSet<String> rest=new LinkedHashSet<>(shown);shown.clear();
+    for(Shelf.Entry row:Shelf.ordered(entries))if(rest.remove(row.id)){
+     depths.put(row.id,row.depth);shown.add(row.id);
+    }
+    shown.addAll(rest); // Legacy references and malformed hierarchies stay reachable.
+   }
    if(order==1)shown.sort((a,b)->nameOf(a).compareToIgnoreCase(nameOf(b)));
    if(order==2)shown.sort((a,b)->Integer.compare(docs.get(b).optInt("page_count"),docs.get(a).optInt("page_count")));
    if(order==3)shown.sort((a,b)->Long.compare(recent(b),recent(a)));
    if(shown.isEmpty())rows.addView(label(ids.isEmpty()?"确认 PDF 并命名后，知识库会显示在这里。":"没有符合条件的内容",15));
    for(String id:shown){
     LinearLayout line=box(0);touch(line,checked.contains(id)?tint():sheet(),14);
-    LinearLayout info=box(1);TextView n=label((multiple?(checked.contains(id)?"☑  ":"☐  "):"")+(flag(id,"star")?"★  ":"")+nameOf(id),16);truncate(n);info.addView(n);
+    int depth=depths.getOrDefault(id,0);
+    LinearLayout info=box(1);
+    if(depth>0)info.setPaddingRelative(dp(Math.min(depth,3)*12),0,0,0);
+    TextView n=label((depth>3?"第 "+(depth+1)+" 层 · ":depth>0?"↳ ":"")+(multiple?(checked.contains(id)?"☑  ":"☐  "):"")+(flag(id,"star")?"★  ":"")+nameOf(id),16);truncate(n);info.addView(n);
     org.json.JSONObject v=docs.get(id);String parent=v.optString("parent");
     TextView details=label(v.optInt("page_count")+" 页 · "+v.optString("library")+(!parent.isEmpty()&&docs.containsKey("pdf-"+parent)?" › "+nameOf("pdf-"+parent):"")+(id.startsWith("link-")?" · 旧引用":"")+(path(id).isEmpty()?"":" · "+path(id)),12);
     details.setTextColor(gray());details.setPadding(dp(12),0,dp(10),dp(8));truncate(details);info.addView(details);cell(line,info);
@@ -414,7 +436,8 @@ public class Home extends Chrome {
   void openItem(String id){
    try{org.json.JSONObject v=docs.get(id);
     {
-     PaperEditor.Document doc=PaperEditor.Document.existing(composerRoot(),v.getString("doc"));
+     if(!workspace.equals(intake.workspace())||flag(id,"trash")||flag(v.getString("version_id"),"trash")){msg("页面状态已变化，请刷新");return;}
+     PaperEditor.Document doc=PaperEditor.Document.existing(composerRoot(workspace),v.getString("doc"));
      PaperEditor.previewLinked(Home.this,doc,0,null);meta.edit().putLong(key(id,"recent"),System.currentTimeMillis()).apply();dialog.dismiss();return;
     }
    }catch(Exception e){msg("资料打不开");}
@@ -427,26 +450,35 @@ public class Home extends Chrome {
    final boolean addStar=!starred,links=alias;
    if(alias&&real){msg("旧引用与页面请分开操作");return;}
    ArrayList<String> menu=new ArrayList<>();
-   if(mode==3)menu.add("恢复");
+   if(mode==3)menu.add(links?"恢复引用":"恢复");
    else{
-    if(single&&!links){menu.add("重命名");menu.add("移动到父页面");menu.add("页面操作");}
+    if(single&&!links){menu.add("重命名");menu.add("页面操作");}
     menu.add(addStar?"收藏":"取消收藏");menu.add(links?"移除引用":"移入回收站");
    }
    popup(single?nameOf(first):"已选 "+targets.size()+" 项",menu.toArray(new String[0]),i->{
     String op=menu.get(i);
-    if(op.endsWith("收藏")||links){
+    if(op.endsWith("收藏")){
      SharedPreferences.Editor edit=meta.edit();
-     for(String id:targets)if(op.endsWith("收藏"))edit.putBoolean(key(id,"star"),addStar);else edit.putBoolean(key(id,"trash"),mode!=3);
+     for(String id:targets)edit.putBoolean(key(id,"star"),addStar);
      edit.apply();checked.clear();refresh();return;
+    }
+    if(links){
+     boolean remove=mode!=3;
+     popup(op+" · "+targets.size()+" 项，仅影响旧引用，原页面不变",new String[]{"确认"+op},k->{
+      if(!workspace.equals(intake.workspace())||!dialog.isShowing())return;
+      SharedPreferences.Editor edit=meta.edit();
+      for(String id:targets)edit.putBoolean(key(id,"trash"),remove);
+      edit.apply();checked.clear();refresh();
+     });return;
     }
     if(op.equals("重命名")){
      input(nameOf(first),"重命名页面","输入页面名称",value->{if(value.trim().isEmpty())msg("请输入页面名称");else applyPages(targets,"rename",value.trim());});return;
     }
-    if(op.equals("移动到父页面")||op.equals("页面操作")){
+    if(op.equals("页面操作")){
      Shelf shelf=activeShelf;Shelf.Entry e=shelf==null?null:shelf.byId.get(docs.get(first).optString("doc"));
      if(e==null||!workspace.equals(shelf.workspace)||e.revision!=docs.get(first).optLong("rev")){msg("列表已变化，请刷新");return;}
      PageActions a=new PageActions(shelf,e.book);
-     dialog.setOnDismissListener(null);dialog.dismiss();if(op.equals("页面操作"))a.page(e);else a.move(e);return;
+     dialog.setOnDismissListener(null);dialog.dismiss();a.page(e);return;
     }
     String book=docs.get(first).optString("library");
     for(String id:targets)if(!book.equals(docs.get(id).optString("library"))){msg("请按知识库分别操作");return;}

@@ -59,17 +59,18 @@ final class Shelf {
  static List<Entry> tree(List<Entry> source,String filter,Map<String,List<Entry>> children,Set<String> folded){
   children.clear();ArrayDeque<Entry> stack=new ArrayDeque<>();List<Entry> visible=new ArrayList<>();
   for(Entry e:source){
-   if(filter!=null){if(e.tags.contains(filter)){e.depth=0;visible.add(e);}continue;}
    if(e.parent.isEmpty()){e.depth=0;stack.addLast(e);}
    else children.computeIfAbsent(e.parent,x->new ArrayList<>()).add(e);
   }
   Set<String> seen=new HashSet<>();
   while(!stack.isEmpty()){
-   Entry e=stack.removeFirst();if(!seen.add(e.id))continue;visible.add(e);
-   if(folded.contains(e.id))continue;
+   Entry e=stack.removeFirst();if(!seen.add(e.id))continue;
+   if(filter==null||e.tags.contains(filter))visible.add(e);
+   if(filter==null&&folded.contains(e.id))continue;
    List<Entry> rows=children.get(e.id);if(rows==null)continue;
    for(int i=rows.size()-1;i>=0;i--){Entry child=rows.get(i);child.depth=e.depth+1;stack.addFirst(child);}
   }
+  if(filter!=null)children.clear();
   return visible;
  }
  String prefix(Entry e){return "organize:"+workspace+":pdf-"+e.id+":";}
@@ -222,7 +223,8 @@ final class Shelf {
    rail.addView(caption,-1,-2);
    for(Entry e:ordered(section.getValue())){
     boolean selected=e.id.equals(current);
-    TextView item=h.action((e.depth>0?"↳ ":"")+e.name,()->{if(!selected)choose.accept(e);});
+    TextView item=h.action((e.depth>6?"第 "+(e.depth+1)+" 层 · ":e.depth>0?"↳ ":"")+e.name,()->{if(!selected)choose.accept(e);});
+    item.setContentDescription(e.name+"，第 "+(e.depth+1)+" 层");
     item.setPaddingRelative(h.dp(12+Math.min(6,e.depth)*14),0,h.dp(8),0);item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setTextSize(15);item.setMaxLines(2);
     item.setEllipsize(android.text.TextUtils.TruncateAt.END);item.setSelected(selected);
     item.setTextColor(selected?h.onTint():h.ink());h.touch(item,selected?h.tint():0,10);rail.addView(item,-1,-2);

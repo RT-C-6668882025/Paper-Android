@@ -1,6 +1,7 @@
 package studio.paper.workspace;
 
 import android.content.ContentValues;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import org.json.*;
@@ -12,7 +13,7 @@ import java.util.zip.*;
 
 /** Portable, strictly scoped source-workspace archive. Never executes archived SQL. */
 final class PaperStoreArchive {
- static final int FORMAT=5;
+ static final int FORMAT=6;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
  static final int MAX_ENTRIES=10000;
  static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
@@ -94,6 +95,55 @@ final class PaperStoreArchive {
    need(out.put(path,f)==null,"Duplicate composer file");
   }
  }
+ // Only page presentation and lifecycle state travels with a workspace.
+ static boolean pageKey(String key){
+  return key.matches("(?:pdf|link)-[A-Za-z0-9_-]{1,128}:(?:name|path|star|trash|recent|order)")||
+         key.matches("link-[A-Za-z0-9_-]{1,128}:origin");
+ }
+ static JSONObject pageState(SharedPreferences prefs,String ws)throws Exception{
+  String prefix="organize:"+ws+":";
+  JSONObject result=new JSONObject();
+  for(Map.Entry<String,?> entry:prefs.getAll().entrySet()){
+   if(!entry.getKey().startsWith(prefix))continue;
+   String key=entry.getKey().substring(prefix.length());
+   if(pageKey(key))result.put(key,entry.getValue());
+   else if(key.equals("copies")||key.equals("dirs"))result.put(key,new JSONArray((Set<?>)entry.getValue()));
+  }
+  return result;
+ }
+ static SharedPreferences.Editor preparePages(SharedPreferences prefs,String ws,JSONObject data)throws Exception{
+  String prefix="organize:"+ws+":";
+  for(String key:prefs.getAll().keySet())need(!key.startsWith(prefix),"Target page settings already exist");
+  SharedPreferences.Editor edit=prefs.edit();
+  for(Iterator<String> it=data.keys();it.hasNext();){
+   String key=it.next(),dest=prefix+key;
+   Object value=data.get(key);
+   if(key.equals("copies")||key.equals("dirs")){
+    JSONArray entries=data.getJSONArray(key);Set<String> values=new HashSet<>();
+    for(int i=0;i<entries.length();i++){
+     Object v=entries.get(i);
+     need(v instanceof String&&(!key.equals("copies")||((String)v).matches("link-[A-Za-z0-9_-]{1,128}")),"Invalid legacy entry");
+     values.add((String)v);
+    }
+    edit.putStringSet(dest,values);continue;
+   }
+   need(pageKey(key),"Unknown page setting");
+   if(key.endsWith(":trash")||key.endsWith(":star")){
+    need(value instanceof Boolean,"Invalid page flag");edit.putBoolean(dest,(Boolean)value);
+   }else if(key.endsWith(":recent")||key.endsWith(":order")){
+    need(value instanceof Integer||value instanceof Long,"Invalid page number");
+    long n=((Number)value).longValue();
+    if(key.endsWith(":order")){
+     need(n==(int)n,"Invalid page order");edit.putInt(dest,(int)n);
+    }else edit.putLong(dest,n);
+   }else{
+    need(value instanceof String,"Invalid page text");
+    if(key.endsWith(":origin"))need(((String)value).matches("pdf-[A-Za-z0-9_-]{1,128}"),"Invalid legacy reference");
+    edit.putString(dest,(String)value);
+   }
+  }
+  return edit;
+ }
  static JSONObject exportWorkspace(PaperStore store,String ws,File dest)throws Exception{
   synchronized(editorLock()){return exportLocked(store,ws,dest);}
  }
@@ -115,6 +165,7 @@ final class PaperStoreArchive {
      if(!files.containsKey(sha)){files.put(sha,original);originals.put(sha,n);total+=n;need(total<=MAX_TOTAL,"Workspace archive too large");}
     }
    }
+   manifest.put("page_state",pageState(store.appContext().getSharedPreferences("paper_library",0),ws));
    JSONObject composerManifest=new JSONObject();manifest.put("composer",composerManifest);LinkedHashMap<String,File> composerFiles=new LinkedHashMap<>();File composer=composer(store,ws);
    if(composer.exists()){
     need(composer.isDirectory(),"Composer root is not a folder");File[] dirs=composer.listFiles();need(dirs!=null,"Composer root unavailable");for(File f:dirs)collectComposer(composer,f,composerFiles);
@@ -204,7 +255,7 @@ final class PaperStoreArchive {
     need(entries.add(name)&&entries.size()<=MAX_ENTRIES,"Duplicate/too many ZIP entries");
    }
    byte[] bytes=read(z,"manifest.json",MAX_MANIFEST);String check=new String(read(z,"manifest.sha256",64),StandardCharsets.US_ASCII);need(digest(bytes).equals(check),"Manifest checksum mismatch");
-   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));int format=m.optInt("schema_version");need("paper-source-workspace".equals(m.optString("format"))&&(format==FORMAT||format==4||format==3),"Unsupported archive format");
+   JSONObject m=new JSONObject(new String(bytes,StandardCharsets.UTF_8));int format=m.optInt("schema_version");need("paper-source-workspace".equals(m.optString("format"))&&(format==FORMAT||format==5||format==4||format==3),"Unsupported archive format");
    String old=m.getString("workspace_id");workspaceId(old);JSONObject tables=m.getJSONObject("tables"),originals=m.getJSONObject("originals");
    if(format==3){need(!tables.has("page_layout")&&!tables.has("page_layout_words"),"Unexpected version-3 layout tables");tables.put("page_layout",new JSONArray()).put("page_layout_words",new JSONArray());}
    if(format<5){need(!tables.has("renditions"),"Unexpected pre-v5 rendition table");tables.put("renditions",new JSONArray());}
@@ -245,7 +296,10 @@ final class PaperStoreArchive {
    }
    File composerTarget=composer(store,nw);need(!composerTarget.exists(),"Restore composer target exists");
    SQLiteDatabase db=store.getWritableDatabase();
-   boolean publishedComposer=false,success=false;
+   SharedPreferences prefs=store.appContext().getSharedPreferences("paper_library",0);
+   JSONObject settings=format>=6?m.getJSONObject("page_state"):new JSONObject();
+   SharedPreferences.Editor pageEdit=preparePages(prefs,nw,settings);
+   boolean publishedComposer=false,success=false,wrotePages=false;
    try(PaperStore.Tx tx=new PaperStore.Tx(db)){
     try(Cursor c=db.rawQuery("SELECT 1 FROM workspaces WHERE workspace_id=?",new String[]{nw})){need(!c.moveToFirst(),"Restore target workspace already exists");}
     need(tables.getJSONArray("workspaces").length()==1,"Exactly one workspace required");
@@ -303,8 +357,11 @@ final class PaperStoreArchive {
     }
     // Ensure every stored rendition still parses as a PDF with the expected page count.
     JSONArray rs=tables.getJSONArray("renditions");for(int i=0;i<rs.length();i++){String version=mapped(vers,rs.getJSONObject(i).getString("version_id"));File rendition=store.openRendition(version);JSONObject v=store.getVersion(version);need(rendition!=null,"Restored rendition missing");android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(rendition,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=null;try{renderer=new android.graphics.pdf.PdfRenderer(fd);need(renderer.getPageCount()==v.getInt("page_count"),"Restored rendition page count mismatch");}finally{if(renderer!=null)renderer.close();else fd.close();}}
+    if(settings.length()>0){
+     wrotePages=true;need(pageEdit.commit(),"Page settings restore failed");
+    }
     store.importPoint("restore_before_commit");db.setTransactionSuccessful();success=true;
-    return new JSONObject().put("workspace_id",nw).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
+    return new JSONObject().put("workspace_id",nw).put("includes_page_state",format>=6).put("source_workspace_id",old).put("originals",expected.size()).put("blocks",blocks.size()).put("version_id_map",new JSONObject(vers)).put("anchor_id_map",new JSONObject(anchors)).put("layout_id_map",new JSONObject(layouts)).put("fragment_id_map",new JSONObject(fragments)).put("block_id_map",new JSONObject(blocks)).put("includes_composer",true).put("composer_files",cm.length());
    }catch(Exception|Error e){
     // A failure before requesting commit is rolled back; a failure from endTransaction
     // after commit request leaves commit status uncertain. Never remove the composer
@@ -314,7 +371,14 @@ final class PaperStoreArchive {
      catch(Exception verification){e.addSuppressed(verification);}
     }
     throw e;
-   }finally{if(publishedComposer&&!success)deleteDir(composerTarget);}
+   }finally{
+    if(publishedComposer&&!success)deleteDir(composerTarget);
+    if(wrotePages&&!success){
+     SharedPreferences.Editor undo=prefs.edit();
+     for(Iterator<String> it=settings.keys();it.hasNext();)undo.remove("organize:"+nw+":"+it.next());
+     undo.commit();
+    }
+   }
   }finally{deleteDir(staging);}
  }
 }

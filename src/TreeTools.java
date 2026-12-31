@@ -48,6 +48,18 @@ final class TreeTools {
    return obj("workspace_id",cat.workspace,"items",out);
   }
  }
+ static int appendOrder(Mcp.Library lib,String parent,String skip)throws Exception{
+  JSONArray docs=PaperEditor.Document.list(lib.root);int next=0;
+  for(int i=0;i<docs.length();i++){
+   JSONObject row=docs.getJSONObject(i);String id=row.getString("document_id");
+   if(id.equals(skip)||lib.excluded(row)||lib.trashed(id)||!parent.equals(row.optString("parent_id")))continue;
+   int order=row.optInt("sort_order");
+   if(lib.prefs!=null)order=lib.prefs.getInt(lib.key(id)+"order",order);
+   if(order==Integer.MAX_VALUE)throw new IllegalArgumentException("Reorder siblings first");
+   next=Math.max(next,order+1);
+  }
+  return next;
+ }
  static JSONObject transfer(Mcp.Library source,Mcp.Library dest,JSONObject a)throws Exception{
   if(!source.root.equals(dest.root)||source.textApi.approval!=null||dest.textApi.approval!=null)throw new SecurityException();
   synchronized(PaperEditor.class){
@@ -74,15 +86,17 @@ final class TreeTools {
     if(files!=null)for(File file:files)if(file.isFile()&&(file.getName().matches("[a-zA-Z0-9_-]+[.]png")||file.getName().matches("m-[a-f0-9]{64}[.]bin")))
      java.nio.file.Files.copy(file.toPath(),new File(copy.assets,file.getName()).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     doc=copy;rev=1;
-    d.put("document_id",id).put("copy_op",hash);
+    d.put("title",source.displayTitle(d)).put("document_id",id).put("copy_op",hash);
     for(String key:new String[]{"media_receipts","receipts","tree_op","upload","create_hash","created_title","count"})d.remove(key);
    }else throw new IllegalArgumentException();
    if(!source.scope.equals(dest.scope)&&d.has("tags")){
     List<String> names=new ArrayList<>();JSONArray tags=d.getJSONArray("tags");for(int i=0;i<tags.length();i++)names.add(tags.getString(i));
     BookTags.bind(dest,d,names);
    }
+   d.put("sort_order",appendOrder(dest,"",doc.id));
    d.remove("book_id");d.put("library_name",dest.scope).put("revision",rev).put("parent_id","");
    doc.stage(d);source.textApi.active();dest.textApi.active();doc.publishHead(d);
+   if(dest.prefs!=null)dest.prefs.edit().remove(dest.key(doc.id)+"order").apply();
    return obj("document_id",doc.id,"revision",rev,"book",dest.scope,"changed_count",1);
   }
  }
@@ -128,6 +142,7 @@ final class TreeTools {
     if(!l.prefs.edit().putBoolean(key+"trash",!restore).putString(key+"lastTrash",hash).commit())throw new IOException();
     return obj("document_id",id,"revision",rev,"changed_count",1);
    }
+   boolean moved=false;
    if(n.equals("edit_page")){
     if(action.equals("rename")){Catalog.valid(value);d.put("title",value);}
     else if(action.equals("order"))d.put("sort_order",Integer.parseInt(value));
@@ -135,6 +150,8 @@ final class TreeTools {
      Set<String> seen=new HashSet<>();seen.add(id);
      for(String parent=value;!parent.isEmpty();parent=l.existing(parent).get().optString("parent_id"))
       if(!seen.add(parent))throw new IllegalArgumentException();
+     moved=!value.equals(d.optString("parent_id"));
+     if(moved)d.put("sort_order",appendOrder(l,value,id));
      d.put("parent_id",value);
     }else throw new IllegalArgumentException();
    }else if(n.equals("set_page_tags")){
@@ -162,7 +179,7 @@ final class TreeTools {
    }else throw new SecurityException();
    d.put("revision",rev+1).put("tree_op",hash);
    doc.stage(d);l.textApi.active();doc.publishHead(d);
-   if(n.equals("edit_page")&&action.equals("order")&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"order").apply();
+   if(n.equals("edit_page")&&(moved||action.equals("order"))&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"order").apply();
    if(n.equals("edit_page")&&action.equals("rename")&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"name").apply();
    return obj("document_id",id,"revision",rev+1,"changed_count",1);
   }
