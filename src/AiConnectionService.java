@@ -49,7 +49,7 @@ public class AiConnectionService extends Service {
         if(s==null||!s.running.get())return false;
         s.wake();return true;
     }
-    static void resetGrants(){if(current!=null)current.books.clear();}
+    static void resetGrants(){RecognitionRequest.clear();if(current!=null)current.books.clear();}
     public static void stopOwner(String owner) {
         AiConnectionService s = current;
         if (s != null && owner.equals(s.owner)) s.stopSelf();
@@ -88,6 +88,7 @@ public class AiConnectionService extends Service {
         if (nextOwner == null || nextUrl == null || nextToken == null || !nextUrl.startsWith("https://")) { stopSelf(); return START_NOT_STICKY; }
         if (running.get() && nextOwner.equals(owner) && nextUrl.equals(url) && nextToken.equals(token)) return START_REDELIVER_INTENT;
         running.set(false); wake(); disconnect();
+        if(token!=null&&!nextToken.equals(token))RecognitionRequest.clear();
         owner = nextOwner; url = nextUrl; token = nextToken; AtomicBoolean session = new AtomicBoolean(true); running = session;
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification("正在连接"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTIFICATION, notification("正在连接"));
@@ -116,11 +117,11 @@ public class AiConnectionService extends Service {
                 acknowledged=SystemClock.elapsedRealtime(); failures = 0; sessionState(session, "ready", "已就绪 · 切换应用后仍可接收指令");
                 for (int i = 0; i < rows.length() && session.get(); i++) {
                     JSONObject row = rows.getJSONObject(i); String id = row.getString("id");
-                    sessionState(session, "working", "AI 正在操作Book");
+                    sessionState(session, "working", "AI 正在处理请求");
                     JSONObject transaction;
                     try { transaction = books.execute(this, row); }
                     catch (Exception error) { transaction = new JSONObject().put("response", new JSONObject().put("error", "Book保存状态未确认，请用原指令编号查询或重试").put("data_changed", true)).put("changed", false); }
-                    JSONObject response = transaction.getJSONObject("response"); response.put("id", id); outbox = response;
+                    JSONObject response = transaction.getJSONObject("response"); response.put("id", id); outbox = RecognitionRequest.handles(row.optString("name")) ? null : response;
                     JSONObject event = new JSONObject().put("type", "completed").put("owner", sessionOwner).put("request", row).put("response", response);
                     if (transaction.optBoolean("changed")) BookLink.refresh();
                     boolean accepted=deliver(base,secret,outbox); outbox = null;
@@ -178,7 +179,7 @@ public class AiConnectionService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopSelf(); }
     @Override public void onDestroy() {
         try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
-        books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
+        RecognitionRequest.clear();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
         if (current == this) {current = null;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }

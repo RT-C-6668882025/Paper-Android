@@ -81,7 +81,7 @@ public class Home extends Chrome {
  TextView shelfAdd,buildLabel,aiBadge,aiInfo,aiAction;
  final Handler aiClock=new Handler(Looper.getMainLooper());
  final Runnable aiTick=new Runnable(){public void run(){
-  updateAi();aiClock.postDelayed(this,1000);
+  updateAi();if(intake!=null&&current!=null)intake.updateRecognitionStatus();aiClock.postDelayed(this,1000);
  }};
  final AiConnectionService.Observer liveAi=event->updateAi();
  void updateAi(){
@@ -579,7 +579,7 @@ public class Home extends Chrome {
  View pageBar,recognitionRow;
  boolean tabletReviewAvailable(){android.content.res.Configuration c=getResources().getConfiguration();return tabletReviewPane!=null&&c.smallestScreenWidthDp>=600&&c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE&&c.screenWidthDp>=720;}
  void setTabletReviewVisible(){if(pageText!=null)pageText.sync();if(tabletReviewPane!=null){boolean show=tabletReviewOpen&&!hidden&&tabletReviewAvailable();boolean enter=show&&tabletReviewPane.getVisibility()!=View.VISIBLE;tabletReviewPane.setVisibility(show?View.VISIBLE:View.GONE);if(enter)appear(tabletReviewPane,false);}}
- @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);if(current==null&&list!=null)refreshLibraries();if(pageText!=null)pageText.resize();setTabletReviewVisible();if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
+ @Override public void onConfigurationChanged(android.content.res.Configuration cfg){super.onConfigurationChanged(cfg);if(current==null&&list!=null)refreshLibraries();if(pageText!=null)pageText.resize();setTabletReviewVisible();if(intake!=null&&(tabletReviewOpen&&!tabletReviewAvailable()||intake.reviewSheet!=null&&tabletReviewAvailable()))intake.showReview(tabletReviewId);else if(tabletReviewOpen&&tabletReviewAvailable()&&tabletReviewPane.getChildCount()==0)intake.populateTabletReview();}
  void closeTabletReview(){tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;setTabletReviewVisible();}
 
  int zoomPage=-1;
@@ -692,9 +692,9 @@ public class Home extends Chrome {
   TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty)names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
   historyButtons(header);if(undo.isEmpty()&&redo.isEmpty()){backStep.setVisibility(View.GONE);nextStep.setVisibility(View.GONE);}TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());if(dirty)header.addView(save);
-  header.addView(glyph("more","更多",false,()->popup("原始文件",new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选"},i->{
+  header.addView(glyph("more","更多",false,()->popup("原始文件",new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选","AI 识别 / 结果"},i->{
    if(busy)return;
-   if(i==0)jump();if(i==1)intake.review();if(i==2)intake.batch();if(i==3)intake.selectionOptions();if(i==4)PaperModelAi.show(this);
+   if(i==0)jump();if(i==1)intake.review();if(i==2)intake.batch();if(i==3)intake.selectionOptions();if(i==4)PaperModelAi.show(this);if(i==5)intake.recognitionAI();
   })));
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
   pageText=new PageText(this);readerRow.addView(pageText);
@@ -1106,7 +1106,7 @@ public class Home extends Chrome {
   }
  }
  public void onBackPressed(){if(intake!=null&&intake.enabled){if(intake.hasSelection())intake.cancelSelection();else intake.toggle();return;}if(hidden&&board!=null)toggleBars();else if(select&&!editing&&current!=null&&preview!=null){select=false;styleSelect();board.invalidate();}else if(current!=null)leave();else super.onBackPressed();}
- protected void onDestroy(){if(intake!=null)intake.hideBubble();version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
+ protected void onDestroy(){if(intake!=null){intake.hideBubble();intake.closeReviewSheet();}version++;work.execute(()->{for(File f:temps)f.delete();new File(getCacheDir(),session+".pdf").delete();});work.shutdown();super.onDestroy();}
 }
 
 

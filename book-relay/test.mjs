@@ -86,3 +86,35 @@ test('upgrade an existing pair, authenticate schema, serialize identical operati
  await req('/device/close',d,{});
  assert.equal((await req('/device/tools',d,{tools})).status,401);
 });
+
+test('temporary recognition: MCP image content, no receipt replay, no saved payload',async t=>{
+ const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paper-ocr-')),dataFile=path.join(dir,'books.json');
+ const server=createRelay({pollWait:10,timeout:2000,dataFile});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true})});
+ const req=async(route,key,data)=>(await fetch('http://127.0.0.1:'+server.address().port+route,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify(data)})).json();
+ assert.equal((await req('/health','')).catalogVersion,28);
+ const tools=['list_recognition_requests','read_recognition_image','submit_recognition'].map(name=>({name}));
+ const {agentToken,deviceToken:d}=await req('/pair','',{tools});
+ const call=async(name,args)=>(await req('/mcp/'+agentToken,'',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).result;
+ await req('/device/poll',d);
+ const args={book:'demo',task_id:'temporary-task'};
+ const exchange=async(name,input,result)=>{
+  const promise=call(name,input);let jobs=[];
+  for(let i=0;i<12&&!jobs.length;i++)jobs=await req('/device/poll',d);
+  assert.equal(jobs[0].name,name);assert.deepEqual(jobs[0].arguments,input);
+  const id=jobs[0].id;await req('/device/result',d,{id,result});
+  const response=await promise;
+  assert.equal((await call('get_operation_result',{request_id:id})).structuredContent.status,'not_found');
+  return response;
+ };
+ const data=Buffer.from('private image fixture').toString('base64');
+ const out=await exchange('read_recognition_image',args,{task_id:args.task_id,image_base64:data});
+ assert.deepEqual(out.content[1],{type:'image',mimeType:'image/jpeg',data});
+ assert.ok(!out.content[0].text.includes(data));assert.ok(!JSON.stringify(out.structuredContent).includes(data));
+ const response=await exchange('submit_recognition',{...args,text:'private transcription'},{status:'awaiting_user_review',changed_count:0});
+ assert.equal(response.structuredContent.data_changed,false);
+ const saved=fs.readFileSync(dataFile,'utf8');
+ for(const marker of [data,'private transcription',args.task_id])assert.ok(!saved.includes(marker));
+});

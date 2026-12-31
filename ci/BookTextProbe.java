@@ -39,6 +39,25 @@ final class BookTextProbe {
    grants.edit().putString("root",testRoot.getAbsolutePath()).putInt("book:英语",3).putInt("book:日语",1).apply();
    JSONObject list=obj("name","list_books","arguments",obj());
    check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==2);
+   RecognitionRequest task=new RecognitionRequest("英语",testRoot.getName(),"original",0,3,"selection","YWJj",new JSONArray(),null);
+   check(RecognitionRequest.offer(task));
+   try{
+    JSONObject query=obj("book","英语","task_id",task.id);
+    JSONObject request=obj("name","read_recognition_image","arguments",query);
+    check("YWJj".equals(link.execute(ctx,request).getJSONObject("response").getJSONObject("result").getString("image_base64")));
+    query.put("book","日语");check(link.execute(ctx,request).getJSONObject("response").has("error"));
+    query.put("book","英语").put("task_id","wrong");check(link.execute(ctx,request).getJSONObject("response").has("error"));
+    query.put("task_id",task.id).put("text","候选原文");request.put("name","submit_recognition");
+    for(int round=0;round<2;round++)check(link.execute(ctx,request).getJSONObject("response").getJSONObject("result").getInt("changed_count")==0);
+    query.put("text","覆盖");check(link.execute(ctx,request).getJSONObject("response").has("error"));
+    request.put("name","read_recognition_image");check(link.execute(ctx,request).getJSONObject("response").has("error"));
+   }finally{RecognitionRequest.discard(task);}
+   android.graphics.Bitmap pixels=android.graphics.Bitmap.createBitmap(40,40,android.graphics.Bitmap.Config.ARGB_8888);
+   pixels.eraseColor(android.graphics.Color.BLACK);
+   android.graphics.Path region=new android.graphics.Path();region.moveTo(0,0);region.lineTo(40,0);region.lineTo(0,40);region.close();
+   android.graphics.Bitmap masked=RecognitionPanel.masked(pixels,new android.graphics.RectF(0,0,1,1),region);
+   check(masked.getPixel(3,3)==android.graphics.Color.BLACK&&masked.getPixel(35,35)==android.graphics.Color.WHITE);
+   masked.recycle();pixels.recycle();
    Mcp.Library old=link.library(ctx,"英语");
    deny(link.library(ctx,"日语"),"create_document",a.put("book","日语"));
    grants.edit().remove("book:英语").apply();link.clear();

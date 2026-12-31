@@ -49,7 +49,7 @@ final class PageText extends LinearLayout {
   if(data==null||!field.isEnabled())return;
   h.popup("校对",new String[]{"撤销","重做","恢复本页识别原文"},i->{
    if(i<2){field.requestFocus();field.onTextContextMenuItem(i==0?android.R.id.undo:android.R.id.redo);return;}
-   new android.app.AlertDialog.Builder(h).setTitle("恢复本页识别原文？").setMessage("本页手动修改将被替换，已生成的 PDF 不受影响。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,x)->{
+   h.new PaperSheet().setTitle("恢复本页识别原文？").setMessage("本页手动修改将被替换，已生成的 PDF 不受影响。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,x)->{
     if(h.pageText!=this||data==null||data!=h.intake.recognized)return;
     drafts.edit().remove(key).remove(key+"-base").remove(key+"-marks").remove(key+"-tokens").apply();
     h.intake.resetSpan();data=null;sync();h.board.invalidate();
@@ -213,10 +213,13 @@ final class PageText extends LinearLayout {
    if(i==0){generateOne();return;}
    if(i==1){generatePages(parsePages("1-"+h.count,h.count));return;}
    EditText input=new EditText(h);input.setSingleLine();input.setContentDescription("页码范围");input.setHint("例如 1、3、5-7");
-   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(h).setTitle("自选页码（按原页顺序）").setView(input).setPositiveButton("生成",null).setNegativeButton("取消",null).show();
-   dialog.getButton(-1).setOnClickListener(v->{try{
+   android.app.Dialog dialog=new android.app.Dialog(h);dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+   LinearLayout body=h.box(1);body.setBackground(h.round(h.sheet(),20));body.setPadding(h.dp(14),h.dp(8),h.dp(14),h.dp(12));
+   body.addView(h.label("自选页码（按原页顺序）",19));input.setTextColor(h.ink());input.setHintTextColor(h.gray());body.addView(input,-1,-2);
+   body.addView(h.action("生成",()->{try{
     int[] pages=parsePages(input.getText().toString(),h.count);dialog.dismiss();generatePages(pages);
-   }catch(IllegalArgumentException bad){input.setError("请输入 1 至 "+h.count+" 之间的页码，如 1、3-5");}});
+   }catch(IllegalArgumentException bad){input.setError("请输入 1 至 "+h.count+" 之间的页码，如 1、3-5");}}),-1,-2);
+   body.addView(h.action("取消",dialog::dismiss),-1,-2);dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);h.showSheet(dialog,body);
   });
  }
  static int[] parsePages(String raw,int count){
@@ -256,9 +259,12 @@ final class PageText extends LinearLayout {
   int token=h.version;
   String label=h.title+" · "+pageLabel(pages);
   persist();writing=true;
-  android.app.AlertDialog progress=new android.app.AlertDialog.Builder(h).setTitle("合并生成 PDF").setMessage("准备识别…").setNegativeButton("停止",null).setCancelable(false).show();
+  android.app.Dialog progress=new android.app.Dialog(h);progress.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);progress.setCancelable(false);
+  LinearLayout panel=h.box(1);panel.setBackground(h.round(h.sheet(),20));panel.setPadding(h.dp(14),h.dp(8),h.dp(14),h.dp(12));
+  panel.addView(h.label("合并生成 PDF",19));TextView messageView=h.label("准备识别…",16);messageView.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(messageView);
+  TextView stop=h.action("停止",()->{});panel.addView(stop,-1,-2);h.showSheet(progress,panel);
   java.util.concurrent.atomic.AtomicBoolean cancel=new java.util.concurrent.atomic.AtomicBoolean();
-  progress.getButton(-2).setOnClickListener(v->{cancel.set(true);v.setEnabled(false);progress.setMessage("处理完当前页后停止");});
+  stop.setOnClickListener(v->{cancel.set(true);v.setEnabled(false);messageView.setText("处理完当前页后停止");});
   PaperStore store=h.intake.store;
   h.work.execute(()->{
    int pg=first;
@@ -273,7 +279,7 @@ final class PageText extends LinearLayout {
      for(int index=0;index<pages.length;index++){
       pg=pages[index];int ordinal=index+1;
       if(cancel.get()||h.version!=token)throw new java.io.IOException("已停止");
-      int p=pg;h.runOnUiThread(()->{if(!cancel.get())progress.setMessage("第 "+(p+1)+" 页  ·  "+ordinal+" / "+pages.length);});
+      int p=pg;h.runOnUiThread(()->{if(!cancel.get())messageView.setText("第 "+(p+1)+" 页  ·  "+ordinal+" / "+pages.length);});
       JSONArray layout=PaperRecognitionBatch.ensureLayout(store,vid,pg,pdf,doc,file);
       ArrayList<JSONObject> lines=new ArrayList<>();StringBuilder base=new StringBuilder();JSONArray positions=new JSONArray();
       for(int j=0;j<layout.length();j++){
@@ -310,12 +316,12 @@ final class PageText extends LinearLayout {
     if(cancel.get()||token!=h.version)throw new java.io.IOException("已停止");
     pg=last+1;
     if(blocks.length()==0)throw new java.io.IOException("没有可生成的文字");
-    h.runOnUiThread(()->{progress.getButton(-2).setEnabled(false);progress.setMessage("正在合并排版…");});
+    h.runOnUiThread(()->{stop.setEnabled(false);messageView.setText("正在合并排版…");});
     PaperEditor.Document result=PaperEditor.Document.previewPages(h.composerRoot(ws),ws,vid,label,blocks,sources);
     h.runOnUiThread(()->{
      writing=false;progress.dismiss();if(h.version!=token||h.pageText!=this||cancel.get())return;
      Runnable open=()->{try{PaperEditor.previewLinked(h,result,0,null);}catch(Exception ex){h.msg("打开预览失败");}};
-     if(empty.isEmpty())open.run();else new android.app.AlertDialog.Builder(h).setTitle("部分页面没有文字").setMessage("以下原页未合并："+TextUtils.join("、",empty)).setNegativeButton("返回校对",null).setPositiveButton("继续预览",(q,i)->open.run()).show();
+     if(empty.isEmpty())open.run();else h.new PaperSheet().setTitle("部分页面没有文字").setMessage("以下原页未合并："+TextUtils.join("、",empty)).setNegativeButton("返回校对",null).setPositiveButton("继续预览",(q,i)->open.run()).show();
     });
    }catch(Exception|OutOfMemoryError ex){
     String reason=ex instanceof OutOfMemoryError?"内存不足，请缩小页码范围":ex.getMessage();

@@ -1,6 +1,7 @@
 package studio.paper.workspace;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
+import android.view.Window;
 import android.graphics.*;
 import android.net.Uri;
 import android.view.View;
@@ -13,6 +14,17 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument;
 /** Recognition runs against a managed immutable original, never an editable copy. */
 final class PaperIntake {
  final Home h;
+ String batchStatus="";
+ final Map<String,String> pendingEdits=new HashMap<>();
+ Dialog reviewSheet;
+ void recognitionAI(){hideBubble();new RecognitionPanel(this).open();}
+ void updateRecognitionStatus(){
+  if(h.selectionPreview==null)return;
+  RecognitionRequest task=RecognitionRequest.live();
+  String state=task==null?"":task.answer==null?"AI 等待中":"校对 AI 结果";
+  if(!state.equals(aiState)){aiState=state;showText();}
+ }
+ String aiState="";
  final PaperStore store;
  String versionId,workspaceId;
  File original;
@@ -52,7 +64,7 @@ final class PaperIntake {
   if(!available()||!original.equals(h.copy)){h.msg("请先回到原件；编辑版的旧笔迹需核对定位");return;}
   if(ink==null){loadInk();h.msg("正在加载笔迹，请稍候");return;}
   String[] labels={"钢笔","荧光笔","划线","整笔擦除","套索","移动选中笔迹","删除选中笔迹","撤销笔迹","重做笔迹","允许手指书写："+(ink.fingerDrawing?"是":"否"),"关闭手写模式"};
-  new AlertDialog.Builder(h).setTitle("可编辑矢量批注").setItems(labels,(d,i)->{
+  h.popup("可编辑矢量批注",labels,i->{
    try{
     if(i<5){enabled=false;h.select=false;h.styleSelect();bar();inkActive=true;ink.mode=PaperInk.Mode.values()[i];if(i==1){ink.color=0x89ffcd00;ink.width=.022f;}else{ink.color=0xff142026;ink.width=.0035f;}
      h.msg("已启用"+labels[i]+"；手指默认平移/翻页");}
@@ -62,26 +74,26 @@ final class PaperIntake {
     else inkActive=false;
     h.board.invalidate();
    }catch(Exception e){h.msg("笔迹修改失败，请重开页面");}
-  }).show();
+  });
  }
  void popupMoveInk(){
   final PaperInk m=ink;if(m==null)return;
-  new AlertDialog.Builder(h).setTitle("移动套索选中的笔迹").setItems(new String[]{"向左","向右","向上","向下"},(d,i)->{try{m.moveSelected(i==0?-.02f:i==1?.02f:0,i==2?-.02f:i==3?.02f:0);h.board.invalidate();}catch(Exception e){h.msg("移动失败");}}).show();
+  h.popup("移动套索选中的笔迹",new String[]{"向左","向右","向上","向下"},i->{try{m.moveSelected(i==0?-.02f:i==1?.02f:0,i==2?-.02f:i==3?.02f:0);h.board.invalidate();}catch(Exception e){h.msg("移动失败");}});
  }
  void batch(){
   if(!available()||!original.equals(h.copy)){h.msg("请先回到原件");return;}
   if(loading){h.msg("当前页正在识别，请稍候");return;}
-  if(batchRunning){new AlertDialog.Builder(h).setTitle("批量识别正在执行").setItems(new String[]{"暂停并保留进度","取消任务"},(d,i)->{PaperRecognitionBatch.Control c=batchControl;if(c!=null){if(i==0)c.pause();else c.cancel();}}).show();return;}
+  if(batchRunning){h.popup(batchStatus,new String[]{"暂停并保留进度","取消任务"},i->{PaperRecognitionBatch.Control c=batchControl;if(c!=null){if(i==0)c.pause();else c.cancel();batchStatus="正在结束当前页…";showText();}});return;}
   final String vid=versionId;
   try{
    JSONObject job=store.startJob(vid,"manual-batch");String jid=job.getString("job_id");
-   final PaperRecognitionBatch.Control control=new PaperRecognitionBatch.Control();batchControl=control;batchRunning=true;
+   final PaperRecognitionBatch.Control control=new PaperRecognitionBatch.Control();batchControl=control;batchRunning=true;batchStatus="批量识别 "+job.optInt("next_page")+"/"+h.count+" · 暂停或取消";showText();
    new Thread(()->{
     try{
-     PaperRecognitionBatch.Result result=PaperRecognitionBatch.run(store,jid,control,progress->{final int done=progress.nextPage,total=progress.total;h.runOnUiThread(()->{if(vid.equals(versionId)&&batchControl==control)h.msg("识别 "+done+"/"+total);});});
+     PaperRecognitionBatch.Result result=PaperRecognitionBatch.run(store,jid,control,progress->{final int done=progress.nextPage,total=progress.total;h.runOnUiThread(()->{if(vid.equals(versionId)&&batchControl==control){batchStatus="批量识别 "+done+"/"+total+" · 暂停或取消";showText();}});});
      final String label=result.state;h.runOnUiThread(()->{if(batchControl==control)h.msg("complete".equals(label)?"批量识别完成":("cancelled".equals(label)?"批量识别已取消":"批量识别已暂停"));});
     }catch(Exception e){h.runOnUiThread(()->{if(batchControl==control)h.msg("识别已暂停，可继续");});}
-    finally{h.runOnUiThread(()->{if(batchControl==control){batchControl=null;batchRunning=false;recognizedPage=-1;if(enabled)load();}});}
+    finally{h.runOnUiThread(()->{if(batchControl==control){batchControl=null;batchRunning=false;recognizedPage=-1;showText();if(enabled&&!hasSelection())load();}});}
    },"paper-recognition").start();
    h.msg("批量识别已启动；再次点菜单可暂停或取消");
   }catch(Exception e){batchRunning=false;batchControl=null;h.msg("无法启动识别任务");}
@@ -97,7 +109,10 @@ final class PaperIntake {
  void showText(){
   if(h.selectionPreview==null)return;
   TextView t=h.selectionPreview;
-  t.setVisibility(enabled?View.VISIBLE:View.GONE);
+  t.setVisibility(enabled||batchRunning||!aiState.isEmpty()?View.VISIBLE:View.GONE);
+  t.setOnClickListener(null);t.setClickable(false);
+  if(batchRunning){t.setText(batchStatus);t.setOnClickListener(v->batch());return;}
+  if(!aiState.isEmpty()){t.setText(aiState+" · 查看");t.setOnClickListener(v->recognitionAI());return;}
   if(!enabled)return;
   if(loading){t.setText("识别中…");return;}
   if(!span.isEmpty()){
@@ -153,17 +168,17 @@ final class PaperIntake {
   Board b=h.board;
   if(!enabled||!hasSelection()||b==null||!b.isAttachedToWindow()||b.getWidth()<h.dp(160))return;
   LinearLayout row=h.box(0);row.setBackground(h.round(0xff323230,18));
-  String[] names={"复制","全选","分享"};
+  String[] names={"复制","全选","分享","AI 识别"};
   for(int i=0;i<names.length;i++){
    final int n=i;
    TextView v=h.action(names[i],()->{
-    if(n==0)copySelection();else if(n==1)all();else sendText();
+    if(n==0)copySelection();else if(n==1)all();else if(n==2)sendText();else recognitionAI();
    });
    v.setTextSize(15);v.setTextColor(Color.WHITE);v.setPadding(0,0,0,0);
-   v.setEnabled(!span.isEmpty()||i==2||i==1);if(!v.isEnabled())v.setAlpha(.4f);
+   v.setEnabled(!span.isEmpty()||i==3||i==1);if(!v.isEnabled())v.setAlpha(.4f);
    row.addView(v,new LinearLayout.LayoutParams(0,-1,1));
   }
-  int width=Math.min(h.dp(256),b.getWidth()-h.dp(12)),height=Math.max(h.dp(48),Math.round(26*h.getResources().getDisplayMetrics().scaledDensity));
+  int width=Math.min(h.dp(316),b.getWidth()-h.dp(12)),height=Math.max(h.dp(48),Math.round(26*h.getResources().getDisplayMetrics().scaledDensity));
   bubble=new PopupWindow(row,width,height,false);bubble.setElevation(h.dp(5));bubble.setTouchModal(false);
   RectF first=display(pendingRegion!=null?pendingRegion:span.get(0).rect);
   RectF last=display(pendingRegion!=null?pendingRegion:span.get(span.size()-1).rect);
@@ -262,7 +277,7 @@ final class PaperIntake {
   button("退出",this::toggle,false);
   button(loading?"识别中…":recognized==null?"重试":new String[]{"取词 ▾","框选 ▾","套索 ▾"}[selectionMode],()->{if(!loading&&recognized==null)load();else selectionOptions();},false);
   button("全选",this::all,false);
-  button("AI 筛选",()->PaperModelAi.show(h),false);
+  button("AI 识别",this::recognitionAI,false);
  }
  void toggle(){
   if(enabled){enabled=false;resetSpan();bar();h.board.invalidate();return;}
@@ -370,7 +385,9 @@ final class PaperIntake {
   stage(list,null,null);
  }
  void selectionOptions(){
-  new AlertDialog.Builder(h).setTitle("识别选区方式").setSingleChoiceItems(new String[]{"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"},selectionMode,(d,i)->{selectionMode=i;d.dismiss();bar();h.msg("已设置选区方式");}).setNegativeButton("关闭",null).show();
+  String[] choices={"点词 / 长按拖选连续句段","长按拖动框选图文","长按画套索选择图文"};
+  choices[selectionMode]+=" · 当前";
+  h.popup("识别选区方式",choices,i->{selectionMode=i;bar();});
  }
  void dragSelect(RectF box,List<PointF> displayed){
   if(recognized==null){if(loading){h.msg("请等待识别完成");return;}RectF r=canonical(box);if(r.width()<.004f||r.height()<.004f){h.msg("请框选有效图像区域");return;}List<PointF> p=null;if(selectionMode==2&&displayed!=null&&displayed.size()>=3){p=new ArrayList<>();for(PointF pt:displayed){RectF c=canonical(new RectF(pt.x,pt.y,pt.x,pt.y));p.add(new PointF(c.centerX(),c.centerY()));}}stage(Collections.emptyList(),r,p);h.msg("原图区域已选，识别结果需手动校对");return;}
@@ -436,27 +453,28 @@ final class PaperIntake {
   });
  }
  String oldMessage(boolean toggle,String text){return text.isEmpty()?"已保留原始区域":(toggle?"已更新选中状态":"已选中区域");}
- void review(){
-  if(h.tabletReviewAvailable()){h.tabletReviewOpen=true;h.tabletReviewId=null;h.tabletPendingText=null;populateTabletReview();h.setTabletReviewVisible();return;}
-  final String ws=workspaceId==null?workspace():workspaceId;
-  try{
-   JSONArray rows=store.listBlocks(ws,false);
-   ArrayList<JSONObject> drafts=new ArrayList<>();
-   for(int i=0;i<rows.length();i++){JSONObject b=rows.getJSONObject(i);if("draft".equals(b.optString("status")))drafts.add(b);}
-   if(drafts.isEmpty()){h.msg("暂无待校对选区");return;}
-   ScrollView scroll=new ScrollView(h);LinearLayout lay=new LinearLayout(h);lay.setOrientation(LinearLayout.VERTICAL);scroll.addView(lay);
-   final AlertDialog dlg=new AlertDialog.Builder(h).setTitle("待校对 · "+drafts.size()+" 条").setView(scroll).setPositiveButton("关闭",null).setNeutralButton("合并选区",(d,i)->chooseMerge(drafts)).create();
-   for(JSONObject b:drafts){
-    TextView item=h.label("",16);h.touch(item,0,12);item.setFocusable(true);item.setPadding(h.dp(16),h.dp(14),h.dp(12),h.dp(14));item.setText(b.optString("text").isEmpty()?"图像区域":b.optString("text"));
-    item.setOnClickListener(v->{dlg.dismiss();reviewOne(b);});lay.addView(item,-1,-2);
-   }
-   dlg.show();
-  }catch(Exception e){h.msg("无法打开校对清单");}
+ void closeReviewSheet(){if(reviewSheet!=null){reviewSheet.dismiss();reviewSheet=null;}}
+ void review(){showReview(null);}
+ void reviewOne(JSONObject b){showReview(b.optString("block_id"));}
+ void showReview(String id){
+  closeReviewSheet();h.tabletReviewId=id;h.tabletPendingText=null;
+  if(h.tabletReviewAvailable()){
+   h.tabletReviewOpen=true;populateTabletReview();h.setTabletReviewVisible();return;
+  }
+  h.tabletReviewOpen=false;h.setTabletReviewVisible();
+  Dialog dlg=new Dialog(h);reviewSheet=dlg;dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout content=h.box(1);content.setBackground(h.round(h.sheet(),20));content.setPadding(h.dp(14),h.dp(8),h.dp(14),h.dp(12));
+  fillReview(content);content.addView(h.action("关闭",dlg::dismiss),-1,-2);
+  dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  dlg.setOnDismissListener(d->{if(reviewSheet==dlg)reviewSheet=null;});h.showSheet(dlg,content);
  }
  void populateTabletReview(){
   LinearLayout pane=h.tabletReviewPane;if(pane==null||!h.tabletReviewAvailable())return;pane.removeAllViews();
   LinearLayout top=h.box(0);h.cell(top,h.label("待校对",20));top.addView(h.action("关闭",h::closeTabletReview));pane.addView(top,-1,-2);
   ScrollView scroll=new ScrollView(h);LinearLayout content=h.box(1);scroll.setFillViewport(true);scroll.addView(content);h.fill(pane,scroll);
+  fillReview(content);
+ }
+ void fillReview(LinearLayout content){
   try{
    String ws=workspaceId==null?workspace():workspaceId;
    JSONArray rows=store.listBlocks(ws,false);ArrayList<JSONObject> drafts=new ArrayList<>();JSONObject selected=null;
@@ -469,50 +487,51 @@ final class PaperIntake {
    }
    final JSONObject block=selected;final String id=block.getString("block_id");final long rev=block.getLong("revision");JSONArray sources=store.getSources(id);
    content.addView(h.action("返回选中清单",this::review),-1,-2);content.addView(h.label("原识别："+block.optString("original_text"),14),-1,-2);
-   EditText input=new EditText(h);input.setContentDescription("修订识别正文");input.setText(h.tabletPendingText==null?block.optString("text"):h.tabletPendingText);input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);content.addView(input,-1,-2);
-   for(int i=0;i<sources.length();i++){final JSONObject anchor=sources.getJSONObject(i);content.addView(h.action("查看原件 · 第 "+(anchor.getInt("page")+1)+" 页",()->{h.tabletPendingText=input.getText().toString();h.openSourceAnchor(anchor);}),-1,-2);}
+   EditText input=new EditText(h);input.setContentDescription("修订识别正文");input.setText(pendingEdits.getOrDefault(id+":"+rev,block.optString("text")));input.setTextColor(h.ink());input.setHintTextColor(h.gray());input.setTextSize(17);
+   input.addTextChangedListener(new android.text.TextWatcher(){
+    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+    public void onTextChanged(CharSequence s,int a,int b,int c){pendingEdits.put(id+":"+rev,s.toString());}
+    public void afterTextChanged(android.text.Editable s){}
+   });
+   input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);content.addView(input,-1,-2);
+   for(int i=0;i<sources.length();i++){final JSONObject anchor=sources.getJSONObject(i);content.addView(h.action("查看原件 · 第 "+(anchor.getInt("page")+1)+" 页",()->{closeReviewSheet();h.openSourceAnchor(anchor);}),-1,-2);}
    content.addView(h.action("在光标处拆分",()->{try{if(!input.getText().toString().equals(block.optString("text")))throw new IllegalStateException();store.splitDraft(id,rev,input.getSelectionStart(),"human",UUID.randomUUID().toString());refresh();review();}catch(Exception e){h.msg("先确认修订，再在正文中间拆分");}}),-1,-2);
+   content.addView(h.action("保存草稿",()->{try{
+    JSONObject change=store.editBlock(id,rev,input.getText().toString(),"human",UUID.randomUUID().toString());
+    if("conflict".equals(change.optString("result"))){h.msg("内容已变更，请重新校对");return;}
+    pendingEdits.remove(id+":"+rev);refresh();review();h.msg("已保存草稿");
+   }catch(Exception ex){h.msg("未能保存，修改仍在输入框中");}}),-1,-2);
    content.addView(h.action("确认入库",()->{try{
     JSONObject changed=store.editBlock(id,rev,input.getText().toString(),"human",UUID.randomUUID().toString());JSONObject result=store.getBlock(id);
     if("conflict".equals(changed.optString("result"))||result==null||!input.getText().toString().equals(result.optString("text"))){h.msg("内容已变更，请重新校对");return;}
-    store.confirmBlock(id,result.getLong("revision"),UUID.randomUUID().toString());refresh();h.msg("已确认入库");review();
+    store.confirmBlock(id,result.getLong("revision"),UUID.randomUUID().toString());pendingEdits.remove(id+":"+rev);refresh();h.msg("已确认入库");review();
    }catch(Exception e){h.msg("保存失败："+e.getClass().getSimpleName());}}),-1,-2);
-   content.addView(h.action("取消选择",()->{try{store.removeDraft(id,rev,UUID.randomUUID().toString());refresh();review();}catch(Exception e){h.msg("取消失败");}}),-1,-2);
+   content.addView(h.action("移除草稿",()->h.popup("移除这条草稿？原件会保留",new String[]{"删除草稿"},i->{try{store.removeDraft(id,rev,UUID.randomUUID().toString());pendingEdits.remove(id+":"+rev);refresh();review();}catch(Exception e){h.msg("移除失败");}})),-1,-2);
   }catch(Exception e){content.addView(h.label("校对清单暂不可用，请重试",15),-1,-2);}
  }
  void chooseMerge(ArrayList<JSONObject> drafts){
-  String[] items=new String[drafts.size()];boolean[] selected=new boolean[drafts.size()];
-  for(int i=0;i<items.length;i++)items[i]=drafts.get(i).optString("text","图像选区");
-  new AlertDialog.Builder(h).setTitle("选择要合并的草稿").setMultiChoiceItems(items,selected,(d,i,checked)->selected[i]=checked)
-   .setNegativeButton("取消",null).setPositiveButton("合并",(d,i)->{
-    try{JSONArray ids=new JSONArray(),revs=new JSONArray();for(int j=0;j<selected.length;j++)if(selected[j]){ids.put(drafts.get(j).getString("block_id"));revs.put(drafts.get(j).getLong("revision"));}
-     if(ids.length()<2){h.msg("至少选择两条");return;}store.mergeDrafts(ids,revs,"human",UUID.randomUUID().toString());refresh();review();
-    }catch(Exception e){h.msg("合并失败，请刷新草稿");}
-   }).show();
- }
- void reviewOne(JSONObject b){
-  if(h.tabletReviewAvailable()){h.tabletReviewOpen=true;h.tabletReviewId=b.optString("block_id");h.tabletPendingText=null;populateTabletReview();h.setTabletReviewVisible();return;}
-  try{
-   final String id=b.getString("block_id");long revision=b.getLong("revision");JSONArray src=store.getSources(id);
-   EditText input=new EditText(h);input.setContentDescription("修订识别正文");input.setTextSize(17);input.setMinHeight(h.dp(96));input.setText(b.optString("text"));input.setMinLines(3);input.setGravity(android.view.Gravity.TOP);
-   final AlertDialog[] dialog={null};LinearLayout view=new LinearLayout(h);view.setOrientation(LinearLayout.VERTICAL);
-   view.setPadding(h.dp(18),0,h.dp(18),h.dp(6));TextView original=h.label("",15);original.setTextColor(h.gray());original.setTextIsSelectable(true);original.setText("原识别："+b.optString("original_text"));view.addView(original);view.addView(input);
-   Button split=new Button(h);split.setText("在光标处拆分");split.setOnClickListener(v->{try{int offset=input.getSelectionStart();if(!input.getText().toString().equals(b.optString("text"))){h.msg("请先确认编辑或撤销后拆分");return;}store.splitDraft(id,revision,offset,"human",UUID.randomUUID().toString());if(dialog[0]!=null)dialog[0].dismiss();refresh();review();}catch(Exception e){h.msg("请选择正文中间拆分");}});view.addView(split);
-   for(int i=0;i<src.length();i++){
-    final JSONObject a=src.getJSONObject(i);Button btn=new Button(h);btn.setText("查看原件 · 第 "+(a.getInt("page")+1)+" 页");
-    btn.setOnClickListener(v->{if(dialog[0]!=null)dialog[0].dismiss();h.openSourceAnchor(a);});view.addView(btn);
-   }
-   dialog[0]=new AlertDialog.Builder(h).setTitle("校对选中内容").setView(h.scrollForm(view)).setNegativeButton("返回",(d,i)->review())
-    .setNeutralButton("取消选择",(d,i)->{try{store.removeDraft(id,revision,UUID.randomUUID().toString());refresh();}catch(Exception e){h.msg("取消失败");}})
-    .setPositiveButton("确认入库",(d,i)->{
-     try{
-      JSONObject changed=store.editBlock(id,revision,input.getText().toString(),"human",UUID.randomUUID().toString());
-      JSONObject block=store.getBlock(id);
-      if("conflict".equals(changed.optString("result"))||block==null||!input.getText().toString().equals(block.optString("text"))){h.msg("内容已变更，请重新校对");return;}
-      store.confirmBlock(id,block.getLong("revision"),UUID.randomUUID().toString());h.msg("已确认入库");refresh();
-     }catch(Exception e){h.msg("保存失败："+e.getClass().getSimpleName());}
-    }).create();dialog[0].show();
-  }catch(Exception e){h.msg("无法打开内容");}
+  Dialog dialog=new Dialog(h);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  LinearLayout panel=h.box(1);panel.setBackground(h.round(h.sheet(),20));panel.setPadding(h.dp(14),h.dp(8),h.dp(14),h.dp(12));
+  panel.addView(h.label("选择要合并的草稿",19));
+  boolean[] selected=new boolean[drafts.size()];
+  for(int j=0;j<drafts.size();j++){
+   int at=j;JSONObject draft=drafts.get(j);String text=draft.optString("text");
+   CheckBox item=new CheckBox(h);item.setText(text.isEmpty()?"图像区域":text);item.setTextColor(h.ink());item.setMinHeight(h.dp(48));
+   item.setOnCheckedChangeListener((v,on)->selected[at]=on);panel.addView(item,-1,-2);
+  }
+  panel.addView(h.action("合并",()->{
+   try{
+    JSONArray ids=new JSONArray(),revs=new JSONArray();
+    for(int i=0;i<selected.length;i++)if(selected[i]){
+     JSONObject b=drafts.get(i);String key=b.getString("block_id")+":"+b.getLong("revision");
+     if(!pendingEdits.getOrDefault(key,b.optString("text")).equals(b.optString("text"))){h.msg("请先保存修改再合并");return;}
+     ids.put(b.getString("block_id"));revs.put(b.getLong("revision"));
+    }
+    if(ids.length()<2){h.msg("至少选择两条");return;}
+    store.mergeDrafts(ids,revs,"human",UUID.randomUUID().toString());dialog.dismiss();refresh();review();
+   }catch(Exception e){h.msg("合并失败，请刷新草稿");}
+  }),-1,-2);
+  panel.addView(h.action("取消",dialog::dismiss),-1,-2);h.showSheet(dialog,panel);
  }
  void refresh(){
   if(h.board!=null&&available()){try{highlight.clear();highlight.addAll(readHighlights(versionId,h.page,workspaceId));if(enabled)bar();h.board.invalidate();}catch(Exception ignored){}}
