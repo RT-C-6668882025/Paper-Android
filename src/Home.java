@@ -156,7 +156,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.25",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.26",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
