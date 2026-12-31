@@ -82,6 +82,17 @@ final class BookTextProbe {
    String code=lib.call("finish_document",finish).getString("document_id");
    check(lib.existing(code).get().getJSONArray("layout").toString().contains("code:# literal"));
    check(lib.textApi.progress(chunk).getInt("next_index")==0);
+   JSONObject v=obj("document_id",page,"revision",1,"operation_id","rollback","expected_revision",3);
+   check(PageHistory.call(lib,"compare_revision",v).getString("diff").contains("two"));
+   check(PageHistory.call(lib,"restore_revision",v).getLong("revision")==4);
+   check(lib.existing(page).markdown().equals("hi"));
+   check(lib.existing(page).get().getJSONArray("tags").length()==1);
+   JSONArray batch=new JSONArray().put(obj("document_id",page,"expected_revision",4)).put(obj("document_id",code,"expected_revision",1));
+   check(PageBatch.apply(lib,obj("action","order","items",batch,"operation_id","order")).getInt("changed_count")==2);
+   check(PageBatch.apply(lib,obj("action","trash","items",batch,"operation_id","trash")).getInt("changed_count")==2);
+   check(lib.trashed(page)&&lib.trashed(code));
+   check(PageBatch.apply(lib,obj("action","restore","items",batch,"operation_id","recover")).getInt("changed_count")==2);
+   check(!lib.trashed(page)&&!lib.trashed(code));
    check(link.execute(ctx,obj("name","create_workspace","arguments",obj("operation_id","s","name","测试"))).getJSONObject("response").has("error"));
    grants.edit().putBoolean("spaces",true).putString("initial",testRoot.getName()).apply();
    check(Spaces.run(ctx,"list_workspaces",obj()).getJSONArray("items").length()==1);

@@ -61,7 +61,7 @@ final class Mcp implements Closeable {
      if(!matches(d,q))continue;
      if(matched++<off)continue;
      if(items.length()==25)return obj("items",items,"next_offset",off+25);
-     items.put(obj("library_name",PaperEditor.Document.libraryName(d),"document_id",d.getString("document_id"),"title",snippet(d.optString("title")),"revision",d.getLong("revision"),"parent_id",d.optString("parent_id"),"sort_order",d.optInt("sort_order"),"tags",d.has("tags")?d.getJSONArray("tags"):new JSONArray(),"block_count",d.getJSONArray("blocks").length()));
+     items.put(obj("library_name",PaperEditor.Document.libraryName(d),"document_id",d.getString("document_id"),"title",snippet(d.optString("title")),"revision",d.getLong("revision"),"parent_id",d.optString("parent_id"),"sort_order",prefs==null?d.optInt("sort_order"):prefs.getInt(key(id)+"order",d.optInt("sort_order")),"tags",d.has("tags")?d.getJSONArray("tags"):new JSONArray(),"block_count",d.getJSONArray("blocks").length()));
     }return obj("items",items,"next_offset",JSONObject.NULL);
    }
    PaperEditor.Document doc=existing(a.getString("document_id"));

@@ -10,7 +10,7 @@ final class TreeTools {
  static final List<String> PAGE=Arrays.asList("read_pdf_page","edit_page","edit_blocks","set_page_tags","list_page_trash","restore_page");
  static void add(JSONArray list)throws Exception{
   Mcp m=new Mcp(new Mcp.Library(new File("."),false));
-  Spaces.add(m,list);BookTags.schema(m,list);
+  Spaces.add(m,list);BookTags.schema(m,list);PageBatch.schema(m,list);PageHistory.schema(m,list);
   list.put(m.tool("paper_info","Paper capabilities and authorized workspace. Only this workspace is accessible."));
   list.put(m.tool("list_book_trash","Recoverable authorized Books in the current workspace."));
   list.put(m.tool("create_book","Create Book only with explicit workspace management grant.","workspace_id:string","book:string","operation_id:string"));
@@ -161,6 +161,7 @@ final class TreeTools {
    }else throw new SecurityException();
    d.put("revision",rev+1).put("tree_op",hash);
    doc.stage(d);l.textApi.active();doc.publishHead(d);
+   if(n.equals("edit_page")&&action.equals("order")&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"order").apply();
    if(n.equals("edit_page")&&action.equals("rename"))l.prefs.edit().remove(l.key(id)+"name").apply();
    return obj("document_id",id,"revision",rev+1,"changed_count",1);
   }

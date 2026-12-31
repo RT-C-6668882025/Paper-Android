@@ -30,10 +30,18 @@ final class PageActions {
    }});
   }catch(Exception error){h.runOnUiThread(()->{if(active())h.msg("操作未完成，请检查标签名称、页面层级或草稿");});}});
  }
+ void organize(){
+  h.popup(lib.scope,new String[]{"整理顶层页面","页面回收站","管理文档"},i->{
+   if(i==2)shelf.manage(lib.scope);else new PageOrganizer(this,"",i==1).open();
+  });
+ }
  void page(Shelf.Entry e){
-  h.popup(e.name,new String[]{"编辑标签","移动到父页面","管理本库标签"},i->{
+  h.popup(e.name,new String[]{"编辑标签","移动到父页面","管理本库标签","整理同级页面","版本对比与恢复","页面回收站"},i->{
    if(i==0)h.input(String.join(", ",e.tags),"页面标签","多个标签用逗号分隔",v->submit("set_page_tags",e,null,v.replace('，',',')));
    else if(i==2)tags();
+   else if(i==3)new PageOrganizer(this,e.parent,false).open();
+   else if(i==4)PageHistory.open(this,e);
+   else if(i==5)new PageOrganizer(this,"",true).open();
    else{
     List<String> names=new ArrayList<>(),ids=new ArrayList<>();names.add("移到知识库顶层");ids.add("");
     for(Shelf.Entry item:shelf.books.get(e.book)){

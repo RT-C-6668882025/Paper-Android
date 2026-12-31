@@ -32,7 +32,7 @@ final class Shelf {
    Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
    e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
-   e.parent=doc.optString("parent_id");e.order=doc.optInt("sort_order");JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
+   e.parent=doc.optString("parent_id");e.order=meta.getInt(k+"order",doc.optInt("sort_order"));JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
    all.add(e);books.computeIfAbsent(e.book,n->new ArrayList<>()).add(e);
   }
@@ -158,7 +158,7 @@ final class Shelf {
    if(!wide)title.addView(h.glyph("plus","添加资料",false,h::addPaper),h.dp(48),h.dp(48));
    TextView tags=h.action("标签",()->new PageActions(this,h.chosenBook).tags());tags.setTextSize(14);tags.setPadding(h.dp(8),0,h.dp(8),0);title.addView(tags);
   }
-  TextView manage=h.action("管理",()->manage(h.chosenBook));manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
+  TextView manage=h.action("管理",()->{if(h.chosenBook==null)manage(null);else new PageActions(this,h.chosenBook).organize();});manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
   details.addView(title,-1,-2);
   if(filter!=null){
    TextView selected=h.action("#"+filter+"   ×",()->{filter=null;draw(true);});

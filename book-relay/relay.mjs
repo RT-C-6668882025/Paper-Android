@@ -8,8 +8,8 @@ const string={type:'string'};
 const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const receipt={name:'get_operation_result',description:'查询指令保存结果，不重复执行。回执保留 7 天。',inputSchema:schema({request_id:string},['request_id'])};
 const allowed=new Set(['list_books','list_documents','search','read_blocks','read_text','get_sources','create_document','append_text','update_block','write_chunk','finish_document']);
-const changes=['create_tag','rename_tag','delete_tag','transfer_page','create_workspace','switch_workspace','rename_workspace','delete_workspace','restore_workspace','create_book','rename_book','delete_book','restore_book','edit_page','restore_page','edit_blocks','set_page_tags'];
-for(const n of [...changes,'upload_status','list_tags','pages_by_tag','list_workspaces','paper_info','list_book_trash','read_pdf_page','list_page_trash'])allowed.add(n);
+const changes=['manage_pages','restore_revision','create_tag','rename_tag','delete_tag','transfer_page','create_workspace','switch_workspace','rename_workspace','delete_workspace','restore_workspace','create_book','rename_book','delete_book','restore_book','edit_page','restore_page','edit_blocks','set_page_tags'];
+for(const n of [...changes,'list_revisions','compare_revision','upload_status','list_tags','pages_by_tag','list_workspaces','paper_info','list_book_trash','read_pdf_page','list_page_trash'])allowed.add(n);
 const validTools=t=>Array.isArray(t)&&t.length>0&&t.length<=allowed.size&&JSON.stringify(t).length<=65536&&t.every(x=>allowed.has(x?.name))&&new Set(t.map(x=>x.name)).size===t.length;
 const MUTATIONS=new Set([...changes,'create_document','append_text','update_block','write_chunk','finish_document']);
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
@@ -30,7 +30,7 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
   if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,MCP-Protocol-Version');res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')}
   if(req.method==='OPTIONS')return send(res,204);
   const path=new URL(req.url,'http://relay').pathname;
-  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,catalogVersion:24,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
+  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,catalogVersion:25,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
   if(path==='/pair'&&req.method==='POST'){
    if(pairKey&&req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
    const {tools}=await body(req);
