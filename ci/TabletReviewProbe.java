@@ -48,6 +48,19 @@ final class TabletReviewProbe {
    p.runOnMainSync(()->{h.chosenBook=scope;h.refreshLibraries();});
    IntegrationProbe.await(p,()->h.activeShelf.byId.containsKey(leaf)&&h.activeShelf.byId.get(leaf).depth==2,"nested shelf");
    Thread.sleep(600);AppearanceProbe.screenshot(p,"TABLET_TREE");
+   java.util.concurrent.atomic.AtomicReference<PageOrganizer> organizer=new java.util.concurrent.atomic.AtomicReference<>();
+   p.runOnMainSync(()->{
+    PageOrganizer panel=new PageOrganizer(new PageActions(h.activeShelf,scope),"",false);
+    organizer.set(panel);panel.open();
+   });
+   IntegrationProbe.await(p,()->organizer.get().dialog!=null&&organizer.get().dialog.isShowing(),"page organizer");
+   Thread.sleep(450);AppearanceProbe.screenshot(p,"TABLET_ORGANIZE");
+   p.runOnMainSync(()->{
+    PageOrganizer panel=organizer.get();if(panel.rows.size()<2)throw new AssertionError("missing sibling");
+    panel.selected.add(rootPage);panel.update();
+   });
+   Thread.sleep(300);AppearanceProbe.screenshot(p,"TABLET_BATCH");
+   p.runOnMainSync(()->organizer.get().dialog.dismiss());
    p.runOnMainSync(()->{View arrow=text(h.activeShelf.details,"⌄");if(arrow==null||!arrow.performClick())throw new AssertionError("no disclosure");});
    IntegrationProbe.await(p,()->text(h.activeShelf.details,"动名词练习")==null,"folded tree");
    p.runOnMainSync(()->{h.activeShelf.filter="语法";h.activeShelf.draw(false);});
