@@ -34,6 +34,7 @@ final class OfflineMarkup implements Closeable {
   if(!(width>0&&height>0)||xml.contains("data-mjx-error"))throw new IOException("无法识别公式");
   float scale=Math.min(size/16f,Math.min(1450f/width,960f/height));
   int w=Math.max(1,(int)Math.ceil(width*scale)),h=Math.max(1,(int)Math.ceil(height*scale));
+  svg.setDocumentWidth((float)w);svg.setDocumentHeight((float)h);
   PictureDrawable d=new PictureDrawable(svg.renderToPicture(w,h));d.setBounds(0,0,w,h);return d;
  }
  CharSequence text(String raw,int size,boolean code,String language)throws Exception{

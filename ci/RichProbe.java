@@ -12,6 +12,9 @@ final class RichProbe {
    expect(m.call("inline","**bold**","").contains("strong"),"Markdown");
    expect(m.call("highlight","const foo = 9;","js").contains("font"),"highlight");
    Drawable formula=m.formula("\\frac{1}{2}x^2",56);expect(formula.getBounds().height()>30,"math");
+   android.graphics.Bitmap glyph=android.graphics.Bitmap.createBitmap(formula.getBounds().width(),formula.getBounds().height(),android.graphics.Bitmap.Config.ARGB_8888);formula.draw(new android.graphics.Canvas(glyph));
+   int top=glyph.getHeight(),bottom=-1;for(int y=0;y<glyph.getHeight();y++)for(int x=0;x<glyph.getWidth();x++)if((glyph.getPixel(x,y)>>>24)>32){top=Math.min(top,y);bottom=Math.max(bottom,y);break;}
+   expect(bottom-top>glyph.getHeight()*0.65,"math viewport");glyph.recycle();
    expect(m.text("value $x^2$",40,false,"").toString().contains("\uFFFC"),"inline math");
   }
   String md="# Notes\n**正文** and *italics*\n$$\\frac{1}{2}x^2$$\n## Code\n~~~java\nint v = 3;\n~~~\n## Table\n<table><tr><th colspan='2'>Test</th></tr><tr><td rowspan='2'>A</td><td>B</td></tr><tr><td>C</td></tr></table>";
