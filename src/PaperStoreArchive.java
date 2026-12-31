@@ -81,7 +81,7 @@ final class PaperStoreArchive {
  static void workspaceId(String ws)throws IOException{need(ws!=null&&ws.matches("[A-Za-z0-9_-]{1,128}"),"Invalid workspace ID");}
  static Object editorLock(){try{return Class.forName("studio.paper.workspace.PaperEditor");}catch(ClassNotFoundException e){return PaperStoreArchive.class;}}
  static File composer(PaperStore s,String ws){return new File(new File(s.appContext().getFilesDir(),"composer"),ws);}
- static boolean composerPath(String name){return name.matches("[A-Za-z0-9_-]{1,128}/(?:head\\.json(?:\\.bak)?|draft\\.json(?:\\.bak)?|assets/[A-Za-z0-9_.-]{1,128}|conflicts/[A-Za-z0-9_-]{1,128}\\.json(?:\\.bak)?|versions/[0-9]+/(?:state\\.json(?:\\.bak)?|document\\.md(?:\\.bak)?|document\\.pdf(?:\\.bak)?))")&&!name.contains("..");}
+ static boolean composerPath(String name){return name.equals("paper-books.json")||name.equals("paper-books.json.bak")||name.matches("[A-Za-z0-9_-]{1,128}/(?:head\\.json(?:\\.bak)?|draft\\.json(?:\\.bak)?|assets/[A-Za-z0-9_.-]{1,128}|conflicts/[A-Za-z0-9_-]{1,128}\\.json(?:\\.bak)?|versions/[0-9]+/(?:state\\.json(?:\\.bak)?|document\\.md(?:\\.bak)?|document\\.pdf(?:\\.bak)?))")&&!name.contains("..");}
  static void collectComposer(File base,File f,Map<String,File> out)throws Exception{
   String prefix=base.getCanonicalPath()+File.separator,absolute=base.getAbsolutePath()+File.separator;
   need(f.getAbsolutePath().startsWith(absolute),"Composer path outside requested workspace");
@@ -318,3 +318,4 @@ final class PaperStoreArchive {
   }finally{deleteDir(staging);}
  }
 }
+

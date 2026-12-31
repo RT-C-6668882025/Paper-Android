@@ -205,8 +205,10 @@ public class Home extends Chrome {
   if(code==3)i.putExtra(Intent.EXTRA_TITLE,"笔记.pdf");
   i.addFlags(67);try{startActivityForResult(i,code);}catch(Exception ex){msg("未找到系统文件选择器");}
  }
+ SourceMerge sourceMerge;
  protected void onActivityResult(int code,int result,Intent data){
   super.onActivityResult(code,result,data);
+  if(code==9270){SourceMerge merge=sourceMerge;sourceMerge=null;if(merge!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)merge.read(data.getData());return;}
   if(code==873){
    if(result==RESULT_OK&&data!=null&&data.getData()!=null){
     Uri uri=data.getData();
@@ -913,9 +915,9 @@ public class Home extends Chrome {
  File composerRoot(String workspace){return new File(new File(getFilesDir(),"composer"),workspace);}
  private void openComposer(String name,String md){try{PaperEditor.openDocument(this,PaperEditor.Document.newDraft(composerRoot(),name,md),()->{},this::exportComposer,this::showComposerSources);}catch(Exception ex){msg("创建草稿失败");}}
  void pdfActions(PaperEditor.Document doc){
-  popup("已入知识库 · PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","打开知识库"},i->{
+  popup("已入知识库 · PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","合并外部文字","打开知识库"},i->{
    if(i==2)PaperEditor.openDocument(this,doc,()->{},this::exportComposer,this::showComposerSources);
-   else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);else knowledge();
+   else if(i==4)popup("选择修改后的文件",new String[]{"Markdown 源文件","PDF 可定位文字"},k->SourceMerge.pick(this,doc,k==1));else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);else knowledge();
   });
  }
  private void composerLibrary(){knowledge();}

@@ -711,20 +711,16 @@ final class PaperEditor {
   try(Renderer r=new Renderer()){for(String line:text.replace("\r\n","\n").replace('\r','\n').split("\\n",-1))r.text(line,13,false);r.finish(dest);}
  }
  static JSONArray renderLayout(JSONArray blocks,File assets,File dest)throws IOException{
-  try(Renderer r=new Renderer()){
-   Map<Integer,String> code=MarkdownCode.lines(Document.toMarkdown(blocks));
-   for(int i=0;i<blocks.length();i++){
-    JSONObject block=blocks.getJSONObject(i);r.blockId=block.getString("block_id");r.activeBlock=block;r.regionOrdinal=0;if(code.containsKey(i))r.code(code.get(i));else renderLine(r,block.getString("text"),assets);
-    JSONArray annotations=block.optJSONArray("annotations");if(annotations!=null)for(int j=0;j<annotations.length();j++)if(annotations.getJSONObject(j).getInt("region")>=r.regionOrdinal)block.put("annotations_need_review",true);
-   }r.finish(dest);return r.locations;
+  try(Renderer r=new Renderer();Typeset layout=new Typeset(r,assets)){
+   layout.render(blocks);r.finish(dest);return r.locations;
   }catch(JSONException e){throw new IOException("内容块无效",e);}
  }
  static void render(String md,File assets,File dest)throws IOException{
-  try(Renderer r=new Renderer()){Map<Integer,String> code=MarkdownCode.lines(md);int i=0;for(String line:md.split("\\n",-1)){if(code.containsKey(i))r.code(code.get(i));else renderLine(r,line,assets);i++;}r.finish(dest);}
+  try{renderLayout(Document.reconcile(new JSONArray(),md),assets,dest);}catch(Exception error){throw new IOException(error);}
  }
  static void renderLine(Renderer r,String line,File assets)throws IOException{
    Matcher m=IMAGE.matcher(line);
-   if(m.matches()){Bitmap b=BitmapFactory.decodeFile(new File(assets,m.group(2)).getPath());if(b==null)throw new IOException("attachment missing: "+m.group(2));try{r.image(b);}finally{b.recycle();}}
+   if(m.matches()){Bitmap b=MediaFiles.sample(new File(assets,m.group(2)),2400);if(b==null)throw new IOException("attachment missing: "+m.group(2));try{r.image(b);}finally{b.recycle();}}
    else if(line.startsWith("|")&&line.contains("|"))r.table(line);
    else if(line.matches("^#{1,6} .*$")){int n=line.indexOf(' ');r.text(line.substring(n+1),n==1?22:n==2?18:15,true);}
    else r.text(line.startsWith("- ")?"• "+line.substring(2):line,13,false);
