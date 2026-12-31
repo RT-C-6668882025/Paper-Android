@@ -23,9 +23,9 @@ class Chrome extends android.app.Activity {
  int ink(){return dark()?0xfffaf9f5:0xff141413;}
  int gray(){return dark()?0xffc5c2ba:0xff67655f;}
  int blue(){return dark()?appearancePrefs().getInt("night",0xfff1a78c):appearancePrefs().getInt("light",0xffa34427);}
- int tint(){return dark()?0xff603828:0xfff7e1d7;}
+ int tint(){if(blue()!=(dark()?0xfff1a78c:0xffa34427))return androidx.core.graphics.ColorUtils.blendARGB(bg(),blue(),.14f);return dark()?0xff603828:0xfff7e1d7;}
  int surface(){return dark()?0xff3e3d39:0xffeeede7;}
- int onTint(){return dark()?0xfff7e1d7:0xff772d15;}
+ int onTint(){if(blue()!=(dark()?0xfff1a78c:0xffa34427))return ink();return dark()?0xfff7e1d7:0xff772d15;}
  boolean wide(){return getResources().getConfiguration().screenWidthDp>=840;}
  boolean motion(){return android.animation.ValueAnimator.areAnimatorsEnabled();}
  void appear(View v,boolean slide){

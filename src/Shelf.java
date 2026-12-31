@@ -101,7 +101,9 @@ final class Shelf {
   if(wide)rail.addView(row,-1,-2);
   else{HorizontalScrollView scroll=new HorizontalScrollView(h);scroll.setHorizontalScrollBarEnabled(false);scroll.setClipToPadding(false);scroll.addView(row);rail.addView(scroll,-1,-2);}
   for(String name:books.keySet())cover(row,name,books.get(name).size());
-  if(!wide)h.gap(rail,16);
+  if(wide){
+   h.gap(rail,18);TextView create=h.action("＋  添加资料",h::addPaper);h.primary(create);rail.addView(create,-1,-2);
+  }else h.gap(rail,16);
   draw(false);if(first)h.appear(root,true);
  }
  void empty(LinearLayout host){
@@ -146,31 +148,37 @@ final class Shelf {
  }
  void draw(boolean animate){
   details.removeAllViews();
+  if(h.shelfAdd!=null)h.shelfAdd.setVisibility(wide||h.chosenBook!=null?View.GONE:View.VISIBLE);
   for(int i=0;i<keys.size();i++){View v=indicators.get(i);boolean active=keys.get(i).equals(h.chosenBook);v.setSelected(active);h.touch(v,active?h.tint():0,12);}
   List<Entry> items=h.chosenBook==null?all:books.get(h.chosenBook);
   if(items==null)return;items=tree(items);
   LinearLayout title=h.box(0);
   TextView head=heading(h.chosenBook==null?"文档":h.chosenBook);h.truncate(head);h.cell(title,head);
   if(h.chosenBook!=null){
+   if(!wide)title.addView(h.glyph("plus","添加资料",false,h::addPaper),h.dp(48),h.dp(48));
    TextView tags=h.action("标签",()->new PageActions(this,h.chosenBook).tags());tags.setTextSize(14);tags.setPadding(h.dp(8),0,h.dp(8),0);title.addView(tags);
   }
   TextView manage=h.action("管理",()->manage(h.chosenBook));manage.setTextSize(14);manage.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);manage.setPadding(0,0,0,0);title.addView(manage);
   details.addView(title,-1,-2);
-  if(filter!=null)details.addView(h.action("#"+filter+"   ×",()->{filter=null;draw(true);}));
+  if(filter!=null){
+   TextView selected=h.action("#"+filter+"   ×",()->{filter=null;draw(true);});
+   selected.setContentDescription("清除筛选 · "+filter);h.touch(selected,h.tint(),12);selected.setTextColor(h.onTint());selected.setPadding(h.dp(14),0,h.dp(14),0);
+   details.addView(selected,-2,-2);h.gap(details,8);
+  }
   if(items.isEmpty()){TextView empty=h.label(filter==null?"暂无页面":"没有匹配的页面",15);empty.setTextColor(h.gray());details.addView(empty);}
   for(int i=0;i<Math.min(items.size(),limit);i++){
    Entry e=items.get(i);details.addView(h.hairline(),-1,1);
-   LinearLayout line=h.box(0);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*14),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
-   if(children.containsKey(e.id)){
-    boolean folded=h.foldedPages.contains(e.id);
-    TextView arrow=h.action(folded?"›":"⌄",()->{if(!h.foldedPages.add(e.id))h.foldedPages.remove(e.id);draw(true);});
-    arrow.setPadding(0,0,0,0);arrow.setTextSize(21);arrow.setContentDescription((folded?"展开":"收起")+e.name);line.addView(arrow,h.dp(44),h.dp(48));
-   }
+   LinearLayout line=h.box(0);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*(wide?28:12)),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
    ImageView thumb=new ImageView(h);thumb.setBackgroundColor(Color.WHITE);thumb.setElevation(h.dp(2));thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
    line.addView(thumb,h.dp(wide?80:58),h.dp(wide?104:76));h.gap(line,17);thumbnail(thumb,e);
    LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
    TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+path(byId.get(e.parent)))+"  ·  PDF"+(e.tags.isEmpty()?"":" · #"+String.join(" #",e.tags)),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
    h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
+   if(children.containsKey(e.id)){
+    boolean folded=h.foldedPages.contains(e.id);
+    TextView arrow=h.action(folded?"›":"⌄",()->{if(!h.foldedPages.add(e.id))h.foldedPages.remove(e.id);draw(true);});
+    arrow.setPadding(0,0,0,0);arrow.setTextSize(21);arrow.setContentDescription((folded?"展开":"收起")+e.name);line.addView(arrow,h.dp(48),h.dp(48));
+   }
    Runnable actions=()->new PageActions(this,e.book).page(e);
    if(wide||h.chosenBook!=null){
     TextView menu=h.glyph("more","页面操作 · "+e.name,false,actions);
