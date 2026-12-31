@@ -30,7 +30,7 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
   if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,MCP-Protocol-Version');res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')}
   if(req.method==='OPTIONS')return send(res,204);
   const path=new URL(req.url,'http://relay').pathname;
-  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
+  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,catalogVersion:24,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
   if(path==='/pair'&&req.method==='POST'){
    if(pairKey&&req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
    const {tools}=await body(req);

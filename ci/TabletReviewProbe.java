@@ -27,6 +27,33 @@ final class TabletReviewProbe {
    IntegrationProbe.await(p,()->h.list!=null&&h.list.getChildCount()>0,"tablet library");
    AppearanceProbe.sampleBooks(p,h);Thread.sleep(1600);
    AppearanceProbe.screenshot(p,"TABLET_SHELF");
+   java.util.concurrent.atomic.AtomicReference<File> location=new java.util.concurrent.atomic.AtomicReference<>();
+   p.runOnMainSync(()->location.set(h.composerRoot()));
+   String scope="英语复习";
+   Mcp.Library lib=new Mcp.Library(location.get(),true,null,scope);
+   String rootPage=lib.call("create_document",Mcp.obj("book",scope,"title","英语语法","content","# Grammar","operation_id","tree-main")).getString("document_id");
+   String parent=rootPage;
+   for(int j=0;j<2;j++){
+    String id=lib.call("create_document",Mcp.obj("book",scope,"title",j==0?"非谓语动词":"动名词练习","content","Practice","operation_id","tree-child-"+j)).getString("document_id");
+    long rev=lib.existing(id).get().getLong("revision");
+    JSONObject moved=TreeTools.page(lib,"edit_page",Mcp.obj("action","parent","value",parent,"document_id",id,"expected_revision",rev,"operation_id","move-child-"+j));
+    TreeTools.page(lib,"set_page_tags",Mcp.obj("document_id",id,"tags","语法,复习","operation_id","tree-tags-"+j,"expected_revision",moved.getLong("revision")));
+    parent=id;
+   }
+   try{
+    TreeTools.page(lib,"edit_page",Mcp.obj("document_id",rootPage,"action","parent","value",parent,"expected_revision",lib.existing(rootPage).get().getLong("revision"),"operation_id","cycle"));
+    throw new AssertionError("cycle allowed");
+   }catch(IllegalArgumentException expected){}
+   final String leaf=parent;
+   p.runOnMainSync(()->{h.chosenBook=scope;h.refreshLibraries();});
+   IntegrationProbe.await(p,()->h.activeShelf.byId.containsKey(leaf)&&h.activeShelf.byId.get(leaf).depth==2,"nested shelf");
+   Thread.sleep(600);AppearanceProbe.screenshot(p,"TABLET_TREE");
+   p.runOnMainSync(()->{View arrow=text(h.activeShelf.details,"⌄");if(arrow==null||!arrow.performClick())throw new AssertionError("no disclosure");});
+   IntegrationProbe.await(p,()->text(h.activeShelf.details,"动名词练习")==null,"folded tree");
+   p.runOnMainSync(()->{h.activeShelf.filter="语法";h.activeShelf.draw(false);});
+   IntegrationProbe.await(p,()->text(h.activeShelf.details,"动名词练习")!=null&&text(h.activeShelf.details,"英语语法")==null,"tag results");
+   Thread.sleep(450);AppearanceProbe.screenshot(p,"TABLET_TAGS");
+   p.runOnMainSync(()->{h.chosenBook=null;h.foldedPages.clear();h.activeShelf.filter=null;h.activeShelf.draw(false);});
    p.runOnMainSync(()->h.open(Uri.fromFile(raw)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&h.tabletReviewAvailable()&&!h.busy,"tablet landscape ready");
    p.runOnMainSync(()->h.intake.toggle());
@@ -47,3 +74,4 @@ final class TabletReviewProbe {
   }finally{p.runOnMainSync(h::finish);raw.delete();}
  }
 }
+

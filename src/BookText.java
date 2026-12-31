@@ -115,6 +115,7 @@ final class BookText {
     if(chunks==null){
      JSONObject prior=lib.existing(docId).get();
      if(!upload.equals(prior.optString("upload"))||a.getInt("count")!=prior.optInt("count")||!title.equals(prior.optString("created_title")))throw new SecurityException();
+     if(a.has("sha256")&&!a.getString("sha256").equalsIgnoreCase(prior.optString("upload_sha256")))return obj("status","conflict","changed_count",0,"reason","checksum_mismatch");
      return receipt(prior,true);
     }
     if(chunks.size()!=a.getInt("count"))throw new IOException("incomplete");
@@ -158,7 +159,7 @@ final class BookText {
     }
     d=PaperEditor.Document.unpublished(lib.root,docId);
     state=obj("document_id",docId,"title",title,"created_title",title,"revision",1,"library_name",lib.scope,"pending_review",false,"create_hash",fp,"blocks",PaperEditor.Document.reconcile(new JSONArray(),body));
-    if(finish)state.put("upload",a.getString("upload_id")).put("count",a.getInt("count"));
+    if(finish)state.put("upload_sha256",checksum(body)).put("upload",a.getString("upload_id")).put("count",a.getInt("count"));
    }
    d.stage(state);active();d.publishHead(state);
    if(finish){String upload=id(a,"upload_id");pending.remove(upload);if(staging!=null)new android.util.AtomicFile(staged(upload)).delete();}

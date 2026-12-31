@@ -160,7 +160,7 @@ final class Shelf {
   if(items.isEmpty()){TextView empty=h.label(filter==null?"暂无页面":"没有匹配的页面",15);empty.setTextColor(h.gray());details.addView(empty);}
   for(int i=0;i<Math.min(items.size(),limit);i++){
    Entry e=items.get(i);details.addView(h.hairline(),-1,1);
-   LinearLayout line=h.box(0);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*14),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
+   LinearLayout line=h.box(0);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*14),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);
    if(children.containsKey(e.id)){
     boolean folded=h.foldedPages.contains(e.id);
     TextView arrow=h.action(folded?"›":"⌄",()->{if(!h.foldedPages.add(e.id))h.foldedPages.remove(e.id);draw(true);});
@@ -171,7 +171,12 @@ final class Shelf {
    LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
    TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+path(byId.get(e.parent)))+"  ·  PDF"+(e.tags.isEmpty()?"":" · #"+String.join(" #",e.tags)),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
    h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
-   line.setOnLongClickListener(v->{new PageActions(this,e.book).page(e);return true;});
+   Runnable actions=()->new PageActions(this,e.book).page(e);
+   if(wide||h.chosenBook!=null){
+    TextView menu=h.glyph("more","页面操作 · "+e.name,false,actions);
+    h.color(menu,h.gray());line.addView(menu,h.dp(48),h.dp(48));
+   }
+   line.setOnLongClickListener(v->{actions.run();return true;});
    line.setOnClickListener(v->{h.shelfOrigin=thumb;open(e);h.shelfOrigin=null;});details.addView(line,-1,-2);
   }
   if(items.size()>limit)details.addView(h.action("显示更多页面",()->{limit+=20;draw(true);}),-1,-2);

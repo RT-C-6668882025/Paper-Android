@@ -1,6 +1,16 @@
 # Paper Book MCP 中继部署
 
-## 0.6.23 从 0.6.18–0.6.22 升级
+## 0.6.24 从 0.6.18–0.6.23 升级
+
+0.6.23 的中继只认识旧工具，须先更新中继再安装新版客户端。替换前保留数据、端口与环境变量，标准部署按下文执行。健康检查应包含 `"catalogVersion":24`。仅出现 `toolRefresh:true` 不能证明支持新版标签工具。未升级时手机仍可连接，但不会显示新增工具。完成更新后关闭并重新启动 Paper 连接服务，再刷新 Agent 工具列表。无需解绑。
+
+### 0.6.24 操作示例
+
+1. 通过 paper_info、list_workspaces 和 list_books 确认当前工作区与 Book 授权。页面字段 document_id 标识 Page，parent_id 指向同库父页，空字符串表示顶层。edit_page 的 parent 操作禁止循环。
+2. list_tags 返回当前库的标签、tag_id、revision 和可见页面数。使用 create_tag 新建、rename_tag 修改、delete_tag 解除所有绑定并删除。后两项提交 expected_revision。写入均使用唯一 operation_id，重试保持原参数。只读和逐次审批模式不允许标签结构写入。
+3. set_page_tags 按名称替换单页标签，传入以英文逗号分隔的 tags、document_id、expected_revision 和 operation_id。空字符串清空。pages_by_tag 用 tag_id 和从零起算的 offset 分页。手机点选知识库后点「标签」筛选，长按页面更换父级或编辑标签。
+4. 长文档按 UTF-8 字节分段，每段最多 32768 字节，总计最多 524288 字节，每库最多 4 份同时上传。write_chunk 从 index 0 连续写入，每次用不同 operation_id，上传全程使用同一个 upload_id。重启后用 upload_status 查询 next_index、bytes 与十六进制 sha256，检查此前内容的摘要再续传。缓存最长 24 小时，系统清缓存、调整授权或库名变化可能使缓存提前失效。若 next_index 为 0，用新上传编号和新操作编号从头传。
+5. finish_document 传入 count 和完整原文 UTF-8 的 SHA-256 十六进制值（可选字段 sha256）。校验失败不发布 PDF。成功后用 read_text 逐段回读 Markdown；代码围栏内的标题、管道符、图片标记按代码原样排版。
 
 本版需要同时更新 Paper 中继与 Android 客户端。保持 `https://paper.wordrelay.dpdns.org:8445`、证书、端口、反代、令牌和原有 PAPER_DATA_FILE。不要删除数据库或重新配对。不要改 WordTok 服务。
 

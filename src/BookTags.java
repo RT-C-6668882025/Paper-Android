@@ -74,6 +74,7 @@ final class BookTags {
  static JSONObject run(Mcp.Library l,String tool,JSONObject a)throws Exception{
   synchronized(PaperEditor.class){
    if(l.revoked)throw new SecurityException();
+   if(!tool.equals("list_tags")&&!tool.equals("pages_by_tag")&&(!l.writable||l.textApi.approval!=null))throw new SecurityException();
    Catalog cat=new Catalog(l.root);JSONObject defs=vocabulary(cat,l.scope);
    JSONArray items=new JSONArray();
    if(tool.equals("list_tags")||tool.equals("pages_by_tag")){

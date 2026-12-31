@@ -53,7 +53,7 @@ test('upgrade an existing pair, authenticate schema, serialize identical operati
  const req=(path,key,data)=>fetch('http://127.0.0.1:'+server.address().port+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)});
  const {agentToken:a,deviceToken:d}=await (await req('/pair','',{tools:[{name:'list_books'}]})).json();
  const rpc=async(method,params)=>(await (await req('/mcp/'+a,'',{id:1,jsonrpc:'2.0',method,params})).json()).result;
- const tools=['list_books','create_book','delete_book','rename_book','restore_book','edit_blocks','set_page_tags','read_pdf_page'].map(name=>({name}));
+ const tools=['upload_status','create_tag','list_tags','pages_by_tag','rename_tag','delete_tag','list_books','create_book','delete_book','rename_book','restore_book','edit_blocks','set_page_tags','read_pdf_page'].map(name=>({name}));
  assert.equal((await req('/device/tools',a,{tools})).status,401);
  assert.equal((await req('/device/tools',d,{tools:[{name:'not_allowed'}]})).status,400);
  assert.equal((await req('/device/tools',d,{tools})).status,200);
