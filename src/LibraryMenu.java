@@ -10,7 +10,8 @@ final class LibraryMenu {
  LibraryMenu(Home home){h=home;root=h.composerRoot();}
  void permission(){
   SharedPreferences p=BookLink.grants(h);
-  boolean same=root.getAbsolutePath().equals(p.getString("root",""));
+  String previous=p.getString("root","");
+  boolean same=root.getAbsolutePath().equals(previous);
   boolean enabled=same&&p.getBoolean("manage",false);
   h.new PaperSheet().setTitle("知识库管理权限")
    .setMessage(enabled?"关闭后，AI 仍可按各库权限访问内容，但不能新建、改名、删除或恢复库。":
@@ -18,6 +19,7 @@ final class LibraryMenu {
    .setPositiveButton(enabled?"关闭管理":"允许管理",(d,i)->{
     if(!root.equals(h.composerRoot()))return;
     synchronized(PaperEditor.class){
+     if(!previous.equals(p.getString("root",""))||(same&&enabled!=p.getBoolean("manage",false))){h.msg("授权已变化，请重新选择");return;}
      SharedPreferences.Editor e=p.edit();if(!same)e.clear();
      e.putString("root",root.getAbsolutePath()).putBoolean("manage",!enabled).apply();
      AiConnectionService.resetGrants();

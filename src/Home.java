@@ -236,7 +236,8 @@ public class Home extends Chrome {
    open(photoUri(photo));work.execute(()->photo.delete());return;
   }
   if(PaperEditor.handleActivityResult(this,code,result,data))return;
-  if(code==8&&result==RESULT_OK&&data!=null){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
+  if(code==8&&(result!=RESULT_OK||data==null)){batchBook=batchWorkspace=null;return;}
+  if(code==8){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
   Uri u=data.getData();if(code==11){try{cr.takePersistableUriPermission(u,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));if(pendingSyncDoc!=null){prefs.edit().putString("paper_sync_tree:"+pendingSyncDoc.id,u.toString()).apply();syncComposer(pendingSyncDoc,pendingSyncKind,u);pendingSyncDoc=null;}}catch(Exception ex){msg("未取得长期文件夹授权，未同步");}return;}if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
   if(code==1){
@@ -273,16 +274,15 @@ public class Home extends Chrome {
  String batchBook,batchWorkspace;
  void pickBatch(String book){
   batchBook=book;batchWorkspace=intake.workspace();
-  pickBatch();
- }
- void pickBatch(){
+
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*","text/plain","text/markdown"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
   i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,8);
  }
  void importBatch(List<Uri> uris){
-  if(uris.isEmpty())return;String ws=intake.workspace();
-  String book=batchBook;batchBook=null;
-  if(book==null||!ws.equals(batchWorkspace)){msg("导入目标已变化，请重新选择知识库");return;}
+  String book=batchBook,target=batchWorkspace,ws=intake.workspace();
+  batchBook=batchWorkspace=null;
+  if(uris.isEmpty())return;
+  if(book==null||!ws.equals(target)){msg("导入目标已变化，请重新选择知识库");return;}
   msg("开始导入 "+uris.size()+" 份资料");
   work.execute(()->{
    int ok=0;ArrayList<String> errors=new ArrayList<>();
@@ -912,8 +912,13 @@ public class Home extends Chrome {
 
   if(scope==null){
    try{TreeSet<String> names=PaperEditor.Document.libraryNames(dir);
-    if(dir.getAbsolutePath().equals(BookLink.grants(this).getString("root","")))
-     for(String key:BookLink.grants(this).getAll().keySet())if(key.startsWith("book:"))names.add(key.substring(5));
+    if(dir.getAbsolutePath().equals(BookLink.grants(this).getString("root",""))){
+     Catalog catalog=new Catalog(dir);
+     for(String key:BookLink.grants(this).getAll().keySet())if(key.startsWith("book:")){
+      String name=key.substring(5);
+      if(catalog.find(name)==null)names.add(name);
+     }
+    }
     ArrayList<String> options=new ArrayList<>(names);options.add("＋ 新建知识库");
     popup("选择授权的知识库",options.toArray(new String[0]),i->{
      if(i<names.size())libraryGrant(dir,options.get(i));
@@ -924,19 +929,39 @@ public class Home extends Chrome {
 
 
   SharedPreferences p=BookLink.grants(this);
-  boolean same=dir.getAbsolutePath().equals(p.getString("root",""));
+  String previous=p.getString("root","");
+  boolean same=dir.getAbsolutePath().equals(previous);
   String[] modes=BookLink.MODES.clone();
   int selected=same?p.getInt("book:"+scope,0):0;
   if(selected>=0&&selected<modes.length)modes[selected]+=" · 当前";
   popup("「"+scope+"」· AI 权限",modes,i->{
-    if(!dir.equals(composerRoot()))return;
-    synchronized(PaperEditor.class){
+    Runnable save=()->saveBookGrant(dir,scope,previous,selected,i);
+    if(i>0&&!same&&!previous.isEmpty()){
+     new PaperSheet().setTitle("切换 AI 授权工作区？")
+      .setMessage("原工作区的知识库授权和管理权限将被撤销。当前工作区的「"+scope+"」将设为“"+BookLink.MODES[i]+"”。")
+      .setPositiveButton("切换并授权",(d,k)->save.run()).setNegativeButton("取消",null).show();
+    }else save.run();
+  });
+ }
+ void saveBookGrant(File dir,String scope,String previous,int selected,int mode){
+  if(isDestroyed()||!dir.equals(composerRoot()))return;
+  SharedPreferences p=BookLink.grants(this);
+  boolean same=dir.getAbsolutePath().equals(previous);
+  synchronized(PaperEditor.class){
+    if(!previous.equals(p.getString("root",""))||(same&&selected!=p.getInt("book:"+scope,0))){
+     msg("授权已变化，请重新选择");return;
+    }
     try{Catalog.available(dir,scope);Catalog cat=new Catalog(dir);cat.register(scope);cat.save();}catch(Exception unavailable){msg("库名已保留或已移入回收站");return;}
-    SharedPreferences.Editor e=p.edit();if(!same)e.clear();
-    e.putString("root",dir.getAbsolutePath());
-    if(i==0)e.remove("book:"+scope);else e.putInt("book:"+scope,i);
-    e.putString("upload_epoch",UUID.randomUUID().toString()).apply();AiConnectionService.resetGrants();}refreshLibraries();msg(scope+" · "+BookLink.MODES[i]);
-   });
+    if(mode!=selected){
+     SharedPreferences.Editor e=p.edit();
+     if(!same)e.clear();
+     e.putString("root",dir.getAbsolutePath());
+     if(mode==0)e.remove("book:"+scope);else e.putInt("book:"+scope,mode);
+     e.putString("upload_epoch",UUID.randomUUID().toString()).apply();
+     AiConnectionService.resetGrants();
+    }
+  }
+  refreshLibraries();msg(scope+" · "+BookLink.MODES[mode]);
  }
  boolean confirmBook(Mcp.Library l,String summary,String body)throws Exception{
    CountDownLatch done=new CountDownLatch(1);boolean[] yes={false};

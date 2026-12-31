@@ -118,6 +118,7 @@ final class TreeTools {
    if(l.trashed(id)!=restore||a.getLong("expected_revision")!=rev||doc.draft()!=null)return obj("status","conflict","changed_count",0);
    String action=a.optString("action"),value=a.optString("value");
    if(restore||n.equals("edit_page")&&action.equals("trash")){
+    if(l.prefs==null)throw new SecurityException();
     if(!restore){
      JSONArray docs=PaperEditor.Document.list(l.root);
      for(int i=0;i<docs.length();i++)if(id.equals(docs.getJSONObject(i).optString("parent_id"))&&!l.trashed(docs.getJSONObject(i).getString("document_id")))throw new IllegalArgumentException();
@@ -162,7 +163,7 @@ final class TreeTools {
    d.put("revision",rev+1).put("tree_op",hash);
    doc.stage(d);l.textApi.active();doc.publishHead(d);
    if(n.equals("edit_page")&&action.equals("order")&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"order").apply();
-   if(n.equals("edit_page")&&action.equals("rename"))l.prefs.edit().remove(l.key(id)+"name").apply();
+   if(n.equals("edit_page")&&action.equals("rename")&&l.prefs!=null)l.prefs.edit().remove(l.key(id)+"name").apply();
    return obj("document_id",id,"revision",rev+1,"changed_count",1);
   }
  }
