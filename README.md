@@ -1,6 +1,8 @@
 # 纸页 Paper Android
 
-## 0.6.18 · 连接 AI
+## [0.6.27 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.27) · 连接 AI
+
+包含 0.6.26 的 PDF 排版改进，支持页面附件和 MCP 分片传输。使用 MCP 请先按[部署文档](book-relay/README.md)升级中继，再更新客户端并刷新工具。
 
 首页更多 → 连接 AI → 连接 → 复制 MCP 地址。每个 Book 在手机内单独授权。变更权限不需要重新配对。首次使用前服务端需升级 [Paper 中继](book-relay/README.md)。
 

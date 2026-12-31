@@ -1,7 +1,31 @@
 # Paper Book MCP 中继部署
-## 0.6.27 升级（包含 0.6.26）
 
-先备份原数据与环境配置，按下文升级中继，再安装新版客户端、重启连接服务并刷新 Agent 工具列表。保留原数据库、令牌和 https://paper.wordrelay.dpdns.org:8445 ，无需重新配对。检查 /health 返回 "catalogVersion":27，确认 tools/list 出现 list_media 和 finish_media。旧中继不能转发新工具。单次请求体上限 1 MiB，代理不要缩小此上限。
+## [Paper 0.6.27 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.27)
+
+包含 0.6.26。Android 10 及以上 ARM64 手机和平板使用 [Paper-0.6.27-arm64.apk](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-arm64.apk)。仅本机使用可直接覆盖安装。使用 MCP 请先升级 Paper 中继，保留原域名、端口、数据库及环境变量，无需改动 WordTok。
+
+### 已有标准 systemd 部署
+
+先暂停写入，备份环境配置。确认服务为 `paper-relay.service`，入口为 `/opt/paper-relay/relay.mjs`，数据为 `/var/lib/paper-relay/books.json`。以下命令下载并核验[中继包](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-relay.zip)，验证通过才运行脚本。若仓库需要登录，用已授权账号从发布页下载后在文件所在目录从校验步骤开始。
+
+```bash
+(
+  set -eu
+  cd "$(mktemp -d)"
+  curl -fLSs -o Paper-0.6.27-relay.zip https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-relay.zip
+  echo '7e4ac9f8351f6e5fc235e91d7af902ee46d43f145185b5fab47b551c4b4484f0  Paper-0.6.27-relay.zip' | sha256sum -c -
+  unzip -q Paper-0.6.27-relay.zip
+  sudo bash book-relay/upgrade.sh
+)
+```
+
+脚本先测试、备份，再替换程序。本机检查失败会自动恢复程序。仅公网检查失败时先检查反代。Docker、自定义路径或源码升级请看[现有服务器升级与回退](#现有服务器升级与回退)，无需重复执行两种升级方式。
+
+1. 检查 `https://paper.wordrelay.dpdns.org:8445/health` 返回 `catalogVersion` 为 27，`devicePairing` 和 `persistent` 均为 true。代理需允许至少 1 MiB 请求体。
+2. 安装 APK，重新启动 Paper 连接服务。已有统一配对沿用原 MCP 地址。0.6.16 / 0.6.17 的按库配对需按下文迁移。
+3. 刷新 Agent 工具列表，确认出现 `list_media` 和 `finish_media`。在获授权测试页上传小图，再分片读回核对 SHA-256。私密库不可见，只读库不能上传。
+
+APK SHA-256 为 `2e2746e0555da636e5197e3a28e22eeac368d2819d294c37c931fdbb2c67f999`。
 
 ### 页面附件
 
@@ -17,17 +41,14 @@
 继续使用原文字工具。Markdown 行内格式、美元符号包围的公式、带语言名的围栏代码、管道表格及带 rowspan、colspan 的 HTML 表格在设备上排版。保留 Markdown 原文。外部文字合并先预览差异，PDF 回写仅适用于能明确对应原文的文字，扫描件、重排段落和图形请编辑源文档。
 
 
-## 0.6.25 从 0.6.18–0.6.24 升级
-
-按下文标准部署升级中继、重启客户端并刷新 Agent 工具，保持原地址、令牌和数据库。健康检查确认 `"catalogVersion":27`。
+### 页面管理与版本历史
 
 - manage_pages 支持 order、trash、restore。items 数组每项包含 document_id 与 expected_revision。排序提交全部可见同级页，回收包含所有子页，恢复须包含被回收的父页。每批最多 500 页，使用唯一 operation_id。
 - list_revisions 列出同库可用版本，compare_revision 比较指定 revision 与当前正文。restore_revision 需要完全编辑和 expected_revision、operation_id。恢复生成新版本，保留当前库、父页、标签及排序。有未保存草稿时拒绝回滚。
 - 手机端点选知识库 → 管理 → 整理顶层页面或页面回收站。页面菜单可整理同级页面、对比与恢复版本。
 
-0.6.23 的中继只认识旧工具，须先更新中继再安装新版客户端。替换前保留数据、端口与环境变量，标准部署按下文执行。健康检查应包含 `"catalogVersion":27`。仅出现 `toolRefresh:true` 不能证明支持新版标签工具。未升级时手机仍可连接，但不会显示新增工具。完成更新后关闭并重新启动 Paper 连接服务，再刷新 Agent 工具列表。无需解绑。
+### 标签和分段写入
 
-### 0.6.24 操作示例
 
 1. 通过 paper_info、list_workspaces 和 list_books 确认当前工作区与 Book 授权。页面字段 document_id 标识 Page，parent_id 指向同库父页，空字符串表示顶层。edit_page 的 parent 操作禁止循环。
 2. list_tags 返回当前库的标签、tag_id、revision 和可见页面数。使用 create_tag 新建、rename_tag 修改、delete_tag 解除所有绑定并删除。后两项提交 expected_revision。写入均使用唯一 operation_id，重试保持原参数。只读和逐次审批模式不允许标签结构写入。
@@ -58,9 +79,9 @@
 
 **完整 MCP 地址就是访问凭证。** 仅交给受信任的 Agent。中继能看到正文，禁止代理、CDN 和监控平台记录含令牌的路径、请求头和正文。新配对只生成一对随机令牌，无法访问已有配对。公开部署应限制 /pair 的请求速率。
 
-## 现有服务器从 0.6.16 / 0.6.17 升级
+## 现有服务器升级与回退
 
-**已有部署只看本节和第 4 节。** 先升级 Paper 中继，再用 0.6.23 客户端配对。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
+已通过发布包升级的服务器可直接验收。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
 
 | 项目 | 操作 |
 | --- | --- |
@@ -69,7 +90,7 @@
 | 环境和数据 | 原样保留 HOST、PORT、PAPER_DATA_FILE、ALLOWED_ORIGINS 以及持久化目录。旧 systemd 可能仍要求环境文件存在，勿删除。新版直接启动 relay.mjs 时不读取 PAPER_PAIR_KEY。自定义启动器如仍传入 pairKey，需移除该参数 |
 | 手机和 Agent | 旧版按库配对不会自动迁移。若需作废旧地址，先在旧客户端逐一解除。新版首次配对后将新地址更新到 Agent，此后调整 Book 权限无需换地址 |
 
-### 标准 systemd 安装
+### 从源码升级标准 systemd 服务
 
 在原仓库根目录执行。先结束写入，确认分支、服务启动路径和数据文件与下方一致。已有本地修改时先核对差异，不要强制覆盖。保护备份目录，切勿公开环境文件或数据库。
 
@@ -100,7 +121,7 @@ curl -fsS "$base/health"
 curl -sS -w ' HTTP %{http_code}\\n' -H 'Content-Type: application/json' -d '{"tools":[]}' "$base/pair"
 ```
 
-健康检查应包含 `"devicePairing":true` 和 `"persistent":true`。新旧版本都可能返回 `"protocol":2`，单看它无法判断升级成功。第二条故意传空工具列表，预期 HTTP 400 和 `Invalid tools`，不会创建配对。若仍返回 403，检查旧进程、反代鉴权和自定义启动器。不要移除 /device/ 路径的设备令牌校验。
+健康检查应包含 `"catalogVersion":27`、`"devicePairing":true` 和 `"persistent":true`。新旧版本都可能返回 `"protocol":2`，单看它无法判断升级成功。第二条故意传空工具列表，预期 HTTP 400 和 `Invalid tools`，不会创建配对。若仍返回 403，检查旧进程、反代鉴权和自定义启动器。不要移除 /device/ 路径的设备令牌校验。
 
 新接口允许匿名申请独立空会话，建议在 Nginx 的 http 块配置 `limit_req_zone $binary_remote_addr zone=paper_pair:10m rate=3r/m;` 并在站点内添加以下位置。
 
@@ -199,7 +220,7 @@ curl -fsS https://paper.wordrelay.dpdns.org:8445/health
 ## 4. 手机配对和验收
 
 1. 首页更多 → 连接 AI → 连接。配对后再次打开应用会自动恢复，设备重启后仍需打开应用，划掉应用停止后台服务。
-2. 打开 Book 权限，选择或新建一个 Book。默认私密，可设只读、每次编辑前询问、完全编辑。逐次审批时请保持 Paper 在前台。除 list_books 和回执查询外，请传入 book 字段。
+2. 打开 Book 权限，选择或新建一个 Book。默认私密，可设只读、每次编辑前询问、完全编辑。逐次审批时请保持 Paper 在前台。按工具参数表传入 book，启用工作区管理时同时传入当前 workspace_id。
 3. 点「复制 MCP 地址」，粘贴到 Agent。保持手机连接，让 Agent 调用 `list_books`，确认只返回授权库。草稿、回收站和其他库不可见。
 4. 在逐次确认模式下，让 Agent 创建题为「连接测试」、正文为「第一行」和「第二行」两行的讲义。第一次拒绝并确认没有新增文档，第二次用新操作编号允许写入。检查 PDF 和 Markdown，再用 `read_text` 读回核对换行。
 5. 改为私密后重新调用 list_books，确认目标 Book 消失。授权其他 Book 时原 MCP 地址仍有效。解除配对后旧地址应返回 404。
@@ -215,7 +236,7 @@ curl -fsS https://paper.wordrelay.dpdns.org:8445/health
 | offline 或操作超时 | 恢复手机连接。中继约 25 秒返回等待结果，手机确认限时 90 秒。先用 get_operation_result 查询 request_id，结果未知时先读回文档 |
 | revision conflict | 重新读取文档和版本，核对内容后再修改 |
 
-恢复旧数据库可能重新启用已撤销的配对。升级流程见上方“现有服务器从 0.6.16 / 0.6.17 升级”。
+恢复旧数据库可能重新启用已撤销的配对。升级流程见上方“现有服务器升级与回退”。
 
 ## 6. Agent 写入约定
 
