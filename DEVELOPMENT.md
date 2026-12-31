@@ -7,7 +7,7 @@
 - 本地保留 PDF 文字提取、离线中英文 OCR、基础图像校正和来源定位。未连接 AI 时仍可选取、复制、校对和保存。
 - 先优化取词、框选、套索、调整选区、撤销和原图对照。批量任务显示持续进度，允许暂停和继续。手机与平板复用 Paper 现有控件，保留校对草稿、阅读位置及既有动效。
 - 外部 AI 负责复杂版面、表格、公式和语义整理。MCP 负责传递已授权的材料和结果。现有 read_pdf_page 仅提取文字，已入库的页面附件可用 list_media 和 read_media_chunk 读取。不得默认开放未入库原件、草稿或其他知识库。
-- 待实现的交互目标是让用户看清将提交的页码或选区，返回后对照原图逐项采纳、修改或放弃。超时、取消和重试保留选区及人工校对，避免重复入库。原件保持不变，写入遵守知识库权限。
+- 0.6.28 每次明确预览一张图片，按任务返回候选文字，用户对照原图采纳、修改或放弃。检索 GitHub 的 modelcontextprotocol/typescript-sdk ImageContent，采用[标准图像内容格式](https://github.com/modelcontextprotocol/typescript-sdk/blob/09a097deb995baa66467bf044d21b62c1f9a0eef/packages/core-internal/src/types/spec.types.2025-11-25.ts)，复用已有中继，不另加 SDK。超时、取消和重试保留选区及人工校对，避免重复入库。原件保持不变，写入遵守知识库权限。
 
 ## 技术选型原则
 

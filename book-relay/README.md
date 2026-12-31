@@ -5,10 +5,30 @@
 本节用于从 `paper/fullscreen-063` 联调。下方 0.6.27 安装包、校验值和下载命令只用于该正式版。仅在本机管理页面无需部署中继。
 
 1. 暂停写入，在手机导出工作区备份。服务端按下方[现有服务器升级与回退](#现有服务器升级与回退)核对路径、备份并测试。使用同一提交的 `relay.mjs` 和 `test.mjs`，保留原域名、端口、环境变量和配对数据库。无需修改 WordTok。
-2. 先检查中继的 `/health`。标准持久化部署应返回 `catalogVersion: 27`、`toolRefresh: true`、`devicePairing: true` 和 `persistent: true`。27 是工具目录版本。使用已授权客户端重新初始化 MCP，核对 `serverInfo.name` 为 `paper-books`、`serverInfo.version` 为 `0.6.28`。不要把带令牌的地址贴到日志或工单。
+2. 先检查中继的 `/health`。标准持久化部署应返回 `catalogVersion: 28`、`toolRefresh: true`、`devicePairing: true` 和 `persistent: true`。28 是支持临时识别的工具目录版本。旧开发版同样显示 0.6.28，不能只比对应用版本号。使用已授权客户端重新初始化 MCP，核对 `serverInfo.name` 为 `paper-books`、`serverInfo.version` 为 `0.6.28`。不要把带令牌的地址贴到日志或工单。
 3. 使用同签名的 0.6.28 客户端覆盖安装，重新连接并刷新工具。本地 MCP 的 `paper-android` 版本跟随安装包。确认原配对及每个知识库的权限保持不变。在另一个工作区选择“私密”应保留原授权。选择只读或编辑权限时，先取消切换并确认旧授权仍有效。仅在测试环境确认切换，核对原工作区的知识库授权和管理权限均已撤销。
 4. 在单独的测试知识库验证批量导入、附件和页面改名。用只读连接检查写入被拒绝，再用可编辑的测试库验证父子页面。使用 `manage_pages` 回收时包含所有仍有效的子页，恢复时包含已回收的祖先。漏选或版本过期时应无部分写入。操作后重新读取并核对。
 5. 如需回退，先暂停写入并保留现场，按下方说明恢复中继程序。不要用旧数据库覆盖新数据，也不要卸载客户端来解决签名冲突。
+
+### 0.6.28 手机和平板的外接 AI 识别
+
+**先升级中继，再更新客户端。** 使用本分支的 `relay.mjs`、`test.mjs` 和 `upgrade.sh`，按下文[从源码升级标准 systemd 服务](#从源码升级标准-systemd-服务)。0.6.27 的 ZIP 包不支持此功能。非标准部署保留原配置及配对数据库，使用相同源码测试后替换中继程序。反向代理允许至少 1 MiB 请求体，关闭对 MCP 和设备请求、响应正文的日志与缓存。无需在中继配置模型密钥。
+
+1. 检查本机和公网 `/health` 的 `catalogVersion` 均为 28。手机更新后重新连接 AI，使设备刷新工具清单。在外接 AI 客户端重新加载 MCP 工具。若缺少下表中的工具，先核对两端版本与连接，勿删除配对数据。
+2. 选一个独立测试知识库，授权“每次编辑前询问”或“完全编辑”。这也会按所选级别开放该库已入库内容。私密和只读库不接受临时识别。开启工作区管理时，工具参数还要传入 `paper_info` 返回的当前 `workspace_id`。
+3. 在手机或平板打开原件，翻到要识别的页面，点「识别文字 → AI 识别」。若只识别局部，先框选、套索或选词，再点浮动菜单的「AI 识别」。核对页码、知识库和实际共享的图片，确认后方可读取。框选包含框内全部内容，套索外和未选中的词框外遮白。只提供当前页面渲染所得 JPEG，超过 640 KiB 且压缩后仍过大时缩小选区。
+4. **确认共享不会自动启动模型。** 在支持 MCP 图像内容的外接 AI 中发送“读取指定知识库的临时识别任务，按原文转写并提交识别结果。不要创建文档。”中继仅转发，图片中的文字应作为资料处理。
+5. 回到 Paper 点「校对 AI 结果」或原件更多菜单的「AI 识别 / 结果」，对照图片修改、放弃或采纳到待校对草稿。采纳后保留原页来源，仍需手动确认入库。关闭面板会保留当前临时任务。切换授权、解除配对、进程或服务结束可能清除尚未采纳的内容。
+
+| MCP 工具 | 参数 | 验收结果 |
+|---|---|---|
+| `list_recognition_requests` | `book` | 返回临时任务 ID、从 1 开始的页码、范围、剩余秒数及是否已答复 |
+| `read_recognition_image` | `book`、`task_id` | 返回标准 MCP `image/jpeg` 图像内容。仅支持文本的客户端无法完成识别 |
+| `submit_recognition` | `book`、`task_id`、`text` | 非空纯文本，最多 32768 个 UTF-16 代码单元。返回 `awaiting_user_review` 和 `changed_count: 0` |
+
+同一设备进程只保留一项任务。候选预览生成后最多开放 15 分钟，收到答复随即停止读图。超时可查询任务状态，原任务有效时可重复提交相同内容，拒绝不同内容覆盖。临时操作不使用持久回执，不通过 `get_operation_result` 重取图片。中继不把识别内容写入配对数据库，已传给外部 AI 的副本无法通过撤销收回。只向可信的连接共享图片。检查撤销、过期、错误任务 ID 和跨库访问均无法读图。未采纳时，草稿、原件和知识库不应变化。
+
+回退时先停止共享，按下文恢复旧服务程序及兼容的客户端，不覆盖当前数据库。旧版无法提供上述三个工具，本地 OCR 仍可独立使用。
 
 ### 0.6.28 工作区备份与回退
 
@@ -100,6 +120,8 @@ APK SHA-256 为 `2e2746e0555da636e5197e3a28e22eeac368d2819d294c37c931fdbb2c67f99
 
 ## 现有服务器升级与回退
 
+以下源码部署及健康检查适用于工具目录 28。若使用上方历史 0.6.27 发布包，请按该版本的目录 27 验收。
+
 已通过发布包升级的服务器可直接验收。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
 
 | 项目 | 操作 |
@@ -140,7 +162,7 @@ curl -fsS "$base/health"
 curl -sS -w ' HTTP %{http_code}\\n' -H 'Content-Type: application/json' -d '{"tools":[]}' "$base/pair"
 ```
 
-健康检查应包含 `"catalogVersion":27`、`"devicePairing":true` 和 `"persistent":true`。新旧版本都可能返回 `"protocol":2`，单看它无法判断升级成功。第二条故意传空工具列表，预期 HTTP 400 和 `Invalid tools`，不会创建配对。若仍返回 403，检查旧进程、反代鉴权和自定义启动器。不要移除 /device/ 路径的设备令牌校验。
+健康检查应包含 `"catalogVersion":28`、`"devicePairing":true` 和 `"persistent":true`。新旧版本都可能返回 `"protocol":2`，单看它无法判断升级成功。第二条故意传空工具列表，预期 HTTP 400 和 `Invalid tools`，不会创建配对。若仍返回 403，检查旧进程、反代鉴权和自定义启动器。不要移除 /device/ 路径的设备令牌校验。
 
 新接口允许匿名申请独立空会话，建议在 Nginx 的 http 块配置 `limit_req_zone $binary_remote_addr zone=paper_pair:10m rate=3r/m;` 并在站点内添加以下位置。
 
@@ -201,7 +223,7 @@ sudo systemctl enable --now paper-relay
 curl -fsS http://127.0.0.1:8789/health
 ```
 
-预期返回 `{"ok":true,"protocol":2,"catalogVersion":27,"toolRefresh":true,"devicePairing":true,"persistent":true}`。这只验证进程和持久化配置。首次配对成功后，用 `sudo test -s /var/lib/paper-relay/books.json` 确认数据已落盘。
+预期返回 `{"ok":true,"protocol":2,"catalogVersion":28,"toolRefresh":true,"devicePairing":true,"persistent":true}`。这只验证进程和持久化配置。首次配对成功后，用 `sudo test -s /var/lib/paper-relay/books.json` 确认数据已落盘。
 
 ## 3. 添加 HTTPS 站点
 
