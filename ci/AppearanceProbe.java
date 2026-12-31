@@ -86,6 +86,18 @@ final class AppearanceProbe {
   },"displayed document white paper and dark text");
   return verified.get();
  }
+ static void sampleBooks(Probe p,Home h)throws Exception{
+  java.util.concurrent.atomic.AtomicReference<File> root=new java.util.concurrent.atomic.AtomicReference<>();
+  p.runOnMainSync(()->root.set(h.composerRoot()));
+  String[][] pages={{"阅读笔记","阅读与写作 · 十二月","阅读笔记\\n\\n观察叙事方式与段落节奏。"},{"设计手记","版式与留白","Typography\\n\\n留白与信息层次\\n阅读顺序与字号"},{"日语学习","日语基础 · 第一课","Japanese\\n\\n第一课  常用表达"},{"英语复习","非谓语动词复习讲义","Non-finite verbs\\n\\n01  Infinitives\\nI want to study English.\\n\\n02  Gerunds\\nI enjoy reading."}};
+  for(int i=0;i<pages.length;i++){
+   String[] sample=pages[i];
+   Mcp.Library library=new Mcp.Library(root.get(),true,null,sample[0]);
+   library.call("create_document",Mcp.obj("book",sample[0],"title",sample[1],"content",sample[2].replace("\\n","\n"),"operation_id","shelf-test-"+i));
+  }
+  p.runOnMainSync(h::refreshLibraries);
+  IntegrationProbe.await(p,()->h.activeShelf!=null&&h.activeShelf.books.size()>=4,"sample library");
+ }
  static void run(Probe p,Context ctx)throws Exception{
   File f=File.createTempFile("paper-appearance-",".pdf",ctx.getCacheDir());p.sample(f);
   Home h=IntegrationProbe.activity(p,ctx);
@@ -96,7 +108,7 @@ final class AppearanceProbe {
    String identity="v"+pkg.versionName+" · "+pkg.getLongVersionCode();
    IntegrationProbe.await(p,()->h.buildLabel!=null&&identity.contentEquals(h.buildLabel.getText()),"home build identity");
    IntegrationProbe.await(p,()->h.list!=null&&h.list.getChildCount()>0,"library snapshot");
-   Thread.sleep(3600);
+   sampleBooks(p,h);Thread.sleep(3600);
    screenshot(p,"DARK_LARGE_HOME");
    p.runOnMainSync(()->h.open(Uri.fromFile(f)));
    IntegrationProbe.await(p,()->h.preview!=null&&h.intake.available()&&!h.busy,"dark document");

@@ -1236,7 +1236,19 @@ final class PaperEditor {
   image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
   LinearLayout bottom=h.box(0);h.floating(bottom);bottom.setPadding(h.dp(4),0,h.dp(4),0);bottom.setMinimumHeight(h.dp(52));body.addView(bottom,-1,-2);h.limitWidth(bottom,520);bottom.setTranslationZ(h.dp(1));
   View origin=h.shelfOrigin;
-  Dialog dialog=full(h,body);
+  LinearLayout spread=h.box(0);spread.setBackgroundColor(h.bg());spread.addView(body,new LinearLayout.LayoutParams(0,-1,1));
+  Dialog dialog=full(h,spread);
+  Shelf shelf=h.activeShelf;
+  if(!pending&&callback==null&&shelf!=null&&h.current==null&&shelf.workspace.equals(h.intake.workspace())&&h.wide()){
+   View rail=shelf.sidebar(d.id,entry->{
+    if(nav.getVisibility()!=View.VISIBLE){h.msg("请先退出编辑或沉浸阅读");return;}
+    dialog.dismiss();shelf.open(entry);
+   });
+   spread.addView(rail,0,new LinearLayout.LayoutParams(h.dp(234),-1));
+   Runnable adapt=()->{int show=spread.getWidth()>=h.dp(840)&&nav.getVisibility()==View.VISIBLE?View.VISIBLE:View.GONE;if(rail.getVisibility()!=show)rail.setVisibility(show);};
+   spread.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->adapt.run());
+   nav.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->adapt.run());
+  }
   Runnable close=()->{
    if(origin==null||!origin.isAttachedToWindow()||!h.motion()){dialog.dismiss();return;}
    if(!body.isEnabled())return;body.setEnabled(false);

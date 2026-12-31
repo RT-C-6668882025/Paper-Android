@@ -1,0 +1,13 @@
+<resources>
+ <style name="PaperTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+  <item name="android:colorAccent">@color/paper_action</item>
+  <item name="android:windowBackground">@color/paper_base</item>
+  <item name="android:alertDialogTheme">@style/PaperDialog</item>
+ </style>
+ <style name="PaperDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+  <item name="android:colorAccent">@color/paper_action</item>
+  <item name="android:colorBackground">@color/paper_base</item>
+ </style>
+ <color name="paper_action">#A34427</color>
+ <color name="paper_base">#FAF9F5</color>
+</resources>

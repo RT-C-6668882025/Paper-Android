@@ -1,0 +1,8 @@
+<resources>
+ <style name="PaperDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+  <item name="android:colorAccent">@color/paper_action</item>
+  <item name="android:colorBackground">@color/paper_base</item>
+ </style>
+ <color name="paper_action">#F1A78C</color>
+ <color name="paper_base">#262624</color>
+</resources>

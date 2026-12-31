@@ -153,6 +153,23 @@ final class Shelf {
    });
   });
  }
+ View sidebar(String current,java.util.function.Consumer<Entry> choose){
+  LinearLayout rail=h.box(1);rail.setPadding(h.dp(16),h.dp(18),h.dp(12),h.dp(24));rail.setGravity(Gravity.TOP);
+  TextView word=h.label("Paper",26);word.setTypeface(h.roman());rail.addView(word,-1,-2);
+  for(Map.Entry<String,List<Entry>> section:books.entrySet()){
+   TextView caption=h.label(section.getKey(),16);caption.setTypeface(h.serif());caption.setTextColor(h.gray());caption.setAccessibilityHeading(true);
+   rail.addView(caption,-1,-2);
+   for(Entry e:section.getValue()){
+    boolean selected=e.id.equals(current);
+    TextView item=h.action(e.name,()->{if(!selected)choose.accept(e);});
+    item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setTextSize(15);item.setMaxLines(2);
+    item.setEllipsize(android.text.TextUtils.TruncateAt.END);item.setSelected(selected);
+    item.setTextColor(selected?h.onTint():h.ink());h.touch(item,selected?h.tint():0,10);rail.addView(item,-1,-2);
+   }
+   h.gap(rail,12);
+  }
+  ScrollView scroll=h.scrollForm(rail);scroll.setBackgroundColor(h.surface());return scroll;
+ }
  void open(Entry e){
   try{
    if(!workspace.equals(h.intake.workspace())||meta.getBoolean(prefix(e)+"trash",false))return;

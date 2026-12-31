@@ -85,6 +85,7 @@ public class Home extends Chrome {
  }
  String cameraName;
  View shelfOrigin;
+ Shelf activeShelf;
  @Override protected void onSaveInstanceState(Bundle state){
   super.onSaveInstanceState(state);state.putString("paper.camera",cameraName);
  }
@@ -145,7 +146,7 @@ public class Home extends Chrome {
    SharedPreferences meta=getSharedPreferences("paper_library",MODE_PRIVATE);
    runOnUiThread(()->{
     if(token!=version||current!=null||!ws.equals(intake.workspace()))return;
-    new Shelf(this,ws,meta,docs).render();
+    activeShelf=new Shelf(this,ws,meta,docs);activeShelf.render();
    });
   }catch(Exception error){runOnUiThread(()->{if(token==version)msg("无法读取知识库");});}});
  }
