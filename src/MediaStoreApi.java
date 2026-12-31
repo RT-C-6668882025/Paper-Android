@@ -107,7 +107,7 @@ final class MediaStoreApi {
   if(n.equals("read_media_chunk")){
    JSONObject m=arr.getJSONObject(index(arr,a.getString("media_id")));File f=payload(doc,m);
    long pos=a.getLong("offset");if(pos<0||pos>=f.length())throw new IllegalArgumentException();
-   byte[] bytes=new byte[(int)Math.min(CHUNK,f.length()-pos)];
+   byte[] bytes=new byte[(int)Math.min(360*1024,f.length()-pos)];
    try(RandomAccessFile in=new RandomAccessFile(f,"r")){in.seek(pos);in.readFully(bytes);}
    return obj("data",Base64.encodeToString(bytes,Base64.NO_WRAP),"sha256",m.getString("sha256"),"next_offset",pos+bytes.length==f.length()?JSONObject.NULL:Long.valueOf(pos+bytes.length));
   }

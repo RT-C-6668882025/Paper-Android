@@ -86,7 +86,8 @@ final class Typeset implements Closeable {
      if(!body.isEmpty())language=body.split("\\s+")[0].toLowerCase(Locale.ROOT);
      r.code(body);
     }else formatted(body,language,11,false);
-   }else if(header.matches()){heading(header.group(2),header.group(1).length(),true);}
+   }else if("citation".equals(block.optString("type"))||s.startsWith("> 来源：")){r.text(s,13,false);}
+   else if(header.matches()){heading(header.group(2),header.group(1).length(),true);}
    else if(trim.equals("$$")||trim.equals("\\[")){
     int end=i+1;StringBuilder tex=new StringBuilder();String close=trim.equals("$$")?"$$":"\\]";
     while(end<blocks.length()&&!close.equals(blocks.getJSONObject(end).getString("text").trim())&&tex.length()<4096)tex.append(blocks.getJSONObject(end++).getString("text")).append('\n');
@@ -137,10 +138,10 @@ final class Typeset implements Closeable {
   if(r.pageNumber>0||decorated||!titles.isEmpty()){
    r.stream.close();r.stream=null;
    int count=r.pdf.getNumberOfPages();
-   String label=titles.isEmpty()?"Paper":r.wrap(titles.get(0),INNER-50,9).get(0);
+   String label="Paper";
    for(int i=0;i<count;i++){
     try(com.tom_roush.pdfbox.pdmodel.PDPageContentStream s=new com.tom_roush.pdfbox.pdmodel.PDPageContentStream(r.pdf,r.pdf.getPage(i),com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.APPEND,true,true)){
-     r.stream=s;r.line(label,MARGIN,15,9);r.line((i+1)+" / "+count,WIDTH-MARGIN-48,HEIGHT-27,9);
+     r.stream=s;s.appendRawCommands("/Artifact BMC\n");r.line(label,MARGIN,15,9);r.line((i+1)+" / "+count,WIDTH-MARGIN-48,HEIGHT-27,9);s.appendRawCommands("EMC\n");
     }finally{r.stream=null;}
    }
   }

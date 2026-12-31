@@ -73,7 +73,7 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
     if(!Object.hasOwn(data,'result')&&typeof data.error!=='string')return send(res,400,{error:'Missing result'});
     s.lastSeen=Date.now();
     if(data.result?.status==='conflict'){data.error='revision conflict';data.data_changed=false}
-    r.status=typeof data.error==='string'?'failed':'succeeded';r.updated=Date.now();if(r.status==='failed'){r.error=data.error;r.dataChanged=typeof data.data_changed==='boolean'?data.data_changed:'unknown'}else r.result=data.result;delete r.arguments;save();wake(s,r.id,view(r));return send(res,200,{accepted:true});
+    r.status=typeof data.error==='string'?'failed':'succeeded';r.updated=Date.now();if(r.status==='failed'){r.error=data.error;r.dataChanged=typeof data.data_changed==='boolean'?data.data_changed:'unknown'}else r.result=data.result;delete r.arguments;save();wake(s,r.id,view(r));if(r.name==="read_media_chunk")s.records.delete(r.id);return send(res,200,{accepted:true});
    }
    return send(res,404,{error:'Not found'});
   }
