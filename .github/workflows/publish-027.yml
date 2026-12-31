@@ -1,0 +1,28 @@
+name: Publish Paper 0.6.27
+on:
+  push:
+    branches: [release/paper-0.6.27]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat payload/apk??? > Paper-0.6.27-arm64.apk
+          echo '2e2746e0555da636e5197e3a28e22eeac368d2819d294c37c931fdbb2c67f999  Paper-0.6.27-arm64.apk
+          7e4ac9f8351f6e5fc235e91d7af902ee46d43f145185b5fab47b551c4b4484f0  Paper-0.6.27-relay.zip' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          unzip -tq Paper-0.6.27-arm64.apk
+          unzip -tq Paper-0.6.27-relay.zip
+          gh release create v0.6.27 Paper-0.6.27-arm64.apk Paper-0.6.27-relay.zip --target 24feed25f37b4a95940a01b9c96ea71baaee23cc --title 'Paper 0.6.27' --notes-file notes.md --latest
+          gh release view v0.6.27 --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[]|{name,size,state}]}'
+          gh release download v0.6.27 --dir verify
+          (cd verify && sha256sum -c ../SHA256SUMS)

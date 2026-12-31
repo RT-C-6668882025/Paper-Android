@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="studio.paper.probe">
-<uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
-<application/>
-<instrumentation android:name="studio.paper.workspace.Probe" android:targetPackage="studio.paper.workspace"/>
-</manifest>
