@@ -8,7 +8,10 @@ const string={type:'string'};
 const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const receipt={name:'get_operation_result',description:'查询指令保存结果，不重复执行。回执保留 7 天。',inputSchema:schema({request_id:string},['request_id'])};
 const allowed=new Set(['list_books','list_documents','search','read_blocks','read_text','get_sources','create_document','append_text','update_block','write_chunk','finish_document']);
-const MUTATIONS=new Set(['create_document','append_text','update_block','write_chunk','finish_document']);
+const changes=['create_book','rename_book','delete_book','restore_book','edit_page','restore_page','edit_blocks','set_page_tags'];
+for(const n of [...changes,'paper_info','list_book_trash','read_pdf_page','list_page_trash'])allowed.add(n);
+const validTools=t=>Array.isArray(t)&&t.length>0&&t.length<=allowed.size&&JSON.stringify(t).length<=65536&&t.every(x=>allowed.has(x?.name))&&new Set(t.map(x=>x.name)).size===t.length;
+const MUTATIONS=new Set([...changes,'create_document','append_text','update_block','write_chunk','finish_document']);
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const fingerprint=(name,args)=>createHash('sha256').update(JSON.stringify(canonical([name,args]))).digest('hex');
 export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,dataFile=null,offlineAfter=20000,deliveryLease=20000,retention=7*86400000,pollWait=1000}={}){
@@ -31,12 +34,19 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
   if(path==='/pair'&&req.method==='POST'){
    if(pairKey&&req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
    const {tools}=await body(req);
-   if(JSON.stringify(tools||[]).length>16384||!Array.isArray(tools)||!tools.length||tools.length>allowed.size||tools.some(t=>!allowed.has(t.name)))return send(res,400,{error:'Invalid tools'});
+   if(!validTools(tools))return send(res,400,{error:'Invalid tools'});
    if(sessions.size>=maxSessions)return send(res,503,{error:'Pairing capacity reached'});
    const s=restore({tools:[...tools,receipt],agent:randomBytes(32).toString('hex'),device:randomBytes(32).toString('hex')});save();return send(res,200,{agentToken:s.agent,deviceToken:s.device});
   }
   if(path.startsWith('/device/')){
    const s=devices.get((req.headers.authorization||'').replace(/^Bearer /,''));if(!s)return send(res,401,{error:'Pairing revoked'});
+   if(path==='/device/tools'&&req.method==='POST'){
+    const {tools}=await body(req);
+    if(!devices.has(s.device))return send(res,401,{error:'Pairing revoked'});
+    if(!validTools(tools))return send(res,400,{error:'Invalid tools'});
+    if(JSON.stringify(s.tools)!==JSON.stringify([...tools,receipt])){s.tools=[...tools,receipt];save()}
+    return send(res,200,{updated:true});
+   }
    if(path==='/device/close'&&req.method==='POST'){drop(s);return send(res,200,{})}
    if(path==='/device/poll'&&req.method==='GET'){
     // Never deliver an expired queue when the phone comes online again.

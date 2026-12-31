@@ -44,7 +44,24 @@ final class BookTextProbe {
    grants.edit().remove("book:英语").apply();link.clear();
    deny(old,"list_books",obj());
    check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==1);
-   check(BookLink.tools(testRoot).length()>5);
+   check(BookLink.tools(testRoot).length()>=23);
+   JSONObject create=obj("name","create_book","arguments",obj("book","资料","workspace_id",testRoot.getName(),"operation_id","op1"));
+   check(link.execute(ctx,create).getJSONObject("response").has("error"));
+   grants.edit().putBoolean("manage",true).apply();
+   JSONObject book=link.execute(ctx,create).getJSONObject("response").getJSONObject("result");
+   check(link.execute(ctx,create).getJSONObject("response").getJSONObject("result").getBoolean("replayed"));
+   String page=link.library(ctx,"资料").call("create_document",obj("book","资料","operation_id","d1","title","课文","content","hi")).getString("document_id");
+   JSONObject edit=obj("book","资料","document_id",page,"expected_revision",1,"action","insert","text","two","block_id","","index",1,"operation_id","e1");
+   check(TreeTools.page(link.library(ctx,"资料"),"edit_blocks",edit).getInt("revision")==2);
+   check(link.library(ctx,"资料").call("read_text",obj("document_id",page)).getString("content").equals("hi\ntwo"));
+   JSONObject change=obj("workspace_id",testRoot.getName(),"book_id",book.getString("book_id"),"expected_revision",1,"operation_id","op2","book","新资料");
+   for(String action:new String[]{"rename_book","delete_book","restore_book"}){
+    JSONObject r=link.execute(ctx,obj("name",action,"arguments",change)).getJSONObject("response").getJSONObject("result");
+    check(r.getString("book_id").equals(book.getString("book_id")));
+    change.put("expected_revision",r.getLong("revision")).put("operation_id",action);
+    if(action.equals("delete_book")){try{link.library(ctx,"新资料");throw new AssertionError();}catch(IOException expected){}}
+   }
+   check(link.library(ctx,"新资料").existing(page).id.equals(page));
   }finally{grants.edit().clear().apply();testRoot.delete();}
   new Mcp(l).close();deny(l,"read_text",ref);
  }

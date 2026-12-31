@@ -20,6 +20,7 @@ final class BookLink {
   SharedPreferences p=grants(c);
   int mode=p.getInt("book:"+name,0);
   if(mode<1||mode>3)throw new SecurityException();
+  Catalog.available(Catalog.authorized(c),name);
   if(active.containsKey(name))return active.get(name);
   File root=new File(p.getString("root",""));
   if(!root.getCanonicalFile().getParentFile().equals(new File(c.getFilesDir(),"composer").getCanonicalFile()))throw new SecurityException();
@@ -32,20 +33,22 @@ final class BookLink {
  JSONObject execute(Context c,JSONObject row)throws Exception{
   String name=row.getString("name");JSONObject args=row.getJSONObject("arguments"),result;
   try{
-   if(name.equals("list_books")){
-    JSONArray items=new JSONArray();
-    for(String k:grants(c).getAll().keySet())if(k.startsWith("book:")){
-     String book=k.substring(5);
-     items.put(library(c,book).call(name,args).getJSONArray("items").get(0));
-    }
-    result=obj("items",items);
-   }else{
-    Mcp.Library l=library(c,args.getString("book"));
-    result=l.call(name,args);if(l.revoked)throw new SecurityException();
+   if(name.equals("paper_info")){
+    SharedPreferences p=grants(c);
+    result=obj("app","Paper","version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName,
+     "hierarchy","Workspace > Book > Page (document_id, parent_id) > Block","workspace_id",p.contains("root")?Catalog.authorized(c).getName():"",
+     "manage_books",p.getBoolean("manage",false),"physical_page_base",1);
+   }else if(name.equals("list_books")||name.equals("list_book_trash"))result=TreeTools.list(c,this,name.equals("list_book_trash"));
+   else if(TreeTools.BOOK.contains(name)){result=Catalog.manage(c,Catalog.authorized(c),name,args,false);clear();}
+   else{
+    String book=args.getString("book");Mcp.Library l=library(c,book);
+    result=TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
+    if(l.revoked||grants(c).getInt("book:"+book,0)==0)throw new SecurityException();
     if(name.equals("update_block"))result.remove("text");
    }
    return obj("changed",result.optInt("changed_count")>0,"response",obj("result",result));
-  }catch(SecurityException denied){return obj("response",obj("error","Book permission denied or approval unavailable"));}
+  }catch(IllegalArgumentException|JSONException bad){return obj("response",obj("error","Invalid arguments, reserved name or invalid hierarchy","data_changed",false));}
+  catch(SecurityException denied){return obj("response",obj("error","Book permission denied or approval unavailable"));}
  }
  static JSONArray tools(File root)throws Exception{
   JSONArray list=new Mcp(new Mcp.Library(root,true,null,"schema")).tools();
@@ -57,7 +60,7 @@ final class BookLink {
     schema.getJSONArray("required").put("book");
    }
   }
-  return list;
+  TreeTools.add(list);return list;
  }
  static JSONObject post(String base,String path,String device,JSONObject data)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();

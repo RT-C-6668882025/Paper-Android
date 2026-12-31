@@ -192,11 +192,11 @@ final class PaperEditor {
   }
   static JSONArray listPublished(File root)throws Exception{return scan(root,false);}
   static JSONArray scan(File root,boolean includePending)throws Exception{
-   JSONArray results=new JSONArray();File[] entries=root.listFiles();if(entries==null)return results;
+   Catalog catalog=new Catalog(root);JSONArray results=new JSONArray();File[] entries=root.listFiles();if(entries==null)return results;
    Arrays.sort(entries,(a,b)->Long.compare(new File(b,"head.json").lastModified(),new File(a,"head.json").lastModified()));
    for(File f:entries)if(f.isDirectory()&&ID.matcher(f.getName()).matches()){
     File state=new File(f,"head.json");if(!state.exists()&&!new File(state.getPath()+".bak").exists())continue;
-    try{JSONObject doc=read(state);if(f.getName().equals(doc.optString("document_id"))&&doc.optJSONArray("blocks")!=null&&(includePending||!doc.optBoolean("pending_review")))results.put(doc);}catch(Exception bad){android.util.Log.w("Paper","Skipped unreadable document");}
+    try{JSONObject doc=read(state);if(catalog.project(doc)&&f.getName().equals(doc.optString("document_id"))&&doc.optJSONArray("blocks")!=null&&(includePending||!doc.optBoolean("pending_review")))results.put(doc);}catch(Exception bad){android.util.Log.w("Paper","Skipped unreadable document");}
    }return results;
   }
   JSONObject updateAnchoredBlock(long expected,String blockId,String text)throws Exception{
@@ -282,7 +282,7 @@ final class PaperEditor {
    }
    void apply(List<String> list){list.subList(start,end).clear();list.addAll(start,replacement);}
   }
-  JSONObject get()throws Exception{synchronized(PaperEditor.class){return read(head);}}
+  JSONObject get()throws Exception{synchronized(PaperEditor.class){JSONObject d=read(head);if(!new Catalog(directory.getParentFile()).project(d))throw new SecurityException();return d;}}
   long revision()throws Exception{return get().getLong("revision");}
   String markdown()throws Exception{return toMarkdown(get().getJSONArray("blocks"));}
   File currentPdf()throws Exception{return new File(new File(versions,Long.toString(revision())),"document.pdf");}
@@ -387,7 +387,7 @@ final class PaperEditor {
   static String libraryName(JSONObject state){return state.optString("library_name","未分类");}
   static java.util.TreeSet<String> libraryNames(File root)throws Exception{
    java.util.TreeSet<String> names=new java.util.TreeSet<>();
-   JSONArray all=list(root);for(int j=0;j<all.length();j++)names.add(libraryName(all.getJSONObject(j)));return names;
+   names.addAll(new Catalog(root).names(false));JSONArray all=list(root);for(int j=0;j<all.length();j++)names.add(libraryName(all.getJSONObject(j)));return names;
   }
   JSONObject confirmReview(long expected,String library)throws Exception{
    library=library.trim();if(library.isEmpty()||library.length()>64||library.contains("\n"))throw new IOException("请输入 1 至 64 个字符的库名");
@@ -395,7 +395,7 @@ final class PaperEditor {
     JSONObject state=get();
     if(!state.optBoolean("pending_review"))return state;
     if(state.getLong("revision")!=expected)throw new Conflict();
-    state.put("library_name",library).put("pending_review",false).put("revision",expected+1);
+    Catalog.available(directory.getParentFile(),library);state.put("library_name",library).put("pending_review",false).put("revision",expected+1);
     publish(state);return state;
    }
   }

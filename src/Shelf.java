@@ -23,7 +23,7 @@ final class Shelf {
  final List<TextView> choices=new ArrayList<>();
  final List<String> keys=new ArrayList<>();
  static final class Entry {
-  String name,id,book;long revision;long last;boolean starred;
+  String name,id,book,parent,tags;int order;long revision;long last;boolean starred;
  }
  Shelf(Home home,String ws,SharedPreferences prefs,JSONArray docs){
   h=home;workspace=ws;meta=prefs;wide=h.wide();details=h.box(1);details.setGravity(Gravity.TOP);
@@ -32,10 +32,16 @@ final class Shelf {
    Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
    e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
+   e.parent=doc.optString("parent_id");e.order=doc.optInt("sort_order");e.tags=doc.optString("tags","");
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
    all.add(e);books.computeIfAbsent(e.book,n->new ArrayList<>()).add(e);
   }
   all.sort((a,b)->Long.compare(b.last,a.last));
+  Map<String,Entry> byId=new HashMap<>();for(Entry e:all)byId.put(e.id,e);
+  for(Entry e:all){
+   Entry parent=byId.get(e.parent);if(parent!=null&&parent.book.equals(e.book))e.parent=parent.name;else e.parent="";
+  }
+  for(List<Entry> rows:books.values())rows.sort(Comparator.comparingInt(e->e.order));
  }
  String prefix(Entry e){return "organize:"+workspace+":pdf-"+e.id+":";}
  static final android.util.LruCache<String,Bitmap> thumbnails=new android.util.LruCache<String,Bitmap>(4096){
@@ -128,7 +134,7 @@ final class Shelf {
    ImageView thumb=new ImageView(h);thumb.setBackgroundColor(Color.WHITE);thumb.setElevation(h.dp(2));thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
    line.addView(thumb,h.dp(wide?80:58),h.dp(wide?104:76));h.gap(line,17);thumbnail(thumb,e);
    LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
-   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+"  ·  PDF",13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
+   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+e.parent)+"  ·  PDF"+(e.tags.isEmpty()||e.tags.equals("[]")?"":" · "+e.tags.replaceAll("[^\\p{L}\\p{N} ]+"," ")),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
    h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
    line.setOnClickListener(v->{h.shelfOrigin=thumb;open(e);h.shelfOrigin=null;});details.addView(line,-1,-2);
   }

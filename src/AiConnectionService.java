@@ -96,12 +96,21 @@ public class AiConnectionService extends Service {
     private void sessionState(AtomicBoolean session, String value, String text) { if (running == session && session.get()) state(value, text); }
     private void loop(AtomicBoolean session, String sessionOwner, String base, String secret) {
         JSONObject outbox = null; int failures = 0;
+        boolean synced=false;
         PowerManager.WakeLock lock = ((PowerManager)getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Paper:AiSession");
         lock.setReferenceCounted(false);
         try { while (session.get()) {
             lock.acquire(60000);
             try {
                 if (outbox != null) { boolean ok=deliver(base,secret,outbox); outbox = null;lastAction=ok?"回执已补交":"请核对文档";actionTime=SystemClock.elapsedRealtime(); }
+                if(!synced){
+                    try{
+                        request(base,secret,"/device/tools",new JSONObject().put("tools",BookLink.tools(new File(getFilesDir(),"composer"))));
+                        synced=true;
+                    }catch(Unauthorized denied){throw denied;}
+                    catch(Rejected unsupported){synced=true;}
+                    catch(Exception transientError){android.util.Log.w("Paper","Tool refresh deferred");}
+                }
                 JSONArray rows = new JSONArray(request(base, secret, "/device/poll", null));
                 if (!session.get()) break;
                 acknowledged=SystemClock.elapsedRealtime(); failures = 0; sessionState(session, "ready", "已就绪 · 切换应用后仍可接收指令");
