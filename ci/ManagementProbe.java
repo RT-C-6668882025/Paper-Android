@@ -25,9 +25,16 @@ final class ManagementProbe {
   check(l.displayTitle(l.existing(child).get()).equals("新名称")&&!l.prefs.contains(l.key(child)+"name"),"canonical title");
   TreeTools.page(l,"edit_page",item(child,2).put("action","parent").put("value",id).put("operation_id","move"));
   JSONObject a=item(id,1),b=item(child,3);
+  try{
+   TreeTools.page(l,"edit_page",item(id,1).put("action","parent").put("value",child).put("operation_id","cycle"));
+   throw new AssertionError("cycle accepted");
+  }catch(IllegalArgumentException expected){}
+  check(apply(l,"trash",a,item(child,2)).getInt("changed_count")==0,"stale child revision");
+  check(!l.trashed(id)&&!l.trashed(child),"no partial trash");
   check(apply(l,"trash",a).getInt("changed_count")==0,"orphan prevented");
   check(apply(l,"trash",a,b).getInt("changed_count")==2,"subtree trash");
   check(apply(l,"restore",b).getInt("changed_count")==0,"parent required");
+  check(l.trashed(id)&&l.trashed(child),"no partial restore");
   check(apply(l,"restore",a,b).getInt("changed_count")==2,"subtree restored");
   Shelf.Entry top=new Shelf.Entry(),leaf=new Shelf.Entry();top.id=id;top.parent="";leaf.id=child;leaf.parent=id;
   List<Shelf.Entry> order=Shelf.ordered(Arrays.asList(leaf,top));

@@ -33,7 +33,7 @@ final class PageBatch {
      String p=d.optString("parent_id");if(parent==null)parent=p;if(!parent.equals(p))throw new IllegalArgumentException();
      if(item.has("expected_order")&&item.getInt("expected_order")!=l.prefs.getInt(l.key(id)+"order",d.optInt("sort_order")))return conflict;
     }
-    if(!order&&!restore&&PaperEditor.Document.existing(l.root,id).draft()!=null)return conflict;
+    if(!order&&PaperEditor.Document.existing(l.root,id).draft()!=null)return conflict;
    }
    for(Map.Entry<String,JSONObject> e:docs.entrySet()){
     String id=e.getKey(),p=e.getValue().optString("parent_id");

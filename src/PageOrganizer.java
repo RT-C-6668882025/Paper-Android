@@ -12,21 +12,20 @@ final class PageOrganizer extends RecyclerView.Adapter<PageOrganizer.Row>{
  final Home h;
  final List<JSONObject> rows=new ArrayList<>();
  final Set<String> selected=new HashSet<>();
- final boolean bin;
  final String parent;
  Dialog dialog;
  TextView submit;
  ItemTouchHelper helper;
  boolean busy;
- PageOrganizer(PageActions a,String parent,boolean bin){owner=a;h=a.h;this.parent=parent;this.bin=bin;}
+ PageOrganizer(PageActions a,String parent){owner=a;h=a.h;this.parent=parent;}
  void open(){
   h.work.execute(()->{try{
    synchronized(PaperEditor.class){
     Mcp.Library lib=owner.lib;JSONArray docs=PaperEditor.Document.list(lib.root);
     for(int i=0;i<docs.length();i++){
      JSONObject d=docs.getJSONObject(i);String id=d.getString("document_id");
-     if(lib.excluded(d)||lib.trashed(id)!=bin||!bin&&!parent.equals(d.optString("parent_id")))continue;
-     rows.add(obj("document_id",id,"expected_revision",d.getLong("revision"),"expected_order",lib.prefs.getInt(lib.key(id)+"order",d.optInt("sort_order")),"label",lib.prefs.getString(lib.key(id)+"name",d.optString("title"))));
+     if(lib.excluded(d)||lib.trashed(id)||!parent.equals(d.optString("parent_id")))continue;
+     rows.add(obj("document_id",id,"expected_revision",d.getLong("revision"),"expected_order",lib.prefs.getInt(lib.key(id)+"order",d.optInt("sort_order")),"label",lib.displayTitle(d)));
     }
     rows.sort(Comparator.comparingInt(d->d.optInt("expected_order")));
    }
@@ -34,11 +33,11 @@ final class PageOrganizer extends RecyclerView.Adapter<PageOrganizer.Row>{
   }catch(Exception e){h.runOnUiThread(()->h.msg("无法加载页面"));}});
  }
  void show(){
-  if(rows.isEmpty()){h.msg(bin?"本库页面回收站为空":"此层暂无页面");return;}
+  if(rows.isEmpty()){h.msg("此层暂无页面");return;}
   dialog=new Dialog(h);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout panel=h.box(1);panel.setBackground(h.round(h.sheet(),20));panel.setPadding(h.dp(16),h.dp(10),h.dp(16),h.dp(12));
-  TextView head=h.label(bin?"页面回收站":"整理同级页面",21);head.setTypeface(h.serif());head.setAccessibilityHeading(true);panel.addView(head);
-  TextView hint=h.label(bin?"勾选要恢复的页面，已删除的父页需一并恢复。":"拖动右侧手柄排序。勾选页面可批量移入回收站，包含子页。",14);hint.setTextColor(h.gray());panel.addView(hint);
+  TextView head=h.label("整理同级页面",21);head.setTypeface(h.serif());head.setAccessibilityHeading(true);panel.addView(head);
+  TextView hint=h.label("拖动右侧手柄排序。勾选页面可批量移入回收站，包含子页。",14);hint.setTextColor(h.gray());panel.addView(hint);
   RecyclerView rv=new RecyclerView(h);rv.setLayoutManager(new LinearLayoutManager(h));rv.setAdapter(this);
   helper=new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(ItemTouchHelper.UP|ItemTouchHelper.DOWN,0){
    public boolean isLongPressDragEnabled(){return false;}
@@ -48,19 +47,19 @@ final class PageOrganizer extends RecyclerView.Adapter<PageOrganizer.Row>{
     rows.add(to,rows.remove(from));notifyItemMoved(from,to);return true;
    }
   });
-  if(!bin)helper.attachToRecyclerView(rv);
+  helper.attachToRecyclerView(rv);
   panel.addView(rv,-1,Math.min(h.dp(rows.size()*76),h.getResources().getDisplayMetrics().heightPixels/2));
   LinearLayout bar=h.box(0);bar.addView(h.action("取消",dialog::dismiss));
   submit=h.action("",this::confirm);h.cell(bar,submit);panel.addView(bar,-1,-2);update();
   h.showSheet(dialog,panel);
  }
  void update(){
-  submit.setText(selected.isEmpty()?(bin?"请选择页面":"保存排序"):(bin?"恢复 ":"移入回收站 ")+selected.size());
-  submit.setEnabled(!busy&&(!bin||!selected.isEmpty()));submit.setTextColor(!bin&&!selected.isEmpty()?h.red():submit.isEnabled()?h.blue():h.gray());
+  submit.setText(selected.isEmpty()?("保存排序"):("移入回收站 ")+selected.size());
+  submit.setEnabled(!busy);submit.setTextColor(!selected.isEmpty()?h.red():submit.isEnabled()?h.blue():h.gray());
  }
  void confirm(){
   if(!owner.active()){dialog.dismiss();h.msg("页面列表已更新，请重新打开");return;}
-  if(bin||selected.isEmpty()){apply();return;}
+  if(selected.isEmpty()){apply();return;}
   Set<String> group=new HashSet<>(selected);
   ArrayDeque<String> queue=new ArrayDeque<>(group);
   while(!queue.isEmpty()){
@@ -71,7 +70,7 @@ final class PageOrganizer extends RecyclerView.Adapter<PageOrganizer.Row>{
  void apply(){
   if(busy||!owner.active())return;
   busy=true;update();dialog.setCancelable(false);
-  final String action=bin?"restore":selected.isEmpty()?"order":"trash";
+  final String action=selected.isEmpty()?"order":"trash";
   JSONArray items=new JSONArray();
   try{
    for(JSONObject row:rows)if(selected.isEmpty()||selected.contains(row.optString("document_id"))){
@@ -98,7 +97,7 @@ final class PageOrganizer extends RecyclerView.Adapter<PageOrganizer.Row>{
   LinearLayout line=h.box(0);line.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
   TextView text=h.label("",16);text.setMaxLines(2);h.cell(line,text);
   TextView handle=h.label("≡",23);handle.setGravity(Gravity.CENTER);handle.setTextColor(h.gray());
-  if(!bin)line.addView(handle,h.dp(52),h.dp(56));
+  line.addView(handle,h.dp(52),h.dp(56));
   Row row=new Row(line,text,handle);
   handle.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&!busy&&selected.isEmpty())helper.startDrag(row);return true;});
   return row;

@@ -1,5 +1,4 @@
 package studio.paper.workspace;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import java.io.*;
 import java.util.*;
@@ -13,7 +12,7 @@ final class LibraryMenu {
   SharedPreferences p=BookLink.grants(h);
   boolean same=root.getAbsolutePath().equals(p.getString("root",""));
   boolean enabled=same&&p.getBoolean("manage",false);
-  new AlertDialog.Builder(h).setTitle("知识库管理权限")
+  h.new PaperSheet().setTitle("知识库管理权限")
    .setMessage(enabled?"关闭后，AI 仍可按各库权限访问内容，但不能新建、改名、删除或恢复库。":
    "允许 AI 在当前工作区新建知识库，新库自动授予完全编辑。AI 也可重命名、移入回收站和恢复已授权完全编辑的库。私密库和只读库不受影响。"+(!same&&p.contains("root")?"切换授权工作区会撤销原工作区授权。":""))
    .setPositiveButton(enabled?"关闭管理":"允许管理",(d,i)->{
@@ -28,7 +27,7 @@ final class LibraryMenu {
  }
  void show(){
   h.popup("工作区 · 知识库",new String[]{"新建知识库","重命名","移入回收站","恢复知识库","AI 管理权限"},i->{
-   if(i==0)h.input("",v->change("create_book",null,v.trim()));
+   if(i==0)h.input("","新建知识库","输入知识库名称",v->change("create_book",null,v.trim()));
    else if(i==4)permission();
    else choose(i);
   });
@@ -48,8 +47,8 @@ final class LibraryMenu {
     String[] names=choices.keySet().toArray(new String[0]);
     h.popup("选择知识库",names,i->{
      String name=names[i];JSONObject b=choices.get(name);
-     if(mode==1)h.input(name,v->change("rename_book",b,v.trim()));
-     else new AlertDialog.Builder(h).setTitle((mode==3?"恢复":"移入回收站")+" · "+name)
+     if(mode==1)h.input(name,"重命名知识库","输入知识库名称",v->change("rename_book",b,v.trim()));
+     else h.new PaperSheet().setTitle((mode==3?"恢复":"移入回收站")+" · "+name)
       .setMessage("此操作包括库中的所有页面。恢复后保留原有权限。")
       .setPositiveButton("确认",(d,k)->change(mode==3?"restore_book":"delete_book",b,"")).setNegativeButton("取消",null).show();
     });
@@ -57,6 +56,7 @@ final class LibraryMenu {
   }catch(Exception e){h.runOnUiThread(()->h.msg("读取知识库失败"));}});
  }
  void change(String action,JSONObject book,String name){
+  if(!root.equals(h.composerRoot())||h.isDestroyed())return;
   h.work.execute(()->{try{
    JSONObject a=obj("book",name,"operation_id",UUID.randomUUID().toString());
    if(book!=null)a.put("book_id",book.getString("book_id")).put("expected_revision",book.getLong("revision"));

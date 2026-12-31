@@ -12,6 +12,8 @@ test('pair, poll, commit once, receipt, revoke',async t=>{
  const tools=[{name:'create_document'}];
  assert.equal((await req('/pair','',{tools:[]})).status,400);
  const {agentToken,deviceToken:d}=await (await req('/pair',pairKey,{tools})).json();
+ const init=await (await req('/mcp/'+agentToken,'',{jsonrpc:'2.0',id:0,method:'initialize',params:{protocolVersion:'2025-06-18'}})).json();
+ assert.equal(init.result.serverInfo.version,'0.6.28');
  const call=async(name,args)=> (await (await req('/mcp/'+agentToken,'',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).json()).result;
  assert.equal((await call('update_block',{})).isError,true);
  const id=randomUUID(),args={operation_id:id,content:'abc'};

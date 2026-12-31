@@ -1,5 +1,7 @@
 package studio.paper.workspace;
 import android.graphics.*;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.graphics.drawable.*;
 import android.content.res.ColorStateList;
 import android.view.*;
@@ -110,6 +112,61 @@ class Chrome extends android.app.Activity {
    });
   });
  }
+ final class PaperSheet {
+  private final Dialog dialog=new Dialog(Chrome.this);
+  private final LinearLayout stack=box(1);
+  private TextView positive,neutral,negative;
+  PaperSheet(){
+   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+   dialog.setCanceledOnTouchOutside(true);
+   stack.setPadding(dp(14),dp(8),dp(14),dp(12));
+   stack.setBackground(round(sheet(),20));
+  }
+  PaperSheet setTitle(String title){
+   TextView heading=label(title,19);heading.setAccessibilityHeading(true);
+   heading.setTypeface(serif());stack.addView(heading,-1,-2);return this;
+  }
+  PaperSheet setMessage(String message){
+   TextView text=label(message,16);text.setLineSpacing(dp(3),1);
+   stack.addView(text,-1,-2);return this;
+  }
+  PaperSheet setView(View view){
+   if(view instanceof EditText){
+    EditText field=(EditText)view;
+    field.setTextColor(ink());field.setHintTextColor(gray());
+    field.setBackground(round(bg(),13));field.setPadding(dp(14),dp(12),dp(14),dp(12));
+    dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   }
+   stack.addView(view,-1,-2);return this;
+  }
+  private TextView button(String title,int which,DialogInterface.OnClickListener callback){
+   TextView t=action(title,()->{
+    if(!dialog.isShowing())return;
+    // Approval must be recorded before the dismissal listener releases its waiter.
+    try{if(callback!=null)callback.onClick(dialog,which);}finally{dialog.dismiss();}
+   });
+   t.setMinimumHeight(dp(48));
+   if(title.startsWith("删除")||title.equals("解除配对")||title.equals("放弃修改"))t.setTextColor(red());
+   return t;
+  }
+  PaperSheet setPositiveButton(String title,DialogInterface.OnClickListener fn){
+   positive=button(title,DialogInterface.BUTTON_POSITIVE,fn);return this;
+  }
+  PaperSheet setNegativeButton(String title,DialogInterface.OnClickListener fn){
+   negative=button(title,DialogInterface.BUTTON_NEGATIVE,fn);return this;
+  }
+  PaperSheet setNeutralButton(String title,DialogInterface.OnClickListener fn){
+   neutral=button(title,DialogInterface.BUTTON_NEUTRAL,fn);return this;
+  }
+  PaperSheet setOnCancelListener(DialogInterface.OnCancelListener fn){dialog.setOnCancelListener(fn);return this;}
+  PaperSheet setOnDismissListener(DialogInterface.OnDismissListener fn){dialog.setOnDismissListener(fn);return this;}
+  Dialog show(){
+   if(positive!=null)stack.addView(positive,-1,-2);
+   if(neutral!=null)stack.addView(neutral,-1,-2);
+   if(negative!=null)stack.addView(negative,-1,-2);
+   showSheet(dialog,stack);return dialog;
+  }
+ }
  void popup(String title,String[] options,java.util.function.IntConsumer run){
   android.app.Dialog dialog=new android.app.Dialog(this);
   dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -124,7 +181,7 @@ class Chrome extends android.app.Activity {
  }
  void showSheet(android.app.Dialog dialog,LinearLayout stack){
   ScrollView sc=new ScrollView(this);sc.addView(stack);dialog.setContentView(sc);
-  Window win=dialog.getWindow();win.setBackgroundDrawable(new ColorDrawable(0));win.setGravity(wide()?Gravity.CENTER:Gravity.BOTTOM);win.setDimAmount(.36f);if(motion())win.setWindowAnimations(0);
+  Window win=dialog.getWindow();win.setBackgroundDrawable(new ColorDrawable(0));win.setGravity(wide()?Gravity.CENTER:Gravity.BOTTOM);win.setDimAmount(.36f);win.setWindowAnimations(0);
   dialog.show();win.setLayout(Math.min(dp(520),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);appear(stack,true);
  }
  static class Icon extends Drawable{

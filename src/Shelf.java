@@ -81,8 +81,9 @@ final class Shelf {
  TextView heading(String title){
   TextView v=h.label(title,21);v.setTypeface(h.serif());v.setAccessibilityHeading(true);v.setPadding(0,h.dp(6),0,h.dp(12));return v;
  }
- void manage(String book){
-  Home.LibraryPanel panel=h.new LibraryPanel();panel.libraryName=book;panel.show();
+ void manage(String book){manage(book,false);}
+ void manage(String book,boolean trash){
+  Home.LibraryPanel panel=h.new LibraryPanel();panel.libraryName=book;if(trash)panel.mode=3;panel.show();
  }
  void render(){
   LinearLayout root=h.list;boolean first=root.getChildCount()==0;root.removeAllViews();

@@ -34,9 +34,9 @@ final class PageActions {
   h.popup(e.name,new String[]{"编辑标签","移动到父页面","管理本库标签","整理同级页面","版本对比与恢复","页面回收站","附件"},i->{
    if(i==0)h.input(String.join(", ",e.tags),"页面标签","多个标签用逗号分隔",v->submit("set_page_tags",e,null,v.replace('，',',')));
    else if(i==2)tags();
-   else if(i==3)new PageOrganizer(this,e.parent,false).open();
+   else if(i==3)new PageOrganizer(this,e.parent).open();
    else if(i==4)PageHistory.open(this,e);
-   else if(i==5)new PageOrganizer(this,"",true).open();
+   else if(i==5){if(active())shelf.manage(e.book,true);}
    else if(i==6){try{MediaPanel.open(h,lib.existing(e.id));}catch(Exception ex){h.msg("页面不可用");}}
    else move(e);
   });
