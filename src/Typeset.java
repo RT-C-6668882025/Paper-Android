@@ -49,7 +49,7 @@ final class Typeset implements Closeable {
    image.eraseColor(code?0xfff2f1ec:Color.WHITE);
    if(quote){Paint stripe=new Paint();stripe.setColor(0xffb15b39);canvas.drawRect(0,0,7,height,stripe);}
    canvas.translate(pad*3,9-top);layout.draw(canvas);
-   String part=content.subSequence(layout.getLineStart(start),layout.getLineEnd(end-1)).toString();
+   String part=content.subSequence(layout.getLineStart(start),layout.getLineEnd(end-1)).toString().replace(' ',' ');
    float h=height/3f;paint(image,MARGIN,INNER,h,part);
    r.mark(MARGIN,r.y,WIDTH-MARGIN,r.y+h,(code?"code:":"rich:")+part);r.y+=h;start=end;
   }

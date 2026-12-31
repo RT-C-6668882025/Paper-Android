@@ -6,6 +6,7 @@ import static studio.paper.workspace.Mcp.obj;
 final class RichProbe {
  static void expect(boolean ok,String name){if(!ok)throw new AssertionError(name);}
  static void run(android.content.Context ctx)throws Exception{
+  PaperEditor.Renderer.resources=ctx.getAssets();
   File dir=new File(ctx.getCacheDir(),"rich-"+java.util.UUID.randomUUID());expect(dir.mkdirs(),"dir");
   try(OfflineMarkup m=new OfflineMarkup(dir)){
    expect(m.call("inline","**bold**","").contains("strong"),"Markdown");
@@ -20,6 +21,7 @@ final class RichProbe {
   String layout=d.get().getJSONArray("layout").toString();
   expect(layout.contains("math:")&&layout.contains("grid:")&&layout.contains("rich:")&&layout.contains("code:"),"rich regions");
   expect(md.equals(d.markdown()),"lossless");
+  try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(d.currentPdf(),android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd);android.graphics.pdf.PdfRenderer.Page sheet=renderer.openPage(0)){android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(595,842,android.graphics.Bitmap.Config.ARGB_8888);b.eraseColor(android.graphics.Color.WHITE);sheet.render(b,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);AppearanceProbe.screenshot("RICH_RENDER",b);}
   try(com.tom_roush.pdfbox.pdmodel.PDDocument pdf=com.tom_roush.pdfbox.pdmodel.PDDocument.load(d.currentPdf())){
    expect(pdf.getNumberOfPages()>=2&&pdf.getDocumentCatalog().getDocumentOutline()!=null,"contents");
   }

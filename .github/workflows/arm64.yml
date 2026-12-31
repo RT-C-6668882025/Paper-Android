@@ -39,7 +39,7 @@ jobs:
           "$bt/zipalign" -c 4 mobile.apk
           "$bt/aapt" dump badging mobile.apk > mobile.txt
           grep -Fx "native-code: 'arm64-v8a'" mobile.txt
-          grep -F "package: name='studio.paper.workspace' versionCode='36' versionName='0.6.26'" mobile.txt
+          grep -F "package: name='studio.paper.workspace' versionCode='37' versionName='0.6.27'" mobile.txt
           python3 - <<'PY'
           import zipfile
           libs=[f for f in zipfile.ZipFile('mobile.apk').infolist() if f.filename.startswith('lib/')]

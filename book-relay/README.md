@@ -1,14 +1,31 @@
 # Paper Book MCP 中继部署
+## 0.6.27 升级（包含 0.6.26）
+
+先备份原数据与环境配置，按下文升级中继，再安装新版客户端、重启连接服务并刷新 Agent 工具列表。保留原数据库、令牌和 https://paper.wordrelay.dpdns.org:8445 ，无需重新配对。检查 /health 返回 "catalogVersion":27，确认 tools/list 出现 list_media 和 finish_media。旧中继不能转发新工具。单次请求体上限 1 MiB，代理不要缩小此上限。
+
+### 页面附件
+
+使用已授权的 workspace_id 和 book。先选已有 Page 或通过 create_document 创建非空正文，记录 document_id 和最新 revision。每次写操作使用独立 operation_id，原样重试沿用原值。只读授权不能上传或修改。
+
+1. write_media_chunk 使用固定 upload_id，从 offset 0 连续发送标准 Base64 的 data，每段解码后最多 393216 字节。offset 以原始字节计，按 next_offset 继续。单文件上限 256 MiB。断线后先用 media_upload_status 查询，临时文件最长保留 24 小时，系统清理或授权变化可能提前失效。取消用 cancel_media_upload。
+2. finish_media 传 upload_id、document_id、expected_revision、带扩展名的 filename、原文件 byte_count 和小写十六进制 sha256。index 为 -1 时只附加文件，图片可用从 0 开始的正文块位置插图。修订冲突先重新读取页面。每页最多 128 项。
+3. list_media 按 document_id 获取 media_id。read_media_chunk 从 offset 0 开始按 next_offset 读到结束，解码拼接后核对摘要。edit_media 需要 document_id、media_id、expected_revision，action 可为 rename（filename）、insert（图片 index）或 remove。移除保留历史版本。
+4. 在设备端预览图片、PDF、文字，音视频使用 Media3 本地播放，格式支持取决于系统解码器。其他附件可导出。中继不会主动下载外站链接。
+
+### 0.6.26 正文
+
+继续使用原文字工具。Markdown 行内格式、美元符号包围的公式、带语言名的围栏代码、管道表格及带 rowspan、colspan 的 HTML 表格在设备上排版。保留 Markdown 原文。外部文字合并先预览差异，PDF 回写仅适用于能明确对应原文的文字，扫描件、重排段落和图形请编辑源文档。
+
 
 ## 0.6.25 从 0.6.18–0.6.24 升级
 
-按下文标准部署升级中继、重启客户端并刷新 Agent 工具，保持原地址、令牌和数据库。健康检查确认 `"catalogVersion":25`。
+按下文标准部署升级中继、重启客户端并刷新 Agent 工具，保持原地址、令牌和数据库。健康检查确认 `"catalogVersion":27`。
 
 - manage_pages 支持 order、trash、restore。items 数组每项包含 document_id 与 expected_revision。排序提交全部可见同级页，回收包含所有子页，恢复须包含被回收的父页。每批最多 500 页，使用唯一 operation_id。
 - list_revisions 列出同库可用版本，compare_revision 比较指定 revision 与当前正文。restore_revision 需要完全编辑和 expected_revision、operation_id。恢复生成新版本，保留当前库、父页、标签及排序。有未保存草稿时拒绝回滚。
 - 手机端点选知识库 → 管理 → 整理顶层页面或页面回收站。页面菜单可整理同级页面、对比与恢复版本。
 
-0.6.23 的中继只认识旧工具，须先更新中继再安装新版客户端。替换前保留数据、端口与环境变量，标准部署按下文执行。健康检查应包含 `"catalogVersion":25`。仅出现 `toolRefresh:true` 不能证明支持新版标签工具。未升级时手机仍可连接，但不会显示新增工具。完成更新后关闭并重新启动 Paper 连接服务，再刷新 Agent 工具列表。无需解绑。
+0.6.23 的中继只认识旧工具，须先更新中继再安装新版客户端。替换前保留数据、端口与环境变量，标准部署按下文执行。健康检查应包含 `"catalogVersion":27`。仅出现 `toolRefresh:true` 不能证明支持新版标签工具。未升级时手机仍可连接，但不会显示新增工具。完成更新后关闭并重新启动 Paper 连接服务，再刷新 Agent 工具列表。无需解绑。
 
 ### 0.6.24 操作示例
 
@@ -202,4 +219,4 @@ curl -fsS https://paper.wordrelay.dpdns.org:8445/health
 
 ## 6. Agent 写入约定
 
-list_books 后用 create_document 写入 book、title、content 和唯一 operation_id。每段最多 32768 UTF-8 字节。长文用 write_chunk 从 index 0 连续发送，再用 finish_document 指定 count。最多 256 段、512 KiB、10000 行，先达到的限制生效。分段存在本次手机连接内存，断开后换新上传编号和操作编号重发。read_text 分页读回，append_text 和 update_block 要求 expected_revision。每次写入使用独立 UUID，原样重试沿用相同 UUID。超时用 get_operation_result 查询 request_id。手机确认限时 90 秒。
+list_books 后用 create_document 写入 book、title、content 和唯一 operation_id。每段最多 32768 UTF-8 字节。长文用 write_chunk 从 index 0 连续发送，再用 finish_document 指定 count。最多 256 段、512 KiB、10000 行，先达到的限制生效。断开后先用 upload_status 核对进度。read_text 分页读回，append_text 和 update_block 要求 expected_revision。每次写入使用独立 UUID，原样重试沿用相同 UUID。超时用 get_operation_result 查询 request_id。手机确认限时 90 秒。

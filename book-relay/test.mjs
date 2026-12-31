@@ -53,7 +53,7 @@ test('upgrade an existing pair, authenticate schema, serialize identical operati
  const req=(path,key,data)=>fetch('http://127.0.0.1:'+server.address().port+path,{method:data?'POST':'GET',headers:{authorization:'Bearer '+key},body:JSON.stringify(data)});
  const {agentToken:a,deviceToken:d}=await (await req('/pair','',{tools:[{name:'list_books'}]})).json();
  const rpc=async(method,params)=>(await (await req('/mcp/'+a,'',{id:1,jsonrpc:'2.0',method,params})).json()).result;
- const tools=['upload_status','create_tag','list_tags','pages_by_tag','rename_tag','delete_tag','list_books','create_book','delete_book','rename_book','restore_book','edit_blocks','set_page_tags','read_pdf_page'].map(name=>({name}));
+ const tools=['upload_status','create_tag','list_tags','pages_by_tag','rename_tag','delete_tag','list_books','create_book','delete_book','rename_book','restore_book','edit_blocks','set_page_tags','read_pdf_page','media_upload_status','list_media','read_media_chunk','write_media_chunk','finish_media','edit_media','cancel_media_upload'].map(name=>({name}));
  assert.equal((await req('/device/tools',a,{tools})).status,401);
  assert.equal((await req('/device/tools',d,{tools:[{name:'not_allowed'}]})).status,400);
  assert.equal((await req('/device/tools',d,{tools})).status,200);
@@ -69,6 +69,16 @@ test('upgrade an existing pair, authenticate schema, serialize identical operati
  assert.equal(rows[0].id,args.operation_id);
  await req('/device/result',d,{id:args.operation_id,result:{book_id:'one',changed_count:1}});
  for(const r of await calls)assert.equal(r.structuredContent.result.book_id,'one');
+ const chunk={...args,operation_id:randomUUID(),upload_id:randomUUID(),offset:0,data:Buffer.alloc(393216,255).toString("base64")};
+ const sendChunk=()=>rpc('tools/call',{name:'write_media_chunk',arguments:chunk});
+ const upload=sendChunk();
+ let batch=[];
+ for(let i=0;i<25&&!batch.length;i++)batch=await (await req('/device/poll',d)).json();
+ assert.equal(batch.length,1);
+ assert.ok(JSON.stringify(batch[0]).includes(chunk.data));
+ await req('/device/result',d,{id:chunk.operation_id,result:{next_offset:393216}});
+ assert.equal((await upload).structuredContent.result.next_offset,393216);
+ assert.equal((await sendChunk()).structuredContent.result.next_offset,393216);
  assert.equal((await create({...args,book:'b'})).structuredContent.status,'conflict');
  assert.deepEqual(await (await req('/device/poll',d)).json(),[]);
  await req('/device/close',d,{});

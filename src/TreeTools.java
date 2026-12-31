@@ -10,7 +10,7 @@ final class TreeTools {
  static final List<String> PAGE=Arrays.asList("read_pdf_page","edit_page","edit_blocks","set_page_tags","list_page_trash","restore_page");
  static void add(JSONArray list)throws Exception{
   Mcp m=new Mcp(new Mcp.Library(new File("."),false));
-  Spaces.add(m,list);BookTags.schema(m,list);PageBatch.schema(m,list);PageHistory.schema(m,list);
+  Spaces.add(m,list);BookTags.schema(m,list);PageBatch.schema(m,list);PageHistory.schema(m,list);MediaStoreApi.schema(m,list);
   list.put(m.tool("paper_info","Paper capabilities and authorized workspace. Only this workspace is accessible."));
   list.put(m.tool("list_book_trash","Recoverable authorized Books in the current workspace."));
   list.put(m.tool("create_book","Create Book only with explicit workspace management grant.","workspace_id:string","book:string","operation_id:string"));
@@ -71,11 +71,11 @@ final class TreeTools {
     }
     PaperEditor.Document copy=PaperEditor.Document.unpublished(source.root,id);
     File[] files=doc.assets.listFiles();
-    if(files!=null)for(File file:files)if(file.isFile()&&file.getName().matches("[a-zA-Z0-9_-]+[.]png"))
+    if(files!=null)for(File file:files)if(file.isFile()&&(file.getName().matches("[a-zA-Z0-9_-]+[.]png")||file.getName().matches("m-[a-f0-9]{64}[.]bin")))
      java.nio.file.Files.copy(file.toPath(),new File(copy.assets,file.getName()).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     doc=copy;rev=1;
     d.put("document_id",id).put("copy_op",hash);
-    for(String key:new String[]{"receipts","tree_op","upload","create_hash","created_title","count"})d.remove(key);
+    for(String key:new String[]{"media_receipts","receipts","tree_op","upload","create_hash","created_title","count"})d.remove(key);
    }else throw new IllegalArgumentException();
    if(!source.scope.equals(dest.scope)&&d.has("tags")){
     List<String> names=new ArrayList<>();JSONArray tags=d.getJSONArray("tags");for(int i=0;i<tags.length();i++)names.add(tags.getString(i));

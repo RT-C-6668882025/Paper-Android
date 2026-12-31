@@ -465,6 +465,15 @@ final class PaperEditor {
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(stream)){
      for(String name:new String[]{"state.json","document.md","document.pdf"})zip(z,new File(v,name),name);
      LinkedHashSet<String> referenced=new LinkedHashSet<>();for(String line:markdown().split("\\n",-1)){Matcher m=IMAGE.matcher(line);if(m.matches())referenced.add(m.group(2));}
+     JSONArray media=MediaStoreApi.media(get());
+     for(int j=0;j<media.length();j++){
+      JSONObject item=media.getJSONObject(j);File original=MediaStoreApi.payload(this,item);
+      if(!PaperSync.sha(original).equals(item.getString("sha256")))throw new IOException("附件校验不符");
+      referenced.add(original.getName());
+      if(item.optString("preview").matches("p-[a-f0-9]{64}[.]png"))referenced.add(item.getString("preview"));
+     }
+     java.util.regex.Matcher refs=java.util.regex.Pattern.compile("assets/([A-Za-z0-9_-]+[.]png)").matcher(markdown());
+     while(refs.find())if(new File(assets,refs.group(1)).isFile())referenced.add(refs.group(1));
      for(String name:referenced){File f=new File(assets,name);if(!f.isFile())throw new IOException("附件缺失: "+name);zip(z,f,"assets/"+name);}
     }
    }

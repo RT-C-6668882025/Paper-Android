@@ -140,6 +140,7 @@ public class Home extends Chrome {
    int k=i;TextView item=action(names[i],()->{d.dismiss();if(k==0)takePhoto();else if(k==1)pick(2);else newHandout();});
    item.setTextColor(ink());item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);item.setMinHeight(dp(56));leading(item,icons[i],blue());stack.addView(item,-1,-2);
   }
+  TextView attach=action("添加附件到页面",()->{d.dismiss();MediaPanel.choosePage(this);});attach.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);attach.setTextColor(ink());leading(attach,"plus",blue());stack.addView(attach,-1,-2);
   stack.addView(hairline(),-1,1);stack.addView(action("取消",d::dismiss),-1,-2);showSheet(d,stack);
  }
  void home(){
@@ -156,7 +157,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.26",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.27",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -205,9 +206,15 @@ public class Home extends Chrome {
   if(code==3)i.putExtra(Intent.EXTRA_TITLE,"笔记.pdf");
   i.addFlags(67);try{startActivityForResult(i,code);}catch(Exception ex){msg("未找到系统文件选择器");}
  }
+ MediaPanel mediaPanel;androidx.media3.exoplayer.ExoPlayer mediaPlayer;
  SourceMerge sourceMerge;
  protected void onActivityResult(int code,int result,Intent data){
   super.onActivityResult(code,result,data);
+  if(code==MediaPanel.PICK||code==MediaPanel.SAVE){
+   MediaPanel panel=mediaPanel;mediaPanel=null;
+   if(panel!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)panel.result(code,data.getData());
+   return;
+  }
   if(code==9270){SourceMerge merge=sourceMerge;sourceMerge=null;if(merge!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null)merge.read(data.getData());return;}
   if(code==873){
    if(result==RESULT_OK&&data!=null&&data.getData()!=null){
@@ -814,7 +821,7 @@ public class Home extends Chrome {
   appearancePrefs().edit().putInt("light",light).putInt("night",night).apply();recreate();
  }
  protected void onResume(){super.onResume();BookLink.visible=this;AiConnectionService.observer=liveAi;aiTick.run();}
- protected void onPause(){aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
+ protected void onPause(){if(mediaPlayer!=null)mediaPlayer.pause();aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
   if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
   new AlertDialog.Builder(this).setTitle("连接 AI").setMessage("配对后可复制固定 MCP 地址。默认所有 Book 私密。中继可见授权内容，连接期间会在后台运行。")
@@ -915,9 +922,9 @@ public class Home extends Chrome {
  File composerRoot(String workspace){return new File(new File(getFilesDir(),"composer"),workspace);}
  private void openComposer(String name,String md){try{PaperEditor.openDocument(this,PaperEditor.Document.newDraft(composerRoot(),name,md),()->{},this::exportComposer,this::showComposerSources);}catch(Exception ex){msg("创建草稿失败");}}
  void pdfActions(PaperEditor.Document doc){
-  popup("已入知识库 · PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","合并外部文字","打开知识库"},i->{
+  popup("已入知识库 · PDF 和 Markdown",new String[]{"导出 PDF","导出 Markdown","编辑全文","同步到文件夹","合并外部文字","附件","打开知识库"},i->{
    if(i==2)PaperEditor.openDocument(this,doc,()->{},this::exportComposer,this::showComposerSources);
-   else if(i==4)popup("选择修改后的文件",new String[]{"Markdown 源文件","PDF 可定位文字"},k->SourceMerge.pick(this,doc,k==1));else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);else knowledge();
+   else if(i==5)MediaPanel.open(this,doc);else if(i==4)popup("选择修改后的文件",new String[]{"Markdown 源文件","PDF 可定位文字"},k->SourceMerge.pick(this,doc,k==1));else if(i<4)exportComposer(doc,new String[]{"pdf","md","","sync"}[i]);else knowledge();
   });
  }
  private void composerLibrary(){knowledge();}

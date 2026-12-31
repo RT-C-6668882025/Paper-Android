@@ -41,7 +41,7 @@ final class PageHistory{
    String fingerprint=BookText.digest(op+"|"+target+"|"+a.getLong("expected_revision"));
    if(fingerprint.equals(now.optString("restore_op")))return obj("replayed",true,"changed_count",0,"revision",current);
    if(current!=a.getLong("expected_revision")||doc.draft()!=null||current==target)return obj("status","conflict","changed_count",0);
-   for(String key:new String[]{"blocks","source_map"}){
+   for(String key:new String[]{"blocks","source_map","media"}){
     if(old.has(key))now.put(key,old.get(key));else now.remove(key);
    }
    now.put("revision",current+1).put("restore_op",fingerprint);

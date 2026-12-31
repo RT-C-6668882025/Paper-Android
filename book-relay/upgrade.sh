@@ -35,7 +35,7 @@ systemctl stop "$unit"
 if [[ -f "$data" ]]; then cp -p "$data" "$backup/books.json"; fi
 install -m 0644 relay.mjs "$file"
 systemctl start "$unit"
-curl -fsS --retry 5 --retry-connrefused --max-time 5 "http://127.0.0.1:$port/health" | grep -F '"devicePairing":true' | grep -F '"catalogVersion":25'
+curl -fsS --retry 5 --retry-connrefused --max-time 5 "http://127.0.0.1:$port/health" | grep -F '"devicePairing":true' | grep -F '"catalogVersion":27'
 trap - ERR INT TERM
 echo '本机升级成功，检查公网反代'
-curl -fsS --max-time 12 https://paper.wordrelay.dpdns.org:8445/health | grep -F '"devicePairing":true' | grep -F '"catalogVersion":25'
+curl -fsS --max-time 12 https://paper.wordrelay.dpdns.org:8445/health | grep -F '"devicePairing":true' | grep -F '"catalogVersion":27'

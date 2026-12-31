@@ -23,7 +23,7 @@ final class Shelf {
  final List<TextView> choices=new ArrayList<>();
  final List<String> keys=new ArrayList<>();
  static final class Entry {
-  String name,id,book,parent;final List<String> tags=new ArrayList<>();int order,depth;long revision;long last;boolean starred;
+  String name,id,book,parent;final List<String> tags=new ArrayList<>();int order,depth,attachments;long revision;long last;boolean starred;
  }
  Shelf(Home home,String ws,SharedPreferences prefs,JSONArray docs){
   h=home;workspace=ws;meta=prefs;wide=h.wide();details=h.box(1);details.setGravity(Gravity.TOP);
@@ -32,7 +32,7 @@ final class Shelf {
    Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
    e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
-   e.parent=doc.optString("parent_id");e.order=meta.getInt(k+"order",doc.optInt("sort_order"));JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
+   e.attachments=MediaStoreApi.media(doc).length();e.parent=doc.optString("parent_id");e.order=meta.getInt(k+"order",doc.optInt("sort_order"));JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
    all.add(e);books.computeIfAbsent(e.book,n->new ArrayList<>()).add(e);
   }
@@ -172,7 +172,7 @@ final class Shelf {
    ImageView thumb=new ImageView(h);thumb.setBackgroundColor(Color.WHITE);thumb.setElevation(h.dp(2));thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
    line.addView(thumb,h.dp(wide?80:58),h.dp(wide?104:76));h.gap(line,17);thumbnail(thumb,e);
    LinearLayout labels=h.box(1);TextView name=h.label(e.name,18);name.setPadding(0,0,0,0);name.setTypeface(h.serif());name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
-   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+path(byId.get(e.parent)))+"  ·  PDF"+(e.tags.isEmpty()?"":" · #"+String.join(" #",e.tags)),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
+   TextView info=h.label((e.starred?"已收藏 · ":"")+e.book+(e.parent.isEmpty()?"":" › "+path(byId.get(e.parent)))+"  ·  PDF"+(e.attachments>0?"  ·  "+e.attachments+" 个附件":"")+(e.tags.isEmpty()?"":" · #"+String.join(" #",e.tags)),13);info.setTextColor(h.gray());h.truncate(info);info.setPadding(0,h.dp(6),0,0);labels.addView(info);
    h.cell(line,labels);line.setContentDescription(e.name+"，"+info.getText());
    if(children.containsKey(e.id)){
     boolean folded=h.foldedPages.contains(e.id);

@@ -8,15 +8,15 @@ const string={type:'string'};
 const schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
 const receipt={name:'get_operation_result',description:'查询指令保存结果，不重复执行。回执保留 7 天。',inputSchema:schema({request_id:string},['request_id'])};
 const allowed=new Set(['list_books','list_documents','search','read_blocks','read_text','get_sources','create_document','append_text','update_block','write_chunk','finish_document']);
-const changes=['manage_pages','restore_revision','create_tag','rename_tag','delete_tag','transfer_page','create_workspace','switch_workspace','rename_workspace','delete_workspace','restore_workspace','create_book','rename_book','delete_book','restore_book','edit_page','restore_page','edit_blocks','set_page_tags'];
-for(const n of [...changes,'list_revisions','compare_revision','upload_status','list_tags','pages_by_tag','list_workspaces','paper_info','list_book_trash','read_pdf_page','list_page_trash'])allowed.add(n);
+const changes=['write_media_chunk','finish_media','cancel_media_upload','edit_media','manage_pages','restore_revision','create_tag','rename_tag','delete_tag','transfer_page','create_workspace','switch_workspace','rename_workspace','delete_workspace','restore_workspace','create_book','rename_book','delete_book','restore_book','edit_page','restore_page','edit_blocks','set_page_tags'];
+for(const n of [...changes,'media_upload_status','read_media_chunk','list_media','list_revisions','compare_revision','upload_status','list_tags','pages_by_tag','list_workspaces','paper_info','list_book_trash','read_pdf_page','list_page_trash'])allowed.add(n);
 const validTools=t=>Array.isArray(t)&&t.length>0&&t.length<=allowed.size&&JSON.stringify(t).length<=65536&&t.every(x=>allowed.has(x?.name))&&new Set(t.map(x=>x.name)).size===t.length;
 const MUTATIONS=new Set([...changes,'create_document','append_text','update_block','write_chunk','finish_document']);
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const fingerprint=(name,args)=>createHash('sha256').update(JSON.stringify(canonical([name,args]))).digest('hex');
 export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,dataFile=null,offlineAfter=20000,deliveryLease=20000,retention=7*86400000,pollWait=1000}={}){
  const sessions=new Map(),devices=new Map();
- const save=()=>{if(!dataFile)return;mkdirSync(dirname(dataFile),{recursive:true,mode:0o700});const snapshot=[...sessions.values()].map(s=>({agent:s.agent,device:s.device,tools:s.tools,records:[...s.records.values()].filter(r=>MUTATIONS.has(r.name)&&r.name!=="write_chunk"&&["succeeded","failed"].includes(r.status))}));const tmp=dataFile+'.tmp';writeFileSync(tmp,JSON.stringify({version:2,sessions:snapshot}),{mode:0o600});chmodSync(tmp,0o600);const fd=openSync(tmp,'r');try{fsyncSync(fd)}finally{closeSync(fd)}renameSync(tmp,dataFile);const dir=openSync(dirname(dataFile),'r');try{fsyncSync(dir)}finally{closeSync(dir)}};
+ const save=()=>{if(!dataFile)return;mkdirSync(dirname(dataFile),{recursive:true,mode:0o700});const snapshot=[...sessions.values()].map(s=>({agent:s.agent,device:s.device,tools:s.tools,records:[...s.records.values()].filter(r=>MUTATIONS.has(r.name)&&!["write_chunk","write_media_chunk"].includes(r.name)&&["succeeded","failed"].includes(r.status))}));const tmp=dataFile+'.tmp';writeFileSync(tmp,JSON.stringify({version:2,sessions:snapshot}),{mode:0o600});chmodSync(tmp,0o600);const fd=openSync(tmp,'r');try{fsyncSync(fd)}finally{closeSync(fd)}renameSync(tmp,dataFile);const dir=openSync(dirname(dataFile),'r');try{fsyncSync(dir)}finally{closeSync(dir)}};
  const restore=raw=>{const s={agent:raw.agent,device:raw.device,tools:raw.tools,lastSeen:0,records:new Map((raw.records||[]).map(r=>[r.id,r])),waiters:new Map()};sessions.set(s.agent,s);devices.set(s.device,s);return s};
  if(dataFile&&existsSync(dataFile)){const stored=JSON.parse(readFileSync(dataFile,'utf8'));if(stored.version!==2||!Array.isArray(stored.sessions))throw Error('Unsupported relay data format');stored.sessions.forEach(restore)}
  const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(data===undefined?'':JSON.stringify(data))};
@@ -24,13 +24,13 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
  const wake=(s,id,result)=>{const callbacks=s.waiters.get(id)||[];s.waiters.delete(id);callbacks.forEach(f=>f(result))};
  const drop=s=>{sessions.delete(s.agent);devices.delete(s.device);save();for(const id of s.waiters.keys())wake(s,id,{request_id:id,status:'revoked',error:'配对已解除',data_changed:'unknown'})};
  const view=r=>({request_id:r.id,status:r.status,...(r.result!==undefined?{result:r.result}:{}),...(r.error?{error:r.error}:{}),data_changed:r.status==='succeeded'?(typeof r.result?.changed_count==='number'?r.result.changed_count>0:MUTATIONS.has(r.name)):r.status==='failed'?(r.dataChanged??'unknown'):r.status==='pending'?false:'unknown'});
- const cleanup=setInterval(()=>{let changed=false;for(const s of sessions.values())for(const [id,r]of s.records){if(['succeeded','failed'].includes(r.status)&&Date.now()-r.updated>(MUTATIONS.has(r.name)?retention:60000)){s.records.delete(id);changed=true}}if(changed)save()},60000);cleanup.unref();
+ const cleanup=setInterval(()=>{let changed=false;for(const s of sessions.values())for(const [id,r]of s.records){if(['succeeded','failed'].includes(r.status)&&Date.now()-r.updated>(MUTATIONS.has(r.name)&&r.name!=="write_media_chunk"?retention:60000)){s.records.delete(id);changed=true}}if(changed)save()},60000);cleanup.unref();
  const server=http.createServer(async(req,res)=>{try{
   const origin=req.headers.origin;if(origin&&!origins.includes(origin))return send(res,403,{error:'Origin not allowed'});
   if(origin){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');res.setHeader('Access-Control-Allow-Headers','Content-Type,Authorization,MCP-Protocol-Version');res.setHeader('Access-Control-Allow-Methods','POST,GET,OPTIONS')}
   if(req.method==='OPTIONS')return send(res,204);
   const path=new URL(req.url,'http://relay').pathname;
-  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,catalogVersion:25,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
+  if(path==='/health'&&req.method==='GET')return send(res,200,{ok:true,protocol:2,catalogVersion:27,toolRefresh:true,devicePairing:!pairKey,persistent:!!dataFile});
   if(path==='/pair'&&req.method==='POST'){
    if(pairKey&&req.headers.authorization!=='Bearer '+pairKey)return send(res,403,{error:'Pairing denied'});
    const {tools}=await body(req);
@@ -58,7 +58,7 @@ export function createRelay({pairKey,origins=[],timeout=25000,maxSessions=1000,d
        r.status='failed';r.error='连接过期，请检查文档后再提交';r.updated=Date.now();
        delete r.arguments;wake(s,id,view(r));changed=true;
       }
-      if(!MUTATIONS.has(r.name)||r.name==='write_chunk')s.records.delete(id);
+      if(!MUTATIONS.has(r.name)||['write_chunk','write_media_chunk'].includes(r.name))s.records.delete(id);
      }
      if(changed)save();
     }

@@ -44,10 +44,16 @@ final class TabletReviewProbe {
     TreeTools.page(lib,"edit_page",Mcp.obj("document_id",rootPage,"action","parent","value",parent,"expected_revision",lib.existing(rootPage).get().getLong("revision"),"operation_id","cycle"));
     throw new AssertionError("cycle allowed");
    }catch(IllegalArgumentException expected){}
+   lib.textApi.staging=new File(h.getCacheDir(),"fixture-parts");
+   MediaProbe.attach(lib,rootPage,"示意图.png",MediaProbe.png(),1);
+   MediaProbe.attach(lib,rootPage,"录音.wav",MediaProbe.wav(),-1);
    final String leaf=parent;
    p.runOnMainSync(()->{h.chosenBook=scope;h.refreshLibraries();});
    IntegrationProbe.await(p,()->h.activeShelf.byId.containsKey(leaf)&&h.activeShelf.byId.get(leaf).depth==2,"nested shelf");
    Thread.sleep(600);AppearanceProbe.screenshot(p,"TABLET_TREE");
+   MediaPanel mediaPanel=new MediaPanel(h,lib.existing(rootPage));
+   p.runOnMainSync(mediaPanel::show);Thread.sleep(500);AppearanceProbe.screenshot(p,"TABLET_MEDIA");
+   p.runOnMainSync(()->mediaPanel.panelDialog.dismiss());
    java.util.concurrent.atomic.AtomicReference<PageOrganizer> organizer=new java.util.concurrent.atomic.AtomicReference<>();
    p.runOnMainSync(()->{
     PageOrganizer panel=new PageOrganizer(new PageActions(h.activeShelf,scope),"",false);

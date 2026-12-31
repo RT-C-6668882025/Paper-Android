@@ -49,7 +49,7 @@ final class BookLink {
    else{
     if((args.has("workspace_id")||grants(c).getBoolean("spaces",false))&&!Catalog.authorized(c).getName().equals(args.optString("workspace_id")))throw new SecurityException();
     String book=args.getString("book");Mcp.Library l=library(c,book);
-    result=name.equals("manage_pages")?PageBatch.apply(l,args):PageHistory.tools.contains(name)?PageHistory.call(l,name,args):name.equals("upload_status")?l.textApi.progress(args):BookTags.tools.contains(name)?BookTags.run(l,name,args):name.equals("transfer_page")?TreeTools.transfer(l,library(c,args.getString("destination")),args):TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
+    result=MediaStoreApi.names.contains(name)?MediaStoreApi.run(l,name,args):name.equals("manage_pages")?PageBatch.apply(l,args):PageHistory.tools.contains(name)?PageHistory.call(l,name,args):name.equals("upload_status")?l.textApi.progress(args):BookTags.tools.contains(name)?BookTags.run(l,name,args):name.equals("transfer_page")?TreeTools.transfer(l,library(c,args.getString("destination")),args):TreeTools.PAGE.contains(name)?TreeTools.page(l,name,args):l.call(name,args);
     if(l.revoked||grants(c).getInt("book:"+book,0)==0)throw new SecurityException();
     if(name.equals("update_block"))result.remove("text");
    }

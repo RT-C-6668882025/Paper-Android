@@ -148,6 +148,7 @@ public class Probe extends Instrumentation {
    probe("visual-edit",failures,()->PaperVisualEditProbe.run(ctx));
    probe("book-text",failures,()->BookTextProbe.run(ctx));
    probe("rich-pdf",failures,()->RichProbe.run(ctx));
+   probe("media-attachments",failures,()->MediaProbe.run(ctx));
    probe("model-api",failures,()->PaperModelAiProbe.run(ctx));
    probe("workspace-mcp",failures,()->WorkspaceMcpProbe.run());
    probe("workspace-backend",failures,()->PaperWorkspaceBackendProbe.run(ctx));
