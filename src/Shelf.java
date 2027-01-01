@@ -123,9 +123,9 @@ final class Shelf {
    View stripe=new View(h);stripe.setBackgroundColor(0x99ffdfb7);book.addView(stripe,h.dp(32),h.dp(1));
    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(h.dp(86),h.dp(118),Gravity.CENTER);book.setTranslationX(k*h.dp(48));book.setTranslationY(k==0?-h.dp(5):h.dp(5));art.addView(book,p);
   }
-  group.addView(art,-1,h.dp(148));TextView title=heading("创建第一个知识库");title.setGravity(Gravity.CENTER);group.addView(title);
+  group.addView(art,-1,h.dp(148));TextView title=heading("还没有资料");title.setGravity(Gravity.CENTER);group.addView(title);
   TextView note=h.label("用页面整理文字、图片和文件",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
-  h.gap(group,10);TextView start=h.action("新建知识库",()->new LibraryMenu(h).create());h.primary(start);group.addView(start,h.dp(176),-2);group.addView(h.action("添加资料",h::addPaper),h.dp(176),-2);
+  h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.primary(start);group.addView(start,h.dp(176),-2);
   host.addView(group,-1,-2);h.appear(group,true);
  }
  void cover(LinearLayout parent,String name,int count){
