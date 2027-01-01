@@ -327,6 +327,21 @@ public class Home extends Chrome {
   String path(String id){return meta.getString(key(id,"path"),"");}
   boolean flag(String id,String prop){return meta.getBoolean(key(id,prop),false);}
   long recent(String id){return meta.getLong(key(id,"recent"),0);}
+  final ArrayList<String> missingLinks=new ArrayList<>();
+  void viewOptions(){
+   ArrayList<String> options=new ArrayList<>(Arrays.asList(filters).subList(0,hasLegacyPaths()?5:4));
+   int count=options.size();
+   if(libraryName==null&&!missingLinks.isEmpty())options.add("未找到原页面的旧引用（"+missingLinks.size()+"）");
+   popup("查看",options.toArray(new String[0]),i->{
+    if(!active(generation))return;
+    if(i==count){
+     popup("旧引用仍保留，原页面可能尚未确认",missingLinks.toArray(new String[0]),k->
+      popup(missingLinks.get(k),new String[]{"知道了"},ignored->{}));
+     return;
+    }
+    mode=i;limit=80;checked.clear();order=i==2?3:0;refresh();
+   });
+  }
   boolean hasLegacyPaths(){
    for(String id:ids)if(!path(id).isEmpty()&&(libraryName==null||libraryName.equals(docs.get(id).optString("library"))))return true;
    return false;
@@ -346,7 +361,13 @@ public class Home extends Chrome {
      }
     }
     for(String alias:meta.getStringSet(prefix+"copies",Collections.emptySet())){
-     String origin=meta.getString(key(alias,"origin"),"");if(alias.matches("link-[A-Za-z0-9_-]{1,128}")&&origin.startsWith("pdf-")&&docs.containsKey(origin)&&!flag(origin,"trash")){ids.add(alias);docs.put(alias,docs.get(origin));}
+     if(!alias.matches("link-[A-Za-z0-9_-]{1,128}"))continue;
+     String origin=meta.getString(key(alias,"origin"),"");
+     if(!origin.startsWith("pdf-")||!docs.containsKey(origin)){
+      missingLinks.add(meta.getString(key(alias,"name"),alias)+" · "+alias+" → "+(origin.isEmpty()?"原页面未知":origin));
+      continue;
+     }
+     if(!flag(origin,"trash")){ids.add(alias);docs.put(alias,docs.get(origin));}
     }
    }catch(Exception e){msg("读取页面失败");return;}
    indexPages();
@@ -363,7 +384,7 @@ public class Home extends Chrome {
     });
    })));layout.addView(top);
    search=new EditText(Home.this);search.setHint("搜索标题、正文或知识库");search.setSingleLine();search.setTextSize(16);search.setBackground(round(surface(),14));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
-   LinearLayout options=box(0);filter=action("全部",()->popup("查看",!hasLegacyPaths()?Arrays.copyOf(filters,4):filters,i->{mode=i;limit=80;checked.clear();order=i==2?3:0;refresh();}));
+   LinearLayout options=box(0);filter=action("全部",this::viewOptions);
    truncate(filter);cell(options,filter);sort=action("排序",()->popup("排序",orders,i->{order=i;refresh();}));options.addView(sort);layout.addView(options);
    ScrollView sc=new ScrollView(Home.this);rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(layout,sc);
    bar=box(0);layout.addView(bar);for(int child=0;child<layout.getChildCount();child++)limitWidth(layout.getChildAt(child),720);

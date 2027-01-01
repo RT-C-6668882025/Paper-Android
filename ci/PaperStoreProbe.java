@@ -11,7 +11,7 @@ import java.util.UUID;
 public final class PaperStoreProbe {
  private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
  private static JSONArray rect(double y)throws JSONException{return new JSONArray().put(new JSONArray().put(.2).put(y).put(.4).put(y+.05));}
- static void testLegacyArchive(Context c,PaperStore store,File backup)throws Exception{
+ static void testLegacyArchive(Context c,PaperStore store,File backup,int format)throws Exception{
   PaperStoreArchive.checkArchiveSize(1024L*1024*1024+1);
   PaperStoreArchive.checkArchiveSize(PaperStoreArchive.MAX_ARCHIVE);
   boolean refused=false;
@@ -24,11 +24,22 @@ public final class PaperStoreProbe {
    try(java.util.zip.ZipFile src=new java.util.zip.ZipFile(backup);
        java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new FileOutputStream(old))){
     JSONObject m=new JSONObject(new String(PaperStoreArchive.read(src,"manifest.json",PaperStoreArchive.MAX_MANIFEST),"UTF-8"));
-    m.remove("page_state");m.put("schema_version",5);
+    m.remove("page_state");m.put("schema_version",format);
+    JSONObject tables=m.getJSONObject("tables"),originals=m.getJSONObject("originals");
+    if(format<5){
+     tables.remove("renditions");
+     JSONObject sources=new JSONObject();JSONArray versions=tables.getJSONArray("versions");
+     for(int i=0;i<versions.length();i++){
+      String hash=versions.getJSONObject(i).getString("sha256");sources.put(hash,originals.getLong(hash));
+     }
+     m.put("originals",sources);
+    }
+    if(format==3){tables.remove("page_layout");tables.remove("page_layout_words");}
     byte[] bytes=m.toString().getBytes("UTF-8");
     java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=src.entries();
     while(entries.hasMoreElements()){
      java.util.zip.ZipEntry e=entries.nextElement();String name=e.getName();
+     if(name.startsWith("originals/")&&!m.getJSONObject("originals").has(name.substring(10)))continue;
      out.putNextEntry(new java.util.zip.ZipEntry(name));
      if(name.equals("manifest.json"))out.write(bytes);
      else if(name.equals("manifest.sha256"))out.write(PaperStoreArchive.digest(bytes).getBytes("US-ASCII"));
@@ -38,7 +49,7 @@ public final class PaperStoreProbe {
    }
    JSONObject result=store.restoreWorkspace(old,target);
    check(!result.getBoolean("includes_page_state")&&store.listVersions(target).length()==3&&
-    new File(root,"testdoc/head.json").isFile()&&new File(root,"testdoc/assets/test.png").length()==3,"v5 sources and composer without page settings");
+    new File(root,"testdoc/head.json").isFile()&&new File(root,"testdoc/assets/test.png").length()==3,"v"+format+" sources and composer without page settings");
   }finally{old.delete();PaperStoreArchive.deleteDir(root);}
  }
  static void testFaults(Context c,File fixture)throws Exception{
@@ -211,17 +222,25 @@ public final class PaperStoreProbe {
    File malicious=File.createTempFile("paper-unsafe-",".zip",c.getCacheDir());
    File corrupted=File.createTempFile("paper-corrupt-",".zip",c.getCacheDir());
    String destination="restored_"+UUID.randomUUID();
+   android.content.SharedPreferences pagePrefs=c.getSharedPreferences("paper_library",0);
+   String srcPrefix="organize:"+ws+":",dstPrefix="organize:"+destination+":";
    File sourceComposer=new File(new File(c.getFilesDir(),"composer"),ws),targetComposer=new File(new File(c.getFilesDir(),"composer"),destination),doc=new File(sourceComposer,"testdoc");
    File assets=new File(doc,"assets");check(assets.mkdirs(),"composer fixture");
    JSONObject state=new JSONObject().put("document_id","testdoc").put("blocks",new JSONArray().put(new JSONObject().put("text","unchanged md").put("sources",new JSONArray().put(second)).put("derived_from_block",bid))).put("revision",1);
    try(FileOutputStream out=new FileOutputStream(new File(doc,"head.json"))){out.write(state.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
    try(FileOutputStream out=new FileOutputStream(new File(assets,"test.png"))){out.write(new byte[]{1,2,3});}
    try{
+    check(pagePrefs.edit().putStringSet(srcPrefix+"copies",new java.util.HashSet<>(java.util.Arrays.asList("link-one","link-lost")))
+      .putString(srcPrefix+"link-one:origin","pdf-testdoc").putString(srcPrefix+"link-lost:origin","pdf-missing")
+      .putString(srcPrefix+"link-one:name","alias").putString(srcPrefix+"link-one:path","old/path")
+      .putBoolean(srcPrefix+"link-one:trash",true).putBoolean(srcPrefix+"pdf-testdoc:star",true)
+      .putInt(srcPrefix+"pdf-testdoc:order",7).commit(),"seed page settings");
     store.setImportFault(step->{if("archive_before_publish".equals(step))throw new InterruptedIOException("injected backup cancellation after zip sync");});boolean backupInterrupted=false;try{store.exportWorkspace(ws,backup);}catch(InterruptedIOException e){backupInterrupted=true;}finally{store.setImportFault(null);}
     check(backupInterrupted&&!backup.exists()&&store.openOriginal(vid).length()==ver.getLong("byte_count"),"failed archive publish leaves old source");
     JSONObject summary=store.exportWorkspace(ws,backup);check(summary.getInt("originals")==3&&backup.isFile(),"source workspace export");
     store.setImportFault(step->{if("restore_before_commit".equals(step))throw new InterruptedIOException("injected restore failure after composer publication");});boolean restoreInterrupted=false;try{store.restoreWorkspace(backup,destination);}catch(InterruptedIOException e){restoreInterrupted=true;}finally{store.setImportFault(null);}
     check(restoreInterrupted&&store.listVersions(destination).length()==0&&!targetComposer.exists(),"restore rollback includes scoped composer directory");
+    check(PaperStoreArchive.pageState(pagePrefs,destination).length()==0,"failed restore leaves no page settings");
     JSONObject restored=store.restoreWorkspace(backup,destination);String rvid=restored.getJSONObject("version_id_map").getString(vid),ranchor=restored.getJSONObject("anchor_id_map").getString(second),rbid=restored.getJSONObject("block_id_map").getString(bid);
     check(!vid.equals(rvid)&&!second.equals(ranchor),"restore remaps IDs");
     String restoredTextVersion=restored.getJSONObject("version_id_map").getString(textVersion);check(store.openOriginal(restoredTextVersion).length()==tv.getLong("byte_count")&&store.openRendition(restoredTextVersion).length()==rendition.getLong("byte_count"),"original and rendition restored separately");
@@ -234,8 +253,12 @@ public final class PaperStoreProbe {
     try(android.database.Cursor cursor=store.getReadableDatabase().rawQuery("SELECT strokes,undo_log FROM paper_ink WHERE version_id=? AND page=0",new String[]{rvid})){check(cursor.moveToFirst(),"ink row restored");JSONObject stroke=new JSONArray(cursor.getString(0)).getJSONObject(0);check(stroke.getString("anchor_id").equals(ranchor)&&stroke.getString("block_id").equals(rbid),"ink references remapped");JSONObject oldStroke=new JSONArray(new JSONArray(cursor.getString(1)).getString(0)).getJSONObject(0);check(oldStroke.getString("anchor_id").equals(ranchor),"ink undo references remapped");}
     File restoredDoc=new File(targetComposer,"testdoc");JSONObject restoredState;try(InputStream in=new FileInputStream(new File(restoredDoc,"head.json"))){restoredState=new JSONObject(new String(PaperStoreArchive.limited(in,4096),java.nio.charset.StandardCharsets.UTF_8));}
     JSONObject restoredBlock=restoredState.getJSONArray("blocks").getJSONObject(0);check(restoredBlock.getJSONArray("sources").getString(0).equals(ranchor)&&restoredBlock.getString("derived_from_block").equals(rbid)&&restoredBlock.getString("text").equals("unchanged md")&&new File(new File(restoredDoc,"assets"),"test.png").length()==3,"composer metadata and bytes restored/remapped");
-    check(restored.getBoolean("includes_page_state"),"v6 page settings");
-    testLegacyArchive(c,store,backup);
+    check(restored.getBoolean("includes_page_state")&&pagePrefs.getStringSet(dstPrefix+"copies",java.util.Collections.emptySet()).equals(pagePrefs.getStringSet(srcPrefix+"copies",null))&&
+     "pdf-missing".equals(pagePrefs.getString(dstPrefix+"link-lost:origin",""))&&"pdf-testdoc".equals(pagePrefs.getString(dstPrefix+"link-one:origin",""))&&
+     "alias".equals(pagePrefs.getString(dstPrefix+"link-one:name",""))&&"old/path".equals(pagePrefs.getString(dstPrefix+"link-one:path",""))&&
+     pagePrefs.getBoolean(dstPrefix+"link-one:trash",false)&&pagePrefs.getBoolean(dstPrefix+"pdf-testdoc:star",false)&&
+     pagePrefs.getInt(dstPrefix+"pdf-testdoc:order",0)==7,"v6 scoped page settings and orphan references");
+    for(int format=3;format<=5;format++)testLegacyArchive(c,store,backup,format);
     boolean occupied=false;try{store.restoreWorkspace(backup,destination);}catch(IOException e){occupied=true;}
     check(occupied&&store.listVersions(destination).length()==3,"conflict-safe restore");
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(malicious))){z.putNextEntry(new java.util.zip.ZipEntry("../escape"));z.write(0);z.closeEntry();}
@@ -243,7 +266,10 @@ public final class PaperStoreProbe {
     check(unsafe&&store.listVersions("unsafe").length()==0,"reject Zip traversal");
     try(java.util.zip.ZipFile src=new java.util.zip.ZipFile(backup);java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new FileOutputStream(corrupted))){java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=src.entries();boolean changedBytes=false;while(entries.hasMoreElements()){java.util.zip.ZipEntry entry=entries.nextElement();out.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));try(InputStream in=src.getInputStream(entry)){byte[] data=PaperStoreArchive.limited(in,1024*1024);if(!changedBytes&&entry.getName().startsWith("originals/")){check(data.length>0,"nonempty original");data[0]^=1;changedBytes=true;}out.write(data);}out.closeEntry();}check(changedBytes,"mutated source bytes");}
     boolean badHash=false;try{store.restoreWorkspace(corrupted,"corrupt_probe");}catch(IOException e){badHash=e.getMessage().contains("checksum");}check(badHash&&store.listVersions("corrupt_probe").length()==0,"restore rejects same-length tampered source and leaves DB untouched");
-   }finally{backup.delete();malicious.delete();corrupted.delete();PaperStoreArchive.deleteDir(sourceComposer);PaperStoreArchive.deleteDir(targetComposer);}
+   }finally{
+    android.content.SharedPreferences.Editor cleanup=pagePrefs.edit();
+    for(String savedKey:pagePrefs.getAll().keySet())if(savedKey.startsWith(srcPrefix)||savedKey.startsWith(dstPrefix))cleanup.remove(savedKey);
+    cleanup.commit();backup.delete();malicious.delete();corrupted.delete();PaperStoreArchive.deleteDir(sourceComposer);PaperStoreArchive.deleteDir(targetComposer);}
    System.out.println("PaperStoreProbe: import/dedup/version, anchors/corrections/transactions/replay/reopen, geometry/job, workspace isolation PASS");
   }finally{store.close();c.deleteDatabase(dbName);original.delete();}
  }
