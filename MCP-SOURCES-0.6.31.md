@@ -1,6 +1,14 @@
 # 0.6.31 · 外部资料与 MCP 交互审查
 
-审查基线为 [9920874](https://github.com/RT-C-6668882025/Paper-Android/tree/9920874d5820be8a5955061b84d6592b5ca370e3)。本文记录静态审查与开发建议。版本号代表规划，功能尚未上线。
+审查基线为 [9920874](https://github.com/RT-C-6668882025/Paper-Android/tree/9920874d5820be8a5955061b84d6592b5ca370e3)。本文记录静态审查与开发建议。下文的现状表描述改造前的基线。P0 第一版已进入开发分支，尚未发版。
+
+## P0 首次实现与取舍
+
+参考 [MCP TypeScript SDK 可选工具参数](https://github.com/modelcontextprotocol/typescript-sdk/blob/09a097deb995baa66467bf044d21b62c1f9a0eef/docs/servers/tools.md#L30) 和 [MCP 安全指引](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/b01915d4bbce59b39f65a36a89282f40e72921a4/SECURITY.md#L179)。对比新增工具、复用库任务列表和单独交付临时任务编号三种方案。新增工具需要升级中继白名单，列出临时任务会让其他共用连接的客户端发现编号。因此沿用目录 28 的图片返回和工具名，使用可选 book 字段区分旧调用，设备端在查找知识库前独立分派无库请求。
+
+用户确认预览后主动复制识别指令，编号通过可信对话交给外部 AI。配对连接与编号共同提供访问条件，不识别同一配对下的不同客户端。用户仍需主动提交指令。旧中继初始化文字可能引导模型先列库，建议同步更新中继和刷新工具定义。
+
+首次发送直接使用本次响应。临时任务不进入设备重试队列，发送图片前再次检查任务有效性。普通写入仍按原规则补交回执。测试范围见 [实施追踪](PROGRESS.md)。
 
 ## 先让一张选区独立完成任务
 
