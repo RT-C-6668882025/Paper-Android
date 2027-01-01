@@ -106,7 +106,12 @@ public class AiConnectionService extends Service {
                 if (outbox != null) { boolean ok=deliver(base,secret,outbox); outbox = null;lastAction=ok?"回执已补交":"请核对文档";actionTime=SystemClock.elapsedRealtime(); }
                 if(!synced){
                     try{
-                        request(base,secret,"/device/tools",new JSONObject().put("tools",BookLink.tools(new File(getFilesDir(),"composer"))));
+                        JSONArray catalog=BookLink.tools(new File(getFilesDir(),"composer"));
+                        try{request(base,secret,"/device/tools",new JSONObject().put("tools",catalog));}
+                        catch(Rejected rejected){
+                            if(rejected.code!=400)throw rejected;
+                            request(base,secret,"/device/tools",new JSONObject().put("tools",BookLink.basicTools(catalog)));
+                        }
                         synced=true;
                     }catch(Unauthorized denied){throw denied;}
                     catch(Rejected unsupported){synced=true;}

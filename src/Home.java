@@ -157,7 +157,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.28",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.29",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -956,11 +956,21 @@ public class Home extends Chrome {
  protected void onPause(){if(mediaPlayer!=null)mediaPlayer.pause();aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
   if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
-  new PaperSheet().setTitle("连接 AI").setMessage("配对后可复制固定 MCP 地址。默认所有知识库私密。中继可见授权内容，连接期间会在后台运行。")
-   .setPositiveButton("连接",(d,i)->{
-    if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},872);
-    BookLink.connect(this,"https://paper.wordrelay.dpdns.org:8445",true,false);
+  pairSheet(null);
+ }
+ void pairSheet(String error){
+  File dir=composerRoot();
+  new PaperSheet().setTitle("连接 AI")
+   .setMessage((error==null?"":error+"\n\n")+"首次复制会连接中继并生成专属地址。粘贴到可信的 AI 客户端即可添加 MCP。默认所有知识库私密，中继可见授权内容。")
+   .setPositiveButton("复制 MCP 地址",(d,i)->{
+    msg("正在获取 MCP 地址…");
+    BookLink.connect(this,"https://paper.wordrelay.dpdns.org:8445",true,false,true);
    }).setNeutralButton("知识库权限",(d,i)->libraryGrant(dir,null)).setNegativeButton("取消",null).show();
+ }
+ void copyMcp(String endpoint){
+    ClipData clip=ClipData.newPlainText("Paper MCP",endpoint);PersistableBundle extras=new PersistableBundle();
+    extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
+    getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
  }
  void aiPanel(String endpoint){
   Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -968,11 +978,7 @@ public class Home extends Chrome {
   TextView heading=label("连接 AI",22);heading.setAccessibilityHeading(true);body.addView(heading);
   TextView status=label(AiConnectionService.status,15);status.setTextColor(blue());status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status,-1,-2);
   TextView hint=label("只把地址交给可信的 AI。你可以随时调整每个知识库的权限，无需更换地址。",14);hint.setTextColor(gray());hint.setLineSpacing(dp(3),1);body.addView(hint,-1,-2);gap(body,10);
-  TextView copyLink=action("复制 MCP 地址",()->{
-    ClipData clip=ClipData.newPlainText("Paper MCP",endpoint);PersistableBundle extras=new PersistableBundle();
-    extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
-    getSystemService(ClipboardManager.class).setPrimaryClip(clip);msg("已复制，请仅交给可信 Agent");
-  });primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
+  TextView copyLink=action("复制 MCP 地址",()->copyMcp(endpoint));primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
   body.addView(action("工作区管理权限",()->{dialog.dismiss();Spaces.toggle(this);}),-1,-2);
   body.addView(action("知识库管理权限",()->{dialog.dismiss();new LibraryMenu(this).permission();}),-1,-2);
   body.addView(action("知识库权限",()->{dialog.dismiss();libraryGrant(composerRoot(),null);}),-1,-2);
@@ -996,6 +1002,10 @@ public class Home extends Chrome {
   aiInfo=status;status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);updateAi();
   dialog.setOnDismissListener(d->{if(aiInfo==status)aiInfo=null;});
   showSheet(dialog,body);
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0&&!prefs.getBoolean("ai_notification_asked",false)){
+   prefs.edit().putBoolean("ai_notification_asked",true).apply();
+   requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},872);
+  }
  }
  void libraryGrant(File dir,String scope){
 

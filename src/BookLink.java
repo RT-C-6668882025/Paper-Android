@@ -77,6 +77,39 @@ final class BookLink {
   }
   return list;
  }
+ static JSONArray basicTools(JSONArray full)throws JSONException{
+  JSONArray basic=new JSONArray();
+  for(int i=0;i<full.length();i++){
+   JSONObject item=full.getJSONObject(i);
+   if(!RecognitionRequest.handles(item.getString("name")))basic.put(item);
+  }
+  return basic;
+ }
+ static final class RelayError extends IOException{
+  final int code;
+  RelayError(int code){this.code=code;}
+ }
+ interface PairCall {JSONObject send(JSONArray tools)throws Exception;}
+ static JSONObject pair(JSONArray full,PairCall call)throws Exception{
+  try{return call.send(full);}
+  catch(RelayError e){
+   // Only an explicit rejection can be retried without duplicating a session.
+   if(e.code!=400)throw e;
+   return call.send(basicTools(full));
+  }
+ }
+ static String connectionError(Exception e){
+  if(e instanceof RelayError){
+   int code=((RelayError)e).code;
+   if(code==400)return "中继不支持当前工具，请检查中继版本";
+   if(code==401||code==403)return "中继拒绝新设备配对，请检查服务端权限";
+   if(code==503)return "中继暂时不可用，请检查配对容量";
+   return "中继返回错误（"+code+"），请重试";
+  }
+  if(e instanceof SocketTimeoutException)return "连接超时，请检查网络后重试";
+  if(e instanceof IOException)return "无法连接中继，请检查网络和服务器";
+  return "未能读取或保存连接信息，请重试";
+ }
  static JSONObject post(String base,String path,String device,JSONObject data)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();
   try{
@@ -85,12 +118,15 @@ final class BookLink {
    c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);
    try(OutputStream out=c.getOutputStream()){out.write(data.toString().getBytes(UTF_8));}
    if(c.getResponseCode()==401&&device!=null)return new JSONObject();
-   if(c.getResponseCode()!=200)throw new IOException();
+   if(c.getResponseCode()!=200)throw new RelayError(c.getResponseCode());
    try(InputStream in=c.getInputStream()){return new JSONObject(new String(PaperModelClient.readBounded(in,65536),UTF_8));}
   }finally{c.disconnect();}
  }
  static final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
  static void connect(Home h,String url,boolean show,boolean unlink){
+  connect(h,url,show,unlink,false);
+ }
+ static void connect(Home h,String url,boolean show,boolean unlink,boolean copy){
   File root=h.composerRoot();
   io.execute(()->{
    try{
@@ -98,7 +134,7 @@ final class BookLink {
     if(!key.hasToken()){
      if(url==null||unlink)return;
      String base=new PaperModelClient.Config(url,"paper","").endpoint.replaceAll("/+$","");
-     JSONObject pair=post(base,"/pair",null,obj("tools",tools(root)));
+     JSONObject pair=pair(tools(root),list->post(base,"/pair",null,obj("tools",list)));
      String d=pair.getString("deviceToken"),a=pair.getString("agentToken");
      if(!d.matches("[a-f0-9]{64}")||!a.matches("[a-f0-9]{64}"))throw new IOException();
      key.save(base,"paper",d+":"+a,false);
@@ -112,9 +148,13 @@ final class BookLink {
      if(h.isDestroyed()||h.isFinishing())return;
      try{h.startForegroundService(new Intent(h,AiConnectionService.class).putExtra("url",saved.endpoint).putExtra("token",tokens[0]).putExtra("owner","paper"));}
      catch(Exception e){h.msg("请在前台重新连接");}
-     if(show)h.aiPanel(saved.endpoint+"/mcp/"+tokens[1]);
+     if(show){
+      String address=saved.endpoint+"/mcp/"+tokens[1];
+      if(copy&&h.hasWindowFocus())h.copyMcp(address);
+      h.aiPanel(address);
+     }
     });
-   }catch(Exception e){h.runOnUiThread(()->h.msg(unlink?"未确认注销，请重试":"无法连接，请检查中继和网络"));}
+   }catch(Exception e){h.runOnUiThread(()->{if(h.isDestroyed()||h.isFinishing())return;if(show)h.pairSheet(connectionError(e));else h.msg(unlink?"未确认注销，请重试":connectionError(e));});}
   });
  }
 }

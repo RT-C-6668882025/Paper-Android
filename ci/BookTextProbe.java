@@ -63,7 +63,16 @@ final class BookTextProbe {
    grants.edit().remove("book:英语").apply();link.clear();
    deny(old,"list_books",obj());
    check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==1);
-   check(BookLink.tools(testRoot).length()>=23);
+   JSONArray fullCatalog=BookLink.tools(testRoot),basicCatalog=BookLink.basicTools(fullCatalog);
+   check(basicCatalog.length()>=20&&basicCatalog.length()+3==fullCatalog.length());
+   for(int j=0;j<basicCatalog.length();j++)check(!RecognitionRequest.handles(basicCatalog.getJSONObject(j).getString("name")));
+   int[] calls={0};
+   BookLink.pair(fullCatalog,items->{calls[0]++;if(items==fullCatalog)throw new BookLink.RelayError(400);check(items.toString().equals(basicCatalog.toString()));return obj();});
+   check(calls[0]==2);
+   BookLink.pair(fullCatalog,items->{calls[0]++;check(items==fullCatalog);return obj();});
+   check(calls[0]==3);
+   try{BookLink.pair(fullCatalog,items->{calls[0]++;throw new BookLink.RelayError(403);});throw new AssertionError("pairing denied");}
+   catch(BookLink.RelayError rejected){check(calls[0]==4&&rejected.code==403);}
    JSONObject create=obj("name","create_book","arguments",obj("book","资料","workspace_id",testRoot.getName(),"operation_id","op1"));
    check(link.execute(ctx,create).getJSONObject("response").has("error"));
    grants.edit().putBoolean("manage",true).apply();
