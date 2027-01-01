@@ -18,6 +18,7 @@ public class AiConnectionService extends Service {
     public static volatile Observer observer;
     private static volatile AiConnectionService current;
     private volatile boolean imageTools;
+    private final AtomicBoolean refreshTools=new AtomicBoolean();
     static boolean supportsImages(){AiConnectionService s=current;return s!=null&&s.running.get()&&s.imageTools;}
     static volatile String phase="connecting", lastAction="";
     static volatile long acknowledged,actionTime;
@@ -49,7 +50,7 @@ public class AiConnectionService extends Service {
     static boolean retry(){
         AiConnectionService s=current;
         if(s==null||!s.running.get())return false;
-        s.wake();return true;
+        s.refreshTools.set(true);s.wake();return true;
     }
     static void resetGrants(){RecognitionRequest.clear();if(current!=null)current.books.clear();}
     public static void stopOwner(String owner) {
@@ -88,7 +89,10 @@ public class AiConnectionService extends Service {
         if (intent == null) { stopSelf(); return START_NOT_STICKY; }
         String nextOwner = intent.getStringExtra("owner"), nextUrl = intent.getStringExtra("url"), nextToken = intent.getStringExtra("token");
         if (nextOwner == null || nextUrl == null || nextToken == null || !nextUrl.startsWith("https://")) { stopSelf(); return START_NOT_STICKY; }
-        if (running.get() && nextOwner.equals(owner) && nextUrl.equals(url) && nextToken.equals(token)) return START_REDELIVER_INTENT;
+        if (running.get() && nextOwner.equals(owner) && nextUrl.equals(url) && nextToken.equals(token)) {
+            if(!imageTools)retry();
+            return START_REDELIVER_INTENT;
+        }
         running.set(false); wake(); disconnect();
         imageTools=false;RecognitionRequest.endSession();
         owner = nextOwner; url = nextUrl; token = nextToken; AtomicBoolean session = new AtomicBoolean(true); running = session;
@@ -106,17 +110,19 @@ public class AiConnectionService extends Service {
             lock.acquire(60000);
             try {
                 if (outbox != null) { boolean ok=deliver(base,secret,outbox); outbox = null;lastAction=ok?"回执已补交":"请核对文档";actionTime=SystemClock.elapsedRealtime(); }
+                if(refreshTools.getAndSet(false))synced=false;
                 if(!synced){
                     try{
                         JSONArray catalog=BookLink.tools(new File(getFilesDir(),"composer"));
                         try{request(base,secret,"/device/tools",new JSONObject().put("tools",catalog));if(session.get())imageTools=true;}
                         catch(Rejected rejected){
                             if(rejected.code!=400)throw rejected;
+                            if(session.get())imageTools=false;
                             request(base,secret,"/device/tools",new JSONObject().put("tools",BookLink.basicTools(catalog)));
                         }
                         synced=true;
                     }catch(Unauthorized denied){throw denied;}
-                    catch(Rejected unsupported){synced=true;}
+                    catch(Rejected unsupported){if(session.get())imageTools=false;synced=true;}
                     catch(Exception transientError){android.util.Log.w("Paper","Tool refresh deferred");}
                 }
                 JSONArray rows = new JSONArray(request(base, secret, "/device/poll", null));
