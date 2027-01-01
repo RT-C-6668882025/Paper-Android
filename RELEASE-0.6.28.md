@@ -1,6 +1,8 @@
-# Paper Android 0.6.28 · 发布候选
+# Paper Android 0.6.28 · 新签名
 
-包名 `studio.paper.workspace`，版本号 38，适用 ARM64 设备。
+包名 `studio.paper.workspace`，版本号 38，适用 Android 10 及以上 ARM64 设备。
+
+**签名已变更，无法覆盖安装 0.6.27 及更早版本。卸载会清除应用内数据。请先验证备份，勿直接卸载。**
 
 ## 更新内容
 
@@ -9,22 +11,18 @@
 - 搜索按层级展示，每次加载 80 项。全选会选中所有匹配项，包括尚未展开的结果。旧路径可搜索，在全部文档的「查看」菜单可核对找不到原页面的旧引用。
 - 备份格式 6 保存页面状态和旧引用。导出和恢复使用相同的 ZIP 容量限制。
 
-## 升级前
+## 从旧版迁移
 
-1. 在旧版导出工作区备份并保留原文件。请勿卸载旧版或清空数据。
-2. 使用外部 AI 的用户按[中继部署说明](book-relay/README.md)更新中继，升级应用后刷新 MCP 工具目录至 28。
-3. 使用同一签名的正式 APK 覆盖安装。核对知识库、附件、回收站和 AI 授权。恢复旧版备份会创建独立工作区，旧格式未记录的回收状态、收藏和排序无法还原。请先检查可见页面，再开启 AI 访问。
+1. 在旧版逐个导出工作区到应用外部，另存原文件。建议先在另一台设备安装新版并恢复，核对页面、笔迹、附件和知识库。未确认数据完整前保留旧版。
+2. 使用外部 AI 的用户按[中继部署说明](https://github.com/RT-C-6668882025/Paper-Android/blob/v0.6.28/book-relay/README.md)更新中继，升级应用后刷新 MCP 工具目录至 28。
+3. 在同一设备迁移时，确认备份可用后才可卸载旧版、安装新版并恢复。恢复旧版备份会创建独立工作区，旧格式未记录的回收状态、收藏和排序无法还原。请先检查可见页面，再开启 AI 访问。
 
 ## 容量与设备
 
 ZIP 上限 4192 MiB，单文件展开上限 1 GiB，原件、渲染件和编辑器文件合计上限 4 GiB。恢复时需同时为 ZIP、解压暂存和新工作区预留空间。
 
-## 维护者离线签名
+## 校验
 
-本轮对应 [Android #115](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310568) 和 [ARM64 #36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310571)。从后者下载原始 arm64-unsigned.zip，保留压缩包。准备可信的上版正式 APK，使用 Python 3 和 Android SDK build-tools 35，将 apksigner、aapt 和 zipalign 加入 PATH。在本机执行，按提示输入密码。
-
-```bash
-python3 ci/sign_0628.py arm64-unsigned.zip Paper-0.6.27.apk Paper-0.6.28.apk --ks /path/to/original.jks
-```
-
-多别名密钥库可加 `--alias` 指定别名。已有签名包时去掉 `--ks` 及其参数即可仅校验。脚本绑定 #36 的归档摘要，换构建后必须重新核对并更新。脚本会核对版本、架构、对齐、签名证书与 APK 条目内容，不上传文件。发布时仅附签名 APK 和该 APK 的摘要。先核对模拟器结果，再用正式签名测试旧版覆盖安装和干净安装，确认通过后发布。
+- APK SHA-256 `da15463762077eaa22e9854f2cf532b3d5da8b8513c7a2602301e66c5d31d40f`
+- 签名证书 SHA-256 `ca7264ff95977b7a9ea7bc76d6e9580dc392502699d545affe312ac40e55062c`
+- [Android #115](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310568) 使用测试证书验证。Android 10 首次重启测试识别超时，已重跑。[ARM64 #36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310571) 提供签名前的构建。新签名包尚未经真机验证，真实外部 AI 客户端兼容性需单独确认。
