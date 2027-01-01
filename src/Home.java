@@ -36,7 +36,7 @@ public class Home extends Chrome {
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
-  super.onCreate(b);if(b!=null){cameraName=b.getString("paper.camera");batchBook=b.getString("batch.book");batchWorkspace=b.getString("batch.ws");}requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
+  super.onCreate(b);if(b!=null){cameraName=b.getString("paper.camera");batchBook=b.getString("batch.book");batchWorkspace=b.getString("batch.ws");batchId=b.getString("batch.id");}requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
   getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();BookLink.connect(this,null,false,false);
  }
  static final String OLD_EXCERPTS="SELECT b.block_id,b.revision FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND EXISTS(SELECT 1 FROM block_anchors a WHERE a.block_id=b.block_id) ORDER BY b.block_id";
@@ -103,7 +103,43 @@ public class Home extends Chrome {
  }
  PageText pageText;
  String chosenBook;
- void newHandout(){openComposer("新页面","");}
+ void newHandout(){createPage(false);}
+ void createPage(boolean attach){
+  Shelf snapshot=activeShelf;
+  if(snapshot==null||!snapshot.workspace.equals(intake.workspace())){msg("请等待首页加载完成");return;}
+  File root=composerRoot();
+  java.util.function.Consumer<String> select=book->{
+   if(!root.equals(composerRoot())||isDestroyed())return;
+   try{
+    final String bookId=Catalog.requireActive(root,book);
+    input("",attach?"新建页面并添加附件":"新建页面","页面标题",v->{
+     if(!root.equals(composerRoot())||isDestroyed())return;
+     String title=v.trim().isEmpty()?"未命名页面":v.trim();
+     work.execute(()->{try{
+      PaperEditor.Document doc;
+      synchronized(PaperEditor.class){
+       if(!bookId.equals(Catalog.requireActive(root,book)))throw new IOException();
+       doc=PaperEditor.Document.newDraft(root,title,"");
+       doc.confirmReview(0,book);
+      }
+      runOnUiThread(()->{
+       if(!root.equals(composerRoot())||isDestroyed())return;
+       chosenBook=book;refreshLibraries();
+       if(attach)MediaPanel.attachTo(this,doc);
+       else PaperEditor.openDocument(this,doc,this::refreshLibraries,this::exportComposer,this::showComposerSources);
+      });
+     }catch(Exception failed){runOnUiThread(()->msg("页面未能创建，请核对知识库后重试"));}});
+    });
+   }catch(Exception e){msg("知识库已变化，请重新选择");refreshLibraries();}
+  };
+  if(chosenBook!=null){select.accept(chosenBook);return;}
+  if(snapshot.books.isEmpty()){new LibraryMenu(this).create(select);return;}
+  ArrayList<String> names=new ArrayList<>(snapshot.books.keySet());names.add("＋ 新建知识库");
+  popup("选择页面所属知识库",names.toArray(new String[0]),i->{
+   if(!root.equals(composerRoot()))return;
+   if(i==names.size()-1)new LibraryMenu(this).create(select);else select.accept(names.get(i));
+  });
+ }
  void searchShelf(){
   LibraryPanel p=new LibraryPanel();p.show();
   if(p.search!=null)p.search.post(()->{
@@ -115,7 +151,7 @@ public class Home extends Chrome {
  final Set<String> foldedPages=new HashSet<>();
  Shelf activeShelf;
  @Override protected void onSaveInstanceState(Bundle state){
-  super.onSaveInstanceState(state);state.putString("paper.camera",cameraName);state.putString("batch.book",batchBook);state.putString("batch.ws",batchWorkspace);
+  super.onSaveInstanceState(state);state.putString("paper.camera",cameraName);state.putString("batch.book",batchBook);state.putString("batch.ws",batchWorkspace);state.putString("batch.id",batchId);
  }
  File photos(){return new File(getCacheDir(),"paper-camera");}
  Uri photoUri(File file){return androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".capture",file);}
@@ -157,7 +193,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.29",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.30",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -236,7 +272,7 @@ public class Home extends Chrome {
    open(photoUri(photo));work.execute(()->photo.delete());return;
   }
   if(PaperEditor.handleActivityResult(this,code,result,data))return;
-  if(code==8&&(result!=RESULT_OK||data==null)){batchBook=batchWorkspace=null;return;}
+  if(code==8&&(result!=RESULT_OK||data==null)){batchBook=batchWorkspace=batchId=null;return;}
   if(code==8){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
   Uri u=data.getData();if(code==11){try{cr.takePersistableUriPermission(u,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));if(pendingSyncDoc!=null){prefs.edit().putString("paper_sync_tree:"+pendingSyncDoc.id,u.toString()).apply();syncComposer(pendingSyncDoc,pendingSyncKind,u);pendingSyncDoc=null;}}catch(Exception ex){msg("未取得长期文件夹授权，未同步");}return;}if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
@@ -271,18 +307,19 @@ public class Home extends Chrome {
    }catch(Exception e){runOnUiThread(()->msg("恢复失败："+PaperStore.userError(e)));}finally{if(archive!=null)archive.delete();}});
   }).show();
  }
- String batchBook,batchWorkspace;
+ String batchBook,batchWorkspace,batchId;
  void pickBatch(String book){
+  try{batchId=Catalog.requireActive(composerRoot(),book);}catch(Exception e){msg("知识库已变化，请重新选择");return;}
   batchBook=book;batchWorkspace=intake.workspace();
 
   Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf","image/*","text/plain","text/markdown"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
   i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,8);
  }
  void importBatch(List<Uri> uris){
-  String book=batchBook,target=batchWorkspace,ws=intake.workspace();
-  batchBook=batchWorkspace=null;
+  String book=batchBook,target=batchWorkspace,owner=batchId,ws=intake.workspace();
+  batchBook=batchWorkspace=batchId=null;
   if(uris.isEmpty())return;
-  if(book==null||!ws.equals(target)){msg("导入目标已变化，请重新选择知识库");return;}
+  if(book==null||owner==null||!ws.equals(target)){msg("导入目标已变化，请重新选择知识库");return;}
   msg("开始导入 "+uris.size()+" 份资料");
   work.execute(()->{
    int ok=0;ArrayList<String> errors=new ArrayList<>();
@@ -291,7 +328,10 @@ public class Home extends Chrome {
     try(InputStream input=cr.openInputStream(uri)){MediaStoreApi.store(input,raw);}
     String mime=PaperSourceView.mime(cr.getType(uri),name);
     if("application/pdf".equals(mime))try(PdfRenderer pdf=reader(raw)){if(pdf.getPageCount()==0)throw new IOException();}
-    MediaStoreApi.importPage(composerRoot(ws),book,name,raw,mime==null?"":mime);ok++;
+    synchronized(PaperEditor.class){
+     if(!owner.equals(Catalog.requireActive(composerRoot(ws),book)))throw new IOException("知识库已变化");
+     MediaStoreApi.importPage(composerRoot(ws),book,name,raw,mime==null?"":mime);ok++;
+    }
    }catch(Exception e){errors.add(name+"："+PaperStore.userError(e));}
    finally{if(raw!=null)raw.delete();}
    }
@@ -1018,11 +1058,9 @@ public class Home extends Chrome {
       if(catalog.find(name)==null)names.add(name);
      }
     }
-    ArrayList<String> options=new ArrayList<>(names);options.add("＋ 新建知识库");
-    popup("选择授权的知识库",options.toArray(new String[0]),i->{
-     if(i<names.size())libraryGrant(dir,options.get(i));
-     else input("","新建知识库","输入知识库名称",v->{String name=v.trim();if(name.isEmpty()||name.length()>64||name.matches(".*[\\p{Cntrl}].*"))msg("请输入 1–64 字的库名");else if(names.contains(name))msg("已存在，请从列表选择");else libraryGrant(dir,name);});
-    });
+    if(names.isEmpty()){msg("暂无可授权的知识库，请在首页新建");return;}
+    String[] options=names.toArray(new String[0]);
+    popup("选择授权的知识库",options,i->libraryGrant(dir,options[i]));
    }catch(Exception e){msg("读取失败");}return;
   }
 
@@ -1110,8 +1148,12 @@ public class Home extends Chrome {
    }
    syncComposer(doc,kind,dest);return;
   }
+  String filename;
+  try{filename=getSharedPreferences("paper_library",MODE_PRIVATE).getString("organize:"+doc.directory.getParentFile().getName()+":pdf-"+doc.id+":name",doc.get().optString("title","未命名页面")).trim().replace('/','_').replace('\\','_');}
+  catch(Exception error){msg("页面已变化，请重新打开");return;}
+  if(filename.isEmpty())filename="未命名页面";
   editorExport=doc;editorKind=kind;String mime="md".equals(kind)?"text/markdown":"bundle".equals(kind)?"application/zip":"application/pdf";
-  startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,"复习讲义."+("bundle".equals(kind)?"zip":kind)),7);
+  startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,filename+"."+("bundle".equals(kind)?"zip":kind)),7);
  }
  void syncComposer(PaperEditor.Document doc,String kind,Uri tree){
   boolean inspect="sync-status".equals(kind);

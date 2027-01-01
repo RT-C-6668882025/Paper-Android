@@ -121,6 +121,25 @@ final class BookTextProbe {
    check(lib.trashed(page)&&lib.trashed(code));
    check(PageBatch.apply(lib,obj("action","restore","items",batch,"operation_id","recover")).getInt("changed_count")==2);
    check(!lib.trashed(page)&&!lib.trashed(code));
+   // Simulate a pre-ID head and ensure that reusing a name cannot adopt its contents.
+   PaperEditor.Document legacy=lib.existing(page);
+   JSONObject oldHead=PaperEditor.read(legacy.head);oldHead.remove("book_id");
+   oldHead.put("library_name","资料");PaperEditor.write(legacy.head,oldHead.toString().getBytes("UTF-8"));
+   JSONObject fresh=Catalog.manage(ctx,testRoot,"create_book",obj("operation_id","reuseAlias","book","资料"),true);
+   check(!fresh.getString("book_id").equals(book.getString("book_id")));
+   check(legacy.get().getString("book_id").equals(book.getString("book_id")));
+   JSONObject moved=Catalog.manage(ctx,testRoot,"rename_book",obj("operation_id","renameA","book_id",fresh.getString("book_id"),"expected_revision",1,"book","临时"),true);
+   Catalog.manage(ctx,testRoot,"rename_book",obj("operation_id","renameB","book_id",fresh.getString("book_id"),"expected_revision",moved.getLong("revision"),"book","资料"),true);
+   JSONObject deletedBook=Catalog.manage(ctx,testRoot,"delete_book",obj("operation_id","trashBook","book_id",book.getString("book_id"),"expected_revision",change.getLong("expected_revision")),true);
+   JSONObject replacement=Catalog.manage(ctx,testRoot,"create_book",obj("operation_id","reuseTrash","book","新资料"),true);
+   check(!replacement.getString("book_id").equals(book.getString("book_id"))&&!grants.contains("book:新资料"));
+   check(TreeTools.list(ctx,link,true).getJSONArray("items").length()==1);
+   try{legacy.get();throw new AssertionError("deleted book visible");}catch(SecurityException ok){}
+   JSONObject restoreArgs=obj("operation_id","collision","book_id",book.getString("book_id"),"expected_revision",deletedBook.getLong("revision"));
+   try{Catalog.manage(ctx,testRoot,"restore_book",restoreArgs,true);throw new AssertionError("merged books");}catch(IllegalArgumentException ok){}
+   Catalog.manage(ctx,testRoot,"restore_book",restoreArgs.put("operation_id","restoreAs").put("book","恢复资料"),true);
+   check("恢复资料".equals(legacy.get().getString("library_name"))&&grants.getInt("book:恢复资料",0)==3&&!grants.contains("book:新资料"));
+   check(link.library(ctx,"恢复资料").existing(page).get().getJSONArray("tags").length()==1);
    check(link.execute(ctx,obj("name","create_workspace","arguments",obj("operation_id","s","name","测试"))).getJSONObject("response").has("error"));
    grants.edit().putBoolean("spaces",true).putString("initial",testRoot.getName()).apply();
    check(Spaces.run(ctx,"list_workspaces",obj()).getJSONArray("items").length()==1);

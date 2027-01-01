@@ -37,15 +37,26 @@ final class MediaPanel {
   Shelf shelf=h.activeShelf;
   if(shelf==null){h.msg("请稍候，书架正在加载");return;}
   List<Shelf.Entry> pages=h.chosenBook==null?shelf.all:shelf.books.get(h.chosenBook);
-  if(pages==null||pages.isEmpty()){h.msg("请先新建讲义并保存到知识库");return;}
+  if(!shelf.workspace.equals(h.intake.workspace())){h.refreshLibraries();return;}
+  if(pages==null||pages.isEmpty()){
+   h.new PaperSheet().setTitle("暂无可添加附件的页面").setMessage("附件保存在页面中。创建页面后将继续选择文件。")
+    .setPositiveButton("新建页面并继续",(d,k)->{if(shelf==h.activeShelf)h.createPage(true);})
+    .setNegativeButton("取消",null).show();return;
+  }
   String[] names=new String[pages.size()];
   for(int i=0;i<names.length;i++){Shelf.Entry e=pages.get(i);names[i]=e.book+" › "+shelf.path(e);}
   h.popup("选择附件所属页面",names,i->{
    try{
-    MediaPanel panel=new MediaPanel(h,PaperEditor.Document.existing(h.composerRoot(shelf.workspace),pages.get(i).id));
-    panel.revision=panel.doc.revision();panel.pick();
+    if(!shelf.workspace.equals(h.intake.workspace()))return;
+    attachTo(h,PaperEditor.Document.existing(h.composerRoot(shelf.workspace),pages.get(i).id));
    }catch(Exception e){h.msg("页面已变化，请刷新");}
   });
+ }
+ static void attachTo(Home h,PaperEditor.Document doc){
+  try{
+   if(!doc.directory.getParentFile().equals(h.composerRoot()))return;
+   MediaPanel panel=new MediaPanel(h,doc);panel.revision=doc.revision();panel.pick();
+  }catch(Exception e){h.msg("页面已变化，请刷新");}
  }
  void pick(){
   h.mediaPanel=this;

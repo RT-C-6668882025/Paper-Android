@@ -96,6 +96,7 @@ final class Shelf {
    View rule=h.hairline();panes.addView(rule,1,-1);h.gap(panes,28);h.cell(panes,details);
   }else{root.addView(rail,-1,-2);root.addView(details,-1,-2);}
   LinearLayout top=h.box(0);h.cell(top,heading("知识库"));
+  top.addView(h.glyph("plus","新建知识库",false,()->new LibraryMenu(h).create()),h.dp(48),h.dp(48));
   if(!books.isEmpty()){
    TextView total=h.action("全部",()->{h.chosenBook=null;filter=null;limit=20;draw(true);});
    total.setTextSize(14);total.setPadding(h.dp(4),0,0,0);total.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);top.addView(total);
@@ -122,9 +123,9 @@ final class Shelf {
    View stripe=new View(h);stripe.setBackgroundColor(0x99ffdfb7);book.addView(stripe,h.dp(32),h.dp(1));
    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(h.dp(86),h.dp(118),Gravity.CENTER);book.setTranslationX(k*h.dp(48));book.setTranslationY(k==0?-h.dp(5):h.dp(5));art.addView(book,p);
   }
-  group.addView(art,-1,h.dp(148));TextView title=heading("从第一份资料开始");title.setGravity(Gravity.CENTER);group.addView(title);
-  TextView note=h.label("拍照、导入文件或新建页面",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
-  h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.primary(start);group.addView(start,h.dp(176),-2);
+  group.addView(art,-1,h.dp(148));TextView title=heading("创建第一个知识库");title.setGravity(Gravity.CENTER);group.addView(title);
+  TextView note=h.label("用页面整理文字、图片和文件",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
+  h.gap(group,10);TextView start=h.action("新建知识库",()->new LibraryMenu(h).create());h.primary(start);group.addView(start,h.dp(176),-2);group.addView(h.action("添加资料",h::addPaper),h.dp(176),-2);
   host.addView(group,-1,-2);h.appear(group,true);
  }
  void cover(LinearLayout parent,String name,int count){
@@ -171,7 +172,7 @@ final class Shelf {
    selected.setContentDescription("清除筛选 · "+filter);h.touch(selected,h.tint(),12);selected.setTextColor(h.onTint());selected.setPadding(h.dp(14),0,h.dp(14),0);
    details.addView(selected,-2,-2);h.gap(details,8);
   }
-  if(items.isEmpty()){TextView empty=h.label(filter==null?"暂无页面":"没有匹配的页面",15);empty.setTextColor(h.gray());details.addView(empty);}
+  if(items.isEmpty()){TextView empty=h.label(filter==null?"暂无页面":"没有匹配的页面",15);empty.setTextColor(h.gray());details.addView(empty);if(filter==null)details.addView(h.action("新建页面",h::newHandout),-1,-2);}
   for(int i=0;i<Math.min(items.size(),limit);i++){
    Entry e=items.get(i);details.addView(h.hairline(),-1,1);
    LinearLayout line=h.box(0);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(h.dp(3+Math.min(e.depth,wide?6:3)*(wide?28:12)),h.dp(16),h.dp(2),h.dp(16));h.touch(line,0,8);line.setFocusable(true);

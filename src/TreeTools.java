@@ -16,10 +16,10 @@ final class TreeTools {
   list.put(m.tool("create_book","Create Book only with explicit workspace management grant.","workspace_id:string","book:string","operation_id:string"));
   for(String n:BOOK.subList(1,4)){
    JSONObject tool=m.tool(n,n.equals("delete_book")?"Move entire Book to trash, including Pages.":"Use Book ID and current revision.","workspace_id:string","book_id:string","expected_revision:integer","operation_id:string");
-   if(n.equals("rename_book")){
+   if(n.equals("rename_book")||n.equals("restore_book")){
     JSONObject schema=tool.getJSONObject("inputSchema");
     schema.getJSONObject("properties").put("book",obj("type","string","description","New name"));
-    schema.getJSONArray("required").put("book");
+    if(n.equals("rename_book"))schema.getJSONArray("required").put("book");
    }
    list.put(tool);
   }
@@ -38,6 +38,14 @@ final class TreeTools {
    JSONArray out=new JSONArray();
    if(!p.contains("root"))return obj("items",out);
    Catalog cat=new Catalog(Catalog.authorized(c));int initial=cat.books.length();
+   if(deleted){
+    for(Iterator<String> it=cat.books.keys();it.hasNext();){
+     JSONObject b=cat.books.getJSONObject(it.next());if(!b.optBoolean("deleted"))continue;
+     int mode=Catalog.mode(p,b);if(mode<1||mode>3)continue;
+     out.put(Catalog.summary(b).put("permission",mode==3?"edit":mode==2?"ask":"read"));
+    }
+    return obj("workspace_id",cat.workspace,"items",out);
+   }
    for(String k:new TreeSet<>(p.getAll().keySet()))if(k.startsWith("book:")){
     String name=k.substring(5);int mode=p.getInt(k,0);if(mode<1||mode>3)continue;
     JSONObject b=cat.register(name);
@@ -94,7 +102,11 @@ final class TreeTools {
     BookTags.bind(dest,d,names);
    }
    d.put("sort_order",appendOrder(dest,"",doc.id));
-   d.remove("book_id");d.put("library_name",dest.scope).put("revision",rev).put("parent_id","");
+   Catalog destinationCatalog=new Catalog(dest.root);
+   JSONObject targetBook=destinationCatalog.find(dest.scope);
+   if(targetBook==null){targetBook=destinationCatalog.register(dest.scope);destinationCatalog.save();}
+   if(targetBook.optBoolean("deleted")||!dest.scope.equals(targetBook.getString("book")))throw new SecurityException();
+   d.put("book_id",targetBook.getString("book_id"));d.put("library_name",dest.scope).put("revision",rev).put("parent_id","");
    doc.stage(d);source.textApi.active();dest.textApi.active();doc.publishHead(d);
    if(dest.prefs!=null)dest.prefs.edit().remove(dest.key(doc.id)+"order").apply();
    return obj("document_id",doc.id,"revision",rev,"book",dest.scope,"changed_count",1);

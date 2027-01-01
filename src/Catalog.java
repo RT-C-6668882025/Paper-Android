@@ -5,7 +5,7 @@ import java.util.*;
 import org.json.*;
 import static studio.paper.workspace.Mcp.obj;
 
-/** Versioned workspace catalog. Original Book names remain reserved for legacy document heads. */
+/** Versioned workspace catalog. Legacy names are detached only after binding their pages to stable IDs. */
 final class Catalog {
  final File root,file;
  final JSONObject raw,books;
@@ -31,6 +31,42 @@ final class Catalog {
   }
   return null;
  }
+ // Resolve a released legacy name and save its page bindings in the same atomic catalog write.
+ void release(String name,SharedPreferences p,boolean same)throws Exception{
+  JSONObject owner=find(name);if(owner==null)return;
+  String id=owner.getString("book_id");
+  if(!owner.optBoolean("deleted")&&name.equals(owner.getString("book")))throw new IllegalArgumentException("duplicate");
+  JSONObject pins=raw.optJSONObject("page_owners");
+  if(pins==null){pins=obj();raw.put("page_owners",pins);}
+  File[] dirs=root.listFiles();if(dirs==null)throw new IOException("无法核对页面归属");
+  for(File dir:dirs){
+   if(!dir.isDirectory()||!PaperEditor.ID.matcher(dir.getName()).matches())continue;
+   File head=new File(dir,"head.json");
+   if(!head.exists()&&!new File(head+".bak").exists())continue;
+   JSONObject d=PaperEditor.read(head);
+   if(d.optBoolean("pending_review")||!name.equals(PaperEditor.Document.libraryName(d)))continue;
+   String page=d.getString("document_id");
+   if(!page.equals(dir.getName()))throw new IOException("页面标识不一致");
+   if(!d.has("book_id")&&!pins.has(page))pins.put(page,id);
+  }
+  JSONArray kept=new JSONArray(),aliases=owner.getJSONArray("names");
+  for(int j=0;j<aliases.length();j++)if(!name.equals(aliases.getString(j)))kept.put(aliases.getString(j));
+  owner.put("names",kept);
+  if(owner.optBoolean("deleted")&&name.equals(owner.getString("book"))){
+   owner.put("detached",true);
+   // Revoke the old name before it can identify another book. Never archive a grant in a backup.
+   if(same&&p.contains("book:"+name)){
+    if(!p.edit().putInt("trashGrant:"+id,p.getInt("book:"+name,0)).remove("book:"+name)
+       .putString("upload_epoch",UUID.randomUUID().toString()).commit())throw new IOException("权限保存失败");
+    AiConnectionService.resetGrants();
+   }
+  }
+ }
+ static int mode(SharedPreferences p,JSONObject b)throws Exception{
+  String id=b.getString("book_id");
+  if(b.optBoolean("deleted")&&(b.optBoolean("detached")||p.contains("trashGrant:"+id)))return p.getInt("trashGrant:"+id,0);
+  return p.getInt("book:"+b.getString("book"),0);
+ }
  JSONObject register(String name)throws Exception{
   JSONObject b=find(name);if(b!=null)return b;
   String id=UUID.randomUUID().toString();
@@ -39,7 +75,9 @@ final class Catalog {
  }
  boolean project(JSONObject d)throws Exception{
   if(d.optBoolean("pending_review"))return true;
-  JSONObject b=find(PaperEditor.Document.libraryName(d));
+  JSONObject pins=raw.optJSONObject("page_owners");
+  String id=d.optString("book_id",pins==null?"":pins.optString(d.optString("document_id")));
+  JSONObject b=id.isEmpty()?find(PaperEditor.Document.libraryName(d)):books.getJSONObject(id);
   if(b==null)return true;
   BookTags.project(b,d);
   d.put("book_id",b.getString("book_id")).put("library_name",b.getString("book"));
@@ -54,6 +92,17 @@ final class Catalog {
  }
  static void valid(String name){
   if(name.trim().isEmpty()||!name.equals(name.trim())||name.length()>64||name.matches("(?s).*\\p{Cntrl}.*"))throw new IllegalArgumentException();
+ }
+ static String requireActive(File dir,String name)throws Exception{
+  synchronized(PaperEditor.class){
+   Catalog cat=new Catalog(dir);JSONObject b=cat.find(name);
+   if(b==null){
+    if(!PaperEditor.Document.libraryNames(dir).contains(name))throw new IOException("知识库不存在");
+    b=cat.register(name);cat.save();
+   }
+   if(b.optBoolean("deleted")||!name.equals(b.getString("book")))throw new IOException("知识库已变化");
+   return b.getString("book_id");
+  }
  }
  static void available(File root,String name)throws Exception{
   JSONObject b=new Catalog(root).find(name);
@@ -83,24 +132,44 @@ final class Catalog {
    }
    boolean create=tool.equals("create_book"),rename=tool.equals("rename_book"),restore=tool.equals("restore_book");
    String next=a.optString("book");
-   if(create||rename){
-    valid(next);
-    if(cat.find(next)!=null||PaperEditor.Document.libraryNames(dir).contains(next)||same&&p.contains("book:"+next))throw new IllegalArgumentException();
-   }
-   JSONObject b=create?cat.register(next):cat.books.getJSONObject(a.getString("book_id"));
-   String old=b.getString("book");int mode=same?p.getInt("book:"+old,0):0;
+   JSONObject b=create?null:cat.books.getJSONObject(a.getString("book_id"));
+   String old=create?"":b.getString("book");int mode=create||!same?0:mode(p,b);
    if(!create){
     if(!local&&mode!=3)throw new SecurityException();
     if(b.optBoolean("deleted")!=restore||b.getLong("revision")!=a.getLong("expected_revision"))return obj("status","conflict","changed_count",0);
-    if(rename){b.getJSONArray("names").put(next);b.put("book",next);}
-    else if(restore||tool.equals("delete_book"))b.put("deleted",!restore);
+    if(rename&&old.equals(next))return summary(b).put("changed_count",0).put("status","applied");
+   }
+   if(restore&&next.isEmpty())next=old;
+   if(create||rename||restore){
+    valid(next);
+    JSONObject occupied=cat.find(next);
+    boolean own=occupied!=null&&occupied==b;
+    if(PaperEditor.Document.libraryNames(dir).contains(next))throw new IllegalArgumentException("duplicate");
+    if(!own)cat.release(next,p,same);
+    if(!own&&same&&p.contains("book:"+next))throw new IllegalArgumentException("duplicate");
+   }
+   if(create)b=cat.register(next);
+   else{
+    if(rename||restore){
+     if(cat.find(next)!=b)b.getJSONArray("names").put(next);
+     b.put("book",next).remove("detached");
+     if(restore)b.put("deleted",false);
+    }else if(tool.equals("delete_book"))b.put("deleted",true);
     else throw new IllegalArgumentException();
     b.put("revision",b.getLong("revision")+1);
    }
    ops.put(op,obj("fp",fp));
    cat.save();
-   if(create&&!local)p.edit().putInt("book:"+next,3).apply();
-   if(rename&&mode>0)p.edit().remove("book:"+old).putInt("book:"+next,mode).apply();
+   if(create&&!local)p.edit().putInt("book:"+next,3).putString("upload_epoch",UUID.randomUUID().toString()).apply();
+   if((rename||restore)&&same){
+    SharedPreferences.Editor edit=p.edit();
+    if(restore)edit.remove("trashGrant:"+b.getString("book_id"));
+    if(mode>0){
+     if(rename||cat.find(old)==b)edit.remove("book:"+old);
+     edit.putInt("book:"+next,mode);
+    }
+    edit.putString("upload_epoch",UUID.randomUUID().toString()).apply();
+   }
    AiConnectionService.resetGrants();
    return summary(b).put("changed_count",1).put("status","applied");
   }
