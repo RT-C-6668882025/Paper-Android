@@ -1,5 +1,11 @@
 # Paper 实施追踪表
 
+## 0.6.29 · 连接 AI 修复（已发布）
+
+- [正式包和摘要](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.29) 与 0.6.28 使用相同签名。首次点击「复制 MCP 地址」联网申请并复制，已配对时沿用原地址。旧中继拒绝目录时移除三个临时识别工具重试一次。
+- [Android #116](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53081829633) 五项通过，[ARM64 #37](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53081829581) 通过。[界面与发布验证](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53082336398) 在 Android 13 模拟器的手机和平板尺寸核对未配对状态的复制、权限按钮均可见可点击。
+- 本地目录 27、28 配对通过。线上健康检查未能读取，真实设备的剪贴板及外部 AI 联调仍待验证。
+
 ## 0.6.28 · 页面管理统一（已发布）
 
 - [0.6.28 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.28) 已换签名，旧版不能覆盖安装。[先备份并验证迁移](RELEASE-0.6.28.md)。旧签名校验脚本 ci/sign_0628.py 仅用于原证书构建。
