@@ -180,6 +180,7 @@ public class Home extends Chrome {
   stack.addView(hairline(),-1,1);stack.addView(action("取消",d::dismiss),-1,-2);showSheet(d,stack);
  }
  void home(){
+  pdfDraft=null;pausedDraft=null;draftUnavailable=false;
   tabletReviewOpen=false;tabletReviewId=null;tabletPendingText=null;
   if(intake!=null)intake.clearDocument();current=null;hidden=false;preview=null;board=null;undo.clear();redo.clear();dirty=false;select=false;zoomPage=-1;
   String key=prefs.getString("root","");root=key.isEmpty()?null:Uri.parse(key);
@@ -193,7 +194,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.31",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.32",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -660,9 +661,16 @@ public class Home extends Chrome {
     try(PdfRenderer pdf=reader(view)){
      int pages=pdf.getPageCount();if(pages<1)throw new IOException();
      org.json.JSONObject v=intake.store.importSource(sourceWorkspace,u.toString(),n,mime,pages,f);File rendered=intake.displayFile(v,view);final int stablePages=v.getInt("page_count");
+     PdfDraft draft=new PdfDraft(this,sourceWorkspace,u.toString(),v.getString("version_id"));
+     File recovered=null;boolean failed=false;
+     try{recovered=loadDraft(draft,stablePages);}catch(Exception bad){failed=true;}
+     final File saved=recovered;final boolean unavailable=failed;
      runOnUiThread(()->{
       if(version!=token||!sourceWorkspace.equals(intake.workspace()))return;
-      try{intake.bind(v);getSharedPreferences("paper_library",MODE_PRIVATE).edit().putLong("organize:"+intake.workspace()+":"+intake.versionId+":recent",System.currentTimeMillis()).apply();intake.original=rendered;copy=rendered;title=n;count=stablePages;page=Math.min(count-1,prefs.getInt("pos"+u,0));render();if(v.optBoolean("reused"))msg("已复用相同原件版本");}catch(Exception e){home();msg(PaperStore.userError(e));}
+      try{intake.bind(v);getSharedPreferences("paper_library",MODE_PRIVATE).edit().putLong("organize:"+intake.workspace()+":"+intake.versionId+":recent",System.currentTimeMillis()).apply();intake.original=rendered;pdfDraft=draft;pausedDraft=null;draftUnavailable=unavailable;
+       undo.clear();redo.clear();dirty=saved!=null;copy=dirty?saved:rendered;title=n;count=stablePages;
+       page=Math.max(0,Math.min(count-1,prefs.getInt(draft.position,0)));render();
+       if(unavailable)msg("本机编辑稿暂时无法读取，已保留并打开原件");else if(dirty)msg("已恢复本机编辑稿");}catch(Exception e){home();msg(PaperStore.userError(e));}
      });
     }
     }catch(Exception e){runOnUiThread(()->{if(token==version){home();msg(PaperStore.userError(e));}});}
@@ -706,12 +714,56 @@ public class Home extends Chrome {
   boolean a=editing?!board.strokes.isEmpty():!undo.isEmpty(),b=editing?!board.undone.isEmpty():!redo.isEmpty();
   backStep.setEnabled(a);nextStep.setEnabled(b);backStep.setAlpha(a?1:.26f);nextStep.setAlpha(b?1:.26f);
  }
+ PdfDraft pdfDraft;
+ File pausedDraft;
+ boolean draftUnavailable;
+ File loadDraft(PdfDraft draft,int pages)throws Exception{
+  File recovered=draft.restore(this,pages);
+  if(recovered!=null)temps.add(recovered);
+  return recovered;
+ }
+ void switchPdfView(){
+  if(busy)return;
+  if(pausedDraft!=null){copy=pausedDraft;pausedDraft=null;dirty=true;}
+  else if(dirty){pausedDraft=copy;copy=intake.original;dirty=false;}
+  else return;
+  select=false;intake.enabled=false;intake.inkActive=false;intake.ink=null;render();
+ }
+ void discardPdfDraft(){
+  if(busy||!dirty)return;
+  new PaperSheet().setTitle("放弃本机修改？").setMessage("将删除这个版本的本机编辑稿。原件和已导出的文件不受影响。")
+    .setNegativeButton("取消",null).setPositiveButton("放弃修改",(d,i)->publishPdf(intake.original,()->{
+     undo.clear();redo.clear();copy=intake.original;dirty=false;render();
+    })).show();
+ }
+ boolean canEditPdf(){
+  if(busy)return false;
+  if(pdfDraft==null||draftUnavailable){msg("本机编辑稿无法读取，已保留，请检查存储空间后重新打开");return false;}
+  if(pausedDraft!=null){msg("正在查看原件，请先返回编辑稿");return false;}
+  return true;
+ }
+ void publishPdf(File next,Runnable apply){
+  if(!canEditPdf())return;
+  final int token=version;final PdfDraft draft=pdfDraft;
+  final boolean original=next.equals(intake.original);
+  busy=true;
+  work.execute(()->{
+   try{
+    draft.save(original?null:next);
+    runOnUiThread(()->{if(token==version){busy=false;apply.run();}});
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(token==version){
+    busy=false;msg("本次修改未保存，上一版已保留。请检查可用空间或重新打开文件");
+   }});}
+  });
+ }
  void history(boolean forward){
   if(busy)return;
+  if(pausedDraft!=null)return;
   if(editing){board.strokeHistory(forward);historyStyle();return;}
   ArrayDeque<File> from=forward?redo:undo;
   if(from.isEmpty())return;
-  (forward?undo:redo).push(copy);copy=from.pop();dirty=true;render();
+  File target=from.peek();
+  publishPdf(target,()->{(forward?undo:redo).push(copy);copy=from.pop();dirty=!copy.equals(intake.original);render();});
  }
  void historyButtons(LinearLayout t){
   backStep=glyph("undo","撤销",false,()->history(false));nextStep=glyph("redo","重做",false,()->history(true));
@@ -730,7 +782,7 @@ public class Home extends Chrome {
   String[] ids={"select","text","image","pen","layers"};
   for(int i=0;i<5;i++){
    int k=i;TextView t=glyph(ids[i],labels[i],true,()->{
-    if(busy||preview==null)return;
+    if(!canEditPdf()||preview==null)return;
     if(k==0){intake.enabled=false;select=!select;styleSelect();board.invalidate();if(select&&board.hits.isEmpty())msg("未识别出可选内容，可添加文字或图片");}
     if(k==1)input("",s->{if(!s.isEmpty())mark(s,null);});
     if(k==2)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),5);
@@ -769,7 +821,7 @@ public class Home extends Chrome {
   TextView first=(TextView)footer.getChildAt(0);first.setSelected(select);color(first,select?blue():ink());touch(first,select?tint():0,25);
  }
  void pickHit(Board.Hit hit){
-  if(busy)return;if(hit.layer)remake(copy,page,hit.id,hit.value,hit.meta);
+  if(!canEditPdf())return;if(hit.layer)remake(copy,page,hit.id,hit.value,hit.meta);
   else input(hit.value,s->{if(!s.equals(hit.value))safeReplacement(hit,s);});
  }
  void safeReplacement(Board.Hit hit,String replacement){
@@ -783,22 +835,24 @@ public class Home extends Chrome {
      if(version!=token){candidate.delete();return;}
      busy=false;new PaperSheet().setTitle("预览通过：确认替换").setMessage(hit.value+" → "+replacement)
       .setNegativeButton("取消",(d,i)->candidate.delete()).setOnCancelListener(d->candidate.delete())
-      .setPositiveButton("确认",(d,i)->{if(version!=token){candidate.delete();return;}temps.add(candidate);undo.push(source);redo.clear();copy=candidate;dirty=true;render();}).show();
+      .setPositiveButton("确认",(d,i)->{if(version!=token){candidate.delete();return;}temps.add(candidate);publishPdf(candidate,()->{undo.push(source);redo.clear();copy=candidate;dirty=true;render();});}).show();
     });
    }catch(Exception e){candidate.delete();runOnUiThread(()->{if(version==token){busy=false;new PaperSheet().setTitle("原版替换未通过").setMessage("字体或排版可能影响邻近内容，原件未改变。").setNegativeButton("取消",null).setPositiveButton("另建可重排副本",(d,i)->reflowCopy()).show();}});}
   });
  }
  void render(){
+  if(pdfDraft!=null&&pausedDraft==null)prefs.edit().putInt(pdfDraft.position,page).apply();
   preview=null;editing=false;hidden=false;busy=false;intake.pageChanged();
   LinearLayout l=screen(true);int token=version,index=page;File f=copy;
   header=box(0);header.setPadding(dp(2),0,dp(2),0);narrow(l,header,720,4);
   header.addView(glyph("back","返回首页",false,this::leave));
   LinearLayout names=box(1);TextView n=label(title,16);n.setTypeface(Typeface.DEFAULT_BOLD);truncate(n);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);n.setPadding(0,0,0,0);names.addView(n);
-  TextView state=label(dirty?"未保存":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty)names.addView(state);cell(header,names);
+  TextView state=label(dirty?"已存本机":pausedDraft!=null?"原件":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty||pausedDraft!=null)names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
-  historyButtons(header);if(undo.isEmpty()&&redo.isEmpty()){backStep.setVisibility(View.GONE);nextStep.setVisibility(View.GONE);}TextView save=glyph("save","另存 PDF",false,()->{if(!busy)export();});color(save,blue());if(dirty)header.addView(save);
-  header.addView(glyph("more","更多",false,()->popup("原始文件",new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选","AI 识别 / 结果"},i->{
+  historyButtons(header);if(pausedDraft!=null||undo.isEmpty()&&redo.isEmpty()){backStep.setVisibility(View.GONE);nextStep.setVisibility(View.GONE);}TextView save=glyph("save","导出 PDF",false,()->{if(!busy)export();});color(save,blue());if(dirty)header.addView(save);else if(pausedDraft!=null)header.addView(action("返回编辑稿",this::switchPdfView));
+  header.addView(glyph("more","更多",false,()->popup(dirty?"编辑稿":"原始文件",dirty?new String[]{"跳至页码","查看原件","放弃本机修改"}:new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选","AI 识别 / 结果"},i->{
    if(busy)return;
+   if(dirty){if(i==0)jump();else if(i==1)switchPdfView();else discardPdfDraft();return;}
    if(i==0)jump();if(i==1)intake.review();if(i==2)intake.batch();if(i==3)intake.selectionOptions();if(i==4)PaperModelAi.show(this);if(i==5)intake.recognitionAI();
   })));
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));
@@ -849,6 +903,7 @@ public class Home extends Chrome {
   field.requestFocus();dialog.show();w.setLayout(Math.min(dp(520),getResources().getDisplayMetrics().widthPixels-dp(16)),-2);
  }
  void jump(){
+  if(busy)return;
   EditText e=new EditText(this);e.setContentDescription("跳转页码");e.setHint("1 – "+count);e.setInputType(2);
   new PaperSheet().setTitle("跳转到页码").setView(e).setPositiveButton("跳转",(d,i)->{
    try{int p=Integer.parseInt(e.getText().toString());if(p>0&&p<=count){page=p-1;render();}else msg("页码超出范围");}catch(Exception ex){msg("请输入页码");}
@@ -860,20 +915,17 @@ public class Home extends Chrome {
  Bitmap preview;
  void leave(){if(busy)return;
   if(editing){editing=false;render();return;}
-  if(!dirty){home();return;}
-  new PaperSheet().setTitle("有未导出的修改").setPositiveButton("另存 PDF",(d,i)->export())
-    .setNegativeButton("放弃修改",(d,i)->{dirty=false;home();}).setNeutralButton("继续编辑",null).show();
+  home();
  }
  File exportSource;
  void export(){
   exportSource=copy;
-  if(intake.available()&&!intake.original.equals(copy))msg("编辑副本另存；原件矢量笔迹仍单独保留");
+  if(intake.available()&&!intake.original.equals(copy))msg("导出编辑稿，原件笔迹单独保留");
   startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
     .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,title.replaceFirst("(?i)\\.pdf$","")+"-编辑.pdf"),4);
  }
  void save(Uri uri){
   if(uri.equals(current)){msg("请选择新的文件名");return;}
-  final int exportScreen=version;
   File f=copy;final String sourceVersion=intake.available()&&intake.original.equals(f)?intake.versionId:null;
   work.execute(()->{
    File snapshot=f;
@@ -882,13 +934,13 @@ public class Home extends Chrome {
     try(InputStream in=new FileInputStream(snapshot);OutputStream out=cr.openOutputStream(uri,"wt")){
      byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
     }
-    runOnUiThread(()->{if(isDestroyed())return;if(copy==f&&current!=null&&dirty&&!busy&&version==exportScreen){dirty=false;render();}msg("已另存为 PDF");});
-   }catch(Exception|OutOfMemoryError ex){runOnUiThread(()->msg("另存失败，请选择其他位置"));}finally{if(snapshot!=null&&!snapshot.equals(f))snapshot.delete();}
+    runOnUiThread(()->{if(isDestroyed())return;msg("已导出 PDF");});
+   }catch(Exception|OutOfMemoryError ex){runOnUiThread(()->msg("导出失败，请选择其他位置"));}finally{if(snapshot!=null&&!snapshot.equals(f))snapshot.delete();}
   });
  }
  interface Edit{void apply(File src,int p,File dest)throws Exception;}
- void change(Edit job){if(busy)return;busy=true;intake.enabled=false;intake.inkActive=false;intake.ink=null;intake.highlight.clear();
-  File old=copy;int p=page;int token=++version;msg("正在应用修改…");
+ void change(Edit job){if(!canEditPdf())return;busy=true;intake.enabled=false;intake.inkActive=false;intake.ink=null;intake.highlight.clear();
+  File old=copy;int p=page;int token=++version;final PdfDraft draft=pdfDraft;msg("正在保存修改…");
   work.execute(()->{
    try{
     File next=File.createTempFile("edit",".pdf",getCacheDir());temps.add(next);
@@ -896,8 +948,9 @@ public class Home extends Chrome {
     try(PdfRenderer pdf=reader(next);PdfRenderer.Page check=pdf.openPage(p)){
      if(check.getWidth()<1)throw new IOException();
     }
+    draft.save(next);
     runOnUiThread(()->{if(token==version){redo.clear();undo.push(old);copy=next;dirty=true;editing=false;render();}});
-   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{busy=false;msg("修改失败，可能缺少字形或文件受限。原件未变。");});}
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(token==version){busy=false;msg("修改未保存，请检查可用空间、字体或文件权限。上一版已保留");}});}
   });
  }
  TextView selectionPreview;
@@ -954,7 +1007,7 @@ public class Home extends Chrome {
   });
  }
  void openSourceAnchor(org.json.JSONObject anchor){
-  if(dirty){msg("先另存当前修改，再回到原件");return;}
+  if(busy)return;
   final String vid=anchor.optString("version_id");final int pg=anchor.optInt("page",-1);
   if(vid.isEmpty()||pg<0){msg("来源定位不完整，未跳转");return;}
   final String savedAnchor=anchor.toString();
@@ -964,9 +1017,14 @@ public class Home extends Chrome {
     org.json.JSONObject v=intake.store.getVersion(vid);File f=intake.displayFile(v,null);
     int n,rot;try(PdfRenderer pdf=reader(f)){n=pdf.getPageCount();if(pg>=n)throw new IOException();}
     try(com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(f)){rot=doc.getPage(pg).getRotation();}
+    PdfDraft draft=new PdfDraft(this,v.getString("workspace_id"),v.getString("uri"),vid);
+    File found=null;boolean failed=false;
+    try{found=loadDraft(draft,n);}catch(Exception e){failed=true;}
+    final File saved=found;final boolean unavailable=failed;
     runOnUiThread(()->{
      if(start!=version)return;
      try{
+      pdfDraft=draft;pausedDraft=saved;draftUnavailable=unavailable;
       intake.clearDocument();intake.bind(v);getSharedPreferences("paper_library",MODE_PRIVATE).edit().putLong("organize:"+intake.workspace()+":"+intake.versionId+":recent",System.currentTimeMillis()).apply();intake.original=f;intake.rotation=rot;intake.pendingHighlight=savedAnchor;intake.pendingPage=pg;
       current=Uri.parse(v.getString("uri"));copy=f;title=v.getString("name");count=n;page=pg;dirty=false;editing=false;select=false;undo.clear();redo.clear();render();
      }catch(Exception e){msg("无法打开该版本原件");}

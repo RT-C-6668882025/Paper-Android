@@ -283,7 +283,7 @@ final class PaperIntake {
   if(enabled){enabled=false;resetSpan();bar();h.board.invalidate();return;}
   if(h.busy||h.preview==null)return;
   if(!available()){h.msg("尚未建立原件索引");return;}
-  if(h.dirty||!original.equals(h.copy)){h.msg("请先另存编辑版，或从知识库回到原件再识别");return;}
+  if(h.dirty||!original.equals(h.copy)){h.msg("编辑稿已存本机，点「更多 → 查看原件」即可识别");return;}
   inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();bar();h.board.invalidate();
   if(enabled){h.msg("轻点原图定位文字，拖动全文标题调节高度");load();}

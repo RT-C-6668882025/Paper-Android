@@ -17,8 +17,8 @@ android {
         if (!paperMultiAbi) {
             ndk { abiFilters 'arm64-v8a' }
         }
-        versionCode 41
-        versionName '0.6.31'
+        versionCode 42
+        versionName '0.6.32'
         testApplicationId 'studio.paper.probe'
         testInstrumentationRunner 'studio.paper.workspace.Probe'
     }

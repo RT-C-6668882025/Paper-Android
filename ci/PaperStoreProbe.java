@@ -121,6 +121,25 @@ public final class PaperStoreProbe {
    }
    pdf.save(original);
   }
+  {
+  PdfDraft draft=new PdfDraft(c,ws,"content://test/one","v1");
+  check(draft.restore(c,2)==null,"empty draft");
+  draft.save(original);
+  PdfDraft second=new PdfDraft(c,ws,"content://test/one","v1");
+  File resumed=second.restore(c,2);
+  check(resumed!=null&&resumed.length()==original.length(),"resume PDF");
+  try{
+   check(new PdfDraft(c,ws,"content://test/two","v1").restore(c,2)==null,"source isolation");
+   check(new PdfDraft(c,ws,"content://test/one","v2").restore(c,2)==null,"version isolation");
+   check(new PdfDraft(c,ws+"2","content://test/one","v1").restore(c,2)==null,"workspace isolation");
+   try{second.save(new File(c.getCacheDir(),"missing-"+ws));throw new AssertionError("missing source accepted");}catch(IOException expected){}
+   File prior=second.restore(c,2);check(prior!=null,"failed save lost draft");prior.delete();
+   second.save(resumed);
+   try{draft.save(null);throw new AssertionError("stale delete");}catch(IOException expected){}
+   second.save(null);
+   check(second.restore(c,2)==null&&original.isFile(),"discard keeps original");
+  }finally{resumed.delete();}
+  }
   testFaults(c,original);
   PaperStore store=new PaperStore(c,dbName);
   try{
