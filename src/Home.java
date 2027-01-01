@@ -850,9 +850,9 @@ public class Home extends Chrome {
   TextView state=label(dirty?"已存本机":pausedDraft!=null?"原件":"PDF",12);state.setPadding(0,0,0,0);state.setTextColor(gray());if(dirty||pausedDraft!=null)names.addView(state);cell(header,names);
   initBoard(l);l.removeView(board);
   historyButtons(header);if(pausedDraft!=null||undo.isEmpty()&&redo.isEmpty()){backStep.setVisibility(View.GONE);nextStep.setVisibility(View.GONE);}TextView save=glyph("save","导出 PDF",false,()->{if(!busy)export();});color(save,blue());if(dirty)header.addView(save);else if(pausedDraft!=null)header.addView(action("返回编辑稿",this::switchPdfView));
-  header.addView(glyph("more","更多",false,()->popup(dirty?"编辑稿":"原始文件",dirty?new String[]{"跳至页码","查看原件","放弃本机修改"}:new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选","AI 识别 / 结果"},i->{
+  header.addView(glyph("more","更多",false,()->popup(dirty?"编辑稿":"原始文件",dirty?new String[]{"跳至页码","放弃本机修改"}:new String[]{"跳至页码","待校对选区","批量识别","设置选区方式","AI 筛选","AI 识别 / 结果"},i->{
    if(busy)return;
-   if(dirty){if(i==0)jump();else if(i==1)switchPdfView();else discardPdfDraft();return;}
+   if(dirty){if(i==0)jump();else discardPdfDraft();return;}
    if(i==0)jump();if(i==1)intake.review();if(i==2)intake.batch();if(i==3)intake.selectionOptions();if(i==4)PaperModelAi.show(this);if(i==5)intake.recognitionAI();
   })));
   readerRow=box(0);fill(l,readerRow);readerRow.addView(board,new LinearLayout.LayoutParams(0,-1,1));

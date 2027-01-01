@@ -264,7 +264,17 @@ final class PaperIntake {
   h.footer.setVisibility(h.expandedTools&&!h.hidden?View.VISIBLE:View.GONE);
   h.header.setVisibility(enabled?View.GONE:View.VISIBLE);
   if(!enabled){
-   button("识别文字",this::toggle,true);return;
+   if(h.pausedDraft==null&&!h.draftUnavailable){
+    button(h.expandedTools?"收起工具":"编辑 PDF",()->{
+     if(h.busy)return;
+     h.expandedTools=!h.expandedTools;
+     if(!h.expandedTools){h.select=false;h.styleSelect();h.board.invalidate();}
+     bar();
+    },false);
+   }
+   if(h.dirty)button("查看原件",h::switchPdfView,false);
+   else button("识别文字",this::toggle,true);
+   return;
   }
   if(hasSelection()){
    button("取消",this::cancelSelection,false);
@@ -283,7 +293,7 @@ final class PaperIntake {
   if(enabled){enabled=false;resetSpan();bar();h.board.invalidate();return;}
   if(h.busy||h.preview==null)return;
   if(!available()){h.msg("尚未建立原件索引");return;}
-  if(h.dirty||!original.equals(h.copy)){h.msg("编辑稿已存本机，点「更多 → 查看原件」即可识别");return;}
+  if(h.dirty||!original.equals(h.copy)){h.msg("编辑稿已存本机，点「查看原件」即可识别");return;}
   inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();bar();h.board.invalidate();
   if(enabled){h.msg("轻点原图定位文字，拖动全文标题调节高度");load();}
