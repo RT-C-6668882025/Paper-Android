@@ -226,7 +226,13 @@ public final class PaperStoreProbe {
    String srcPrefix="organize:"+ws+":",dstPrefix="organize:"+destination+":";
    File sourceComposer=new File(new File(c.getFilesDir(),"composer"),ws),targetComposer=new File(new File(c.getFilesDir(),"composer"),destination),doc=new File(sourceComposer,"testdoc");
    File assets=new File(doc,"assets");check(assets.mkdirs(),"composer fixture");
-   JSONObject state=new JSONObject().put("document_id","testdoc").put("blocks",new JSONArray().put(new JSONObject().put("text","unchanged md").put("sources",new JSONArray().put(second)).put("derived_from_block",bid))).put("revision",1);
+   Catalog sourceBooks=new Catalog(sourceComposer);
+   JSONObject priorBook=sourceBooks.register("旧名称");
+   String originalBookId=priorBook.getString("book_id");
+   priorBook.put("book","已改名").put("names",new JSONArray().put("已改名"));
+   sourceBooks.raw.put("page_owners",new JSONObject().put("testdoc",originalBookId));
+   sourceBooks.register("旧名称");sourceBooks.save();
+   JSONObject state=new JSONObject().put("library_name","旧名称").put("document_id","testdoc").put("blocks",new JSONArray().put(new JSONObject().put("text","unchanged md").put("sources",new JSONArray().put(second)).put("derived_from_block",bid))).put("revision",1);
    try(FileOutputStream out=new FileOutputStream(new File(doc,"head.json"))){out.write(state.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
    try(FileOutputStream out=new FileOutputStream(new File(assets,"test.png"))){out.write(new byte[]{1,2,3});}
    try{
@@ -258,6 +264,10 @@ public final class PaperStoreProbe {
      "alias".equals(pagePrefs.getString(dstPrefix+"link-one:name",""))&&"old/path".equals(pagePrefs.getString(dstPrefix+"link-one:path",""))&&
      pagePrefs.getBoolean(dstPrefix+"link-one:trash",false)&&pagePrefs.getBoolean(dstPrefix+"pdf-testdoc:star",false)&&
      pagePrefs.getInt(dstPrefix+"pdf-testdoc:order",0)==7,"v6 scoped page settings and orphan references");
+    Catalog recoveredBooks=new Catalog(targetComposer);
+    check(recoveredBooks.project(restoredState)&&originalBookId.equals(restoredState.getString("book_id"))&&
+      "已改名".equals(restoredState.getString("library_name"))&&
+      !originalBookId.equals(recoveredBooks.find("旧名称").getString("book_id")),"legacy page ownership after name reuse and ZIP restore");
     for(int format=3;format<=5;format++)testLegacyArchive(c,store,backup,format);
     boolean occupied=false;try{store.restoreWorkspace(backup,destination);}catch(IOException e){occupied=true;}
     check(occupied&&store.listVersions(destination).length()==3,"conflict-safe restore");

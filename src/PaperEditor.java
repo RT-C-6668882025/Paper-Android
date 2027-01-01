@@ -774,12 +774,13 @@ final class PaperEditor {
   try{
    JSONArray docs=Document.list(root);String[] labels=new String[docs.length()+1];labels[0]="＋ 新建页面";
    for(int i=0;i<docs.length();i++){JSONObject x=docs.getJSONObject(i);labels[i+1]=x.optString("title","未命名")+" · r"+x.optLong("revision");}
-   new AlertDialog.Builder(h).setTitle("我的页面").setItems(labels,(a,k)->{
+   h.popup("我的页面",labels,k->{
+    if(!root.equals(h.composerRoot()))return;
     try{
-     if(k==0){EditText title=new EditText(h);title.setSingleLine();title.setHint("页面标题");new AlertDialog.Builder(h).setTitle("新建页面").setView(title).setNegativeButton("取消",null).setPositiveButton("新建",(x,y)->{String name=title.getText().toString().trim();if(name.isEmpty())name="未命名页面";openWithExports(h,root,UUID.randomUUID().toString(),name,"# "+name+"\n",done,export,source);}).show();}
+     if(k==0)h.newHandout();
      else{JSONObject x=docs.getJSONObject(k-1);openWithExports(h,root,x.getString("document_id"),x.optString("title","未命名"),"",done,export,source);}
     }catch(Exception e){Toast.makeText(h,e.getMessage(),Toast.LENGTH_LONG).show();}
-   }).setNegativeButton("关闭",null).show();
+   });
   }catch(Exception e){Toast.makeText(h,"页面列表无法打开："+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
  static void openFromStore(Home h,File root,PaperStore store,String workspaceId,String title,JSONArray excerpts,Runnable done,ExportHandler export){openFromStore(h,root,store,workspaceId,title,excerpts,done,export,null);}
@@ -832,28 +833,28 @@ final class PaperEditor {
     previewLinked(h,d,0,newState->{try{revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · PDF 与 Markdown 同步 r"+revision[0]);}catch(Exception e){header.setText(e.getMessage());}});
    }catch(Exception e){header.setText("预览失败："+e.getMessage());}});
    actions.put("版本历史",()->{try{List<Long> history=d.history();String[] labels=new String[history.size()];for(int i=0;i<labels.length;i++)labels[i]="版本 "+history.get(i);
-    new AlertDialog.Builder(h).setTitle("恢复版本（生成新版本）").setItems(labels,(x,k)->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}}).show();
+    h.popup("恢复版本（生成新版本）",labels,k->{try{JSONObject s=d.restore(revision[0],history.get(k));revision[0]=s.getLong("revision");set.accept(d.markdown());}catch(Exception e){header.setText(e.getMessage());}});
    }catch(Exception e){header.setText(e.getMessage());}});
    actions.put("对照冲突",()->{try{
     JSONArray entries=d.listConflicts();if(entries.length()==0){header.setText("没有保存的冲突");return;}
     String[] labels=new String[entries.length()];for(int i=0;i<labels.length;i++){JSONObject c=entries.getJSONObject(i);labels[i]="基线 r"+c.getLong("base_revision")+" / 当时当前 r"+c.getLong("current_revision")+" · "+android.text.format.DateFormat.format("MM/dd HH:mm",c.getLong("saved_at"));}
-    new AlertDialog.Builder(h).setTitle("选择已保留的冲突").setItems(labels,(q,k)->{try{
+    h.popup("选择已保留的冲突",labels,k->{try{
      JSONObject conflict=entries.getJSONObject(k);String latest=d.markdown(),incoming=conflict.getString("markdown");String changes=Document.diff(latest,incoming);
-     new AlertDialog.Builder(h).setTitle("当前 r"+d.revision()+" / 冲突差异").setMessage("− 当前内容 / + 外部内容\n"+changes)
+     h.new PaperSheet().setTitle("当前 r"+d.revision()+" / 冲突差异").setMessage("− 当前内容 / + 外部内容\n"+changes)
       .setNeutralButton("关闭",null).setNegativeButton("保留当前",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(latest);header.setText(title+" · 当前版本保留");}catch(Exception e){header.setText(e.getMessage());}})
       .setPositiveButton("载入冲突为草稿",(x,y)->{try{if(!edit.getText().toString().equals(latest))d.saveConflict(revision[0],d.revision(),edit.getText().toString());revision[0]=d.revision();set.accept(incoming);header.setText("冲突副本仅载入草稿；确认无误后保存");}catch(Exception e){header.setText(e.getMessage());}}).show();
-    }catch(Exception e){header.setText(e.getMessage());}}).show();
+    }catch(Exception e){header.setText(e.getMessage());}});
    }catch(Exception e){header.setText(e.getMessage());}});
    actions.put("移动段落",()->{try{
     if(!edit.getText().toString().equals(d.markdown())){header.setText("先保存草稿，再移动带来源的段落");return;}
     int line=0;String md=edit.getText().toString();for(int p=0;p<Math.max(0,edit.getSelectionStart());p++)if(md.charAt(p)=='\n')line++;
     final int from=line;JSONArray items=d.get().getJSONArray("blocks");String[] modes={"向上移动","向下移动"};
-    new AlertDialog.Builder(h).setTitle("移动当前段落（保留编号、附件与批注）").setItems(modes,(q,which)->{try{
+    h.popup("移动当前段落（保留编号、附件与批注）",modes,which->{try{
      int target=from+(which==0?-1:1);if(target<0||target>=items.length())return;
      ArrayList<String> ids=new ArrayList<>();for(int i=0;i<items.length();i++)ids.add(items.getJSONObject(i).getString("block_id"));Collections.swap(ids,from,target);
      JSONArray order=new JSONArray();for(String id:ids)order.put(id);
      JSONObject newState=d.reorderBlocks(revision[0],order);revision[0]=newState.getLong("revision");set.accept(d.markdown());header.setText(title+" · 顺序已保存");
-    }catch(Exception e){header.setText(e.getMessage());}}).show();
+    }catch(Exception e){header.setText(e.getMessage());}});
    }catch(Exception e){header.setText(e.getMessage());}});
    actions.put("插图",()->pick(h,PICK_IMAGE,uri->{
     try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取图片");String img=d.addImage(in);int pos=Math.max(0,edit.getSelectionStart());edit.getText().insert(pos,"\n"+img+"\n");}
@@ -862,23 +863,23 @@ final class PaperEditor {
     try{
      if(!edit.getText().toString().equals(d.markdown())){header.setText("请先保存当前草稿，再导入外部 Markdown");return;}
      List<Long> history=d.history();String[] labels=new String[history.size()+1];labels[0]="未知基线（只保存为冲突供比较）";for(int i=0;i<history.size();i++)labels[i+1]="来源版本 r"+history.get(i);
-     new AlertDialog.Builder(h).setTitle("选择外部 Markdown 修改时的基线版本").setItems(labels,(x,k)->{
+     h.popup("选择外部 Markdown 修改时的基线版本",labels,k->{
       long base=k==0?-1:history.get(k-1);pick(h,PICK_MARKDOWN,uri->{try(InputStream in=h.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("无法读取文件");String md=readMarkdown(in);
        // No overwrite of a draft typed while the picker was open.
        if(!edit.getText().toString().equals(d.markdown())){d.saveConflict(base,d.revision(),md);throw new Conflict();}
        JSONObject state=d.importExternal(base,md);revision[0]=state.getLong("revision");set.accept(d.markdown());header.setText(title+" · 已合并外部版本 r"+revision[0]);
       }catch(Exception e){header.setText("未覆盖当前内容："+e.getMessage());}});
-     }).show();
+     });
     }catch(Exception e){header.setText(e.getMessage());}
    });
    actions.put("导出",()->{String[] labels={"PDF","Markdown","完整资料 ZIP","同步到授权工作区","同步状态 / 检查"};String[] choices={"pdf","md","bundle","sync","sync-status"};
-    new AlertDialog.Builder(h).setTitle("导出与同步").setItems(labels,(x,k)->{try{
+    h.popup("导出与同步",labels,k->{try{
       if("sync-status".equals(choices[k])){export.export(d,"sync-status");return;}
       if(!edit.getText().toString().equals(d.markdown())){JSONObject state=d.save(revision[0],edit.getText().toString());revision[0]=state.getLong("revision");}
       if("sync".equals(choices[k])){
-       new AlertDialog.Builder(h).setTitle("同步已保存版本").setMessage("只同步当前页面及其附件到授权工作区。若失败可重试；若冲突则保留双方版本，不自动覆盖，先查看冲突后选择处理。").setNegativeButton("取消",null).setPositiveButton("同步",(q,z)->export.export(d,"sync")).show();
+       h.new PaperSheet().setTitle("同步已保存版本").setMessage("只同步当前页面及其附件到授权工作区。若失败可重试；若冲突则保留双方版本，不自动覆盖，先查看冲突后选择处理。").setNegativeButton("取消",null).setPositiveButton("同步",(q,z)->export.export(d,"sync")).show();
       }else export.export(d,choices[k]);
-    }catch(Exception e){header.setText("导出失败："+e.getMessage());}}).show();
+    }catch(Exception e){header.setText("导出失败："+e.getMessage());}});
    });
    LinearLayout commands=h.dock(shell);
    commands.addView(h.glyph("undo","撤销",false,actions.remove("撤销")));
@@ -1198,7 +1199,7 @@ final class PaperEditor {
   });
   sc.addOnLayoutChangeListener(s.resize);
   cancel.setOnClickListener(v->{if(s.saving)return;if(original.contentEquals(field.getText()))s.discard();
-   else new AlertDialog.Builder(h).setTitle("放弃本次修改？").setNegativeButton("继续编辑",null).setPositiveButton("放弃",(q,z)->s.discard()).show();});
+   else h.new PaperSheet().setTitle("放弃本次修改？").setNegativeButton("继续编辑",null).setPositiveButton("放弃",(q,z)->s.discard()).show();});
   win.setCancelable(false);win.setOnKeyListener((q,k,e)->{if(k!=KeyEvent.KEYCODE_BACK)return false;if(e.getAction()==KeyEvent.ACTION_UP)cancel.performClick();return true;});
   done.setOnClickListener(v->{
    String text=field.getText().toString();if(original.equals(text)){s.discard();return;}
@@ -1385,7 +1386,7 @@ final class PaperEditor {
     pages.add(target);
    }
    if(labels.isEmpty()){h.msg("没有可定位的识别段落");return;}
-   new AlertDialog.Builder(h).setTitle("识别结构 · 点按跳到页面页").setItems(labels.toArray(new String[0]),(q,k)->jump.accept(pages.get(k))).setNegativeButton("关闭",null).show();
+   h.popup("识别结构 · 点按跳转",labels.toArray(new String[0]),k->jump.accept(pages.get(k)));
   }));
   if(!pending)bottom.addView(h.action("编辑",()->{try{
    int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==page){id=locations.getJSONObject(i).getString("block_id");break;}

@@ -131,6 +131,7 @@ final class MediaPanel {
  }
  void error(String message){h.runOnUiThread(()->{if(visible())h.msg(message);});}
  void result(int request,Uri uri){
+  if(!doc.directory.getParentFile().equals(h.composerRoot())){h.msg("工作区已切换，请重新选择页面");return;}
   h.msg(request==PICK?"正在保存到本机…":"正在导出原文件…");
   h.work.execute(()->{
    File tmp=null;

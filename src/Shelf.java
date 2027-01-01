@@ -131,7 +131,7 @@ final class Shelf {
  void cover(LinearLayout parent,String name,int count){
   int n=keys.size();keys.add(name);int tone=covers[n%covers.length];
   LinearLayout tile=h.box(wide?0:1);tile.setGravity(wide?Gravity.CENTER_VERTICAL:Gravity.TOP);
-  tile.setPadding(h.dp(5),h.dp(6),h.dp(5),h.dp(6));tile.setFocusable(true);tile.setContentDescription(name+"，"+count+" 份文档");tile.setClickable(true);
+  tile.setPadding(h.dp(5),h.dp(6),h.dp(5),h.dp(6));tile.setFocusable(true);tile.setContentDescription(name+"，"+count+" 个页面");tile.setClickable(true);
   LinearLayout spine=h.box(0);spine.setBackground(h.round(tone,5));spine.setElevation(h.dp(2));spine.setGravity(Gravity.TOP);
   h.gap(spine,wide?4:8);View seam=new View(h);seam.setBackgroundColor(0x50000000);spine.addView(seam,h.dp(1),-1);
   View glint=new View(h);glint.setBackgroundColor(0x33ffffff);spine.addView(glint,h.dp(1),-1);

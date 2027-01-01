@@ -275,7 +275,7 @@ public class Home extends Chrome {
   if(code==8&&(result!=RESULT_OK||data==null)){batchBook=batchWorkspace=batchId=null;return;}
   if(code==8){ArrayList<Uri> uris=new ArrayList<>();android.content.ClipData clips=data.getClipData();if(clips!=null)for(int i=0;i<clips.getItemCount();i++)uris.add(clips.getItemAt(i).getUri());else if(data.getData()!=null)uris.add(data.getData());importBatch(uris);return;}
   if(result!=RESULT_OK||data==null||data.getData()==null)return;
-  Uri u=data.getData();if(code==11){try{cr.takePersistableUriPermission(u,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));if(pendingSyncDoc!=null){prefs.edit().putString("paper_sync_tree:"+pendingSyncDoc.id,u.toString()).apply();syncComposer(pendingSyncDoc,pendingSyncKind,u);pendingSyncDoc=null;}}catch(Exception ex){msg("未取得长期文件夹授权，未同步");}return;}if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("讲义已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
+  Uri u=data.getData();if(code==11){try{cr.takePersistableUriPermission(u,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));if(pendingSyncDoc!=null){prefs.edit().putString("paper_sync_tree:"+pendingSyncDoc.id,u.toString()).apply();syncComposer(pendingSyncDoc,pendingSyncKind,u);pendingSyncDoc=null;}}catch(Exception ex){msg("未取得长期文件夹授权，未同步");}return;}if(code==4){save(u);return;}if(code==5){photo(u);return;}if(code==9){exportBackup(u);return;}if(code==10){restoreBackup(u);return;}if(code==7){PaperEditor.Document doc=editorExport;String kind=editorKind;if(doc!=null)work.execute(()->{try(OutputStream out=cr.openOutputStream(u,"wt")){if("bundle".equals(kind))doc.exportBundle(out);else try(InputStream in=new FileInputStream("md".equals(kind)?doc.currentMd():doc.currentPdf())){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}runOnUiThread(()->msg("页面已导出"));}catch(Exception ex){runOnUiThread(()->msg("导出失败"));}});return;}
   if(code==1){
    try{cr.takePersistableUriPermission(u,data.getFlags()&3);}catch(Exception e){msg("此位置不能长期授权，请单独打开 PDF");return;}
    Set<String> ids=new HashSet<>(prefs.getStringSet("trees",Collections.emptySet()));ids.add(u.toString());
@@ -1068,11 +1068,14 @@ public class Home extends Chrome {
   SharedPreferences p=BookLink.grants(this);
   String previous=p.getString("root","");
   boolean same=dir.getAbsolutePath().equals(previous);
+  final String grantBookId;
+  try{grantBookId=Catalog.requireActive(dir,scope);}
+  catch(Exception stale){msg("知识库已变化，请重新选择");return;}
   String[] modes=BookLink.MODES.clone();
   int selected=same?p.getInt("book:"+scope,0):0;
   if(selected>=0&&selected<modes.length)modes[selected]+=" · 当前";
   popup("「"+scope+"」· AI 权限",modes,i->{
-    Runnable save=()->saveBookGrant(dir,scope,previous,selected,i);
+    Runnable save=()->saveBookGrant(dir,scope,grantBookId,previous,selected,i);
     if(i>0&&!same&&!previous.isEmpty()){
      new PaperSheet().setTitle("切换 AI 授权工作区？")
       .setMessage("原工作区的知识库授权和管理权限将被撤销。当前工作区的「"+scope+"」将设为“"+BookLink.MODES[i]+"”。")
@@ -1080,7 +1083,7 @@ public class Home extends Chrome {
     }else save.run();
   });
  }
- void saveBookGrant(File dir,String scope,String previous,int selected,int mode){
+ void saveBookGrant(File dir,String scope,String grantBookId,String previous,int selected,int mode){
   if(isDestroyed()||!dir.equals(composerRoot()))return;
   SharedPreferences p=BookLink.grants(this);
   boolean same=dir.getAbsolutePath().equals(previous);
@@ -1088,7 +1091,8 @@ public class Home extends Chrome {
     if(!previous.equals(p.getString("root",""))||(same&&selected!=p.getInt("book:"+scope,0))){
      msg("授权已变化，请重新选择");return;
     }
-    try{Catalog.available(dir,scope);Catalog cat=new Catalog(dir);cat.register(scope);cat.save();}catch(Exception unavailable){msg("库名已保留或已移入回收站");return;}
+    try{if(!grantBookId.equals(Catalog.requireActive(dir,scope)))throw new IOException();}
+    catch(Exception unavailable){msg("知识库已变化，请重新选择");return;}
     if(mode!=selected){
      SharedPreferences.Editor e=p.edit();
      if(!same)e.clear();
