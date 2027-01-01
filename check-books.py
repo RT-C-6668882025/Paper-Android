@@ -9,7 +9,7 @@ def button(name, tap=True):
         adb('shell','uiautomator','dump','/sdcard/controls.xml')
         root=ET.fromstring(adb('exec-out','cat','/sdcard/controls.xml'))
         for node in root.iter('node'):
-            if name not in (node.get('text'),node.get('content-desc')):continue
+            if name not in (node.get('text').removeprefix('＋').strip(),node.get('content-desc')):continue
             if node.get('clickable')!='true' or node.get('enabled')!='true':continue
             x,y,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
             if r<=x or b<=y: continue
