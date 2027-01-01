@@ -1,0 +1,61 @@
+name: Publish verified Paper 0.6.28
+on:
+  push:
+    branches: [build/publish-0628-arm64]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: RT-C-6668882025/Paper-Android
+      TARGET: 1e5e57747ffc6cc1eb2f07f13e368249c67f1cdd
+      BUILD: adb02ad0e909770cb3fa3323bfab63d613d8ea48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require passing candidate tests and matching source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BUILD" "$TARGET" -- src res build.gradle AndroidManifest.xml
+          for run in 53072310571 53072310568; do
+            while true; do
+              info=$(gh api "repos/$GH_REPO/actions/runs/$run")
+              test "$(jq -r .head_sha <<< "$info")" = "$BUILD"
+              if [[ $(jq -r .status <<< "$info") == completed ]]; then
+                test "$(jq -r .conclusion <<< "$info")" = success
+                break
+              fi
+              sleep 60
+            done
+          done
+          gh run download 53072310571 -n arm64-unsigned
+      - name: Verify the signed APK before publication
+        run: |
+          set -euo pipefail
+          python3 apply-release.py
+          apk=Paper-0.6.28-arm64.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          grep -Fqx 'Signer #1 certificate SHA-256 digest: ca7264ff95977b7a9ea7bc76d6e9580dc392502699d545affe312ac40e55062c' cert.txt
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='studio.paper.workspace' versionCode='38' versionName='0.6.28'" badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" badging.txt
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish signed APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.6.28 Paper-0.6.28-arm64.apk Paper-0.6.28-arm64.apk.sha256 --target "$TARGET" --title "Paper 0.6.28 · 识别校对与页面管理（新签名）" --notes-file RELEASE-0.6.28.md
+          gh release view v0.6.28 --json url,assets,isDraft
