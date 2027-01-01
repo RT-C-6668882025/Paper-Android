@@ -18,3 +18,13 @@
 ## 容量与设备
 
 ZIP 上限 4192 MiB，单文件展开上限 1 GiB，原件、渲染件和编辑器文件合计上限 4 GiB。恢复时需同时为 ZIP、解压暂存和新工作区预留空间。
+
+## 维护者离线签名
+
+本轮对应 [Android #115](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310568) 和 [ARM64 #36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310571)。从后者下载原始 arm64-unsigned.zip，保留压缩包。准备可信的上版正式 APK，使用 Python 3 和 Android SDK build-tools 35，将 apksigner、aapt 和 zipalign 加入 PATH。在本机执行，按提示输入密码。
+
+```bash
+python3 ci/sign_0628.py arm64-unsigned.zip Paper-0.6.27.apk Paper-0.6.28.apk --ks /path/to/original.jks
+```
+
+多别名密钥库可加 `--alias` 指定别名。已有签名包时去掉 `--ks` 及其参数即可仅校验。脚本绑定 #36 的归档摘要，换构建后必须重新核对并更新。脚本会核对版本、架构、对齐、签名证书与 APK 条目内容，不上传文件。发布时仅附签名 APK 和该 APK 的摘要。先核对模拟器结果，再用正式签名测试旧版覆盖安装和干净安装，确认通过后发布。
