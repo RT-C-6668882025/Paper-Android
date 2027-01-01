@@ -15,6 +15,24 @@ import java.util.zip.*;
 final class PaperStoreArchive {
  static final int FORMAT=6;
  static final long MAX_MANIFEST=32L*1024*1024,MAX_ENTRY=1024L*1024*1024,MAX_TOTAL=4L*1024*1024*1024;
+ // Compressed container includes the manifest, ZIP headers and deflate overhead.
+ static final long MAX_ARCHIVE=MAX_TOTAL+MAX_MANIFEST+64L*1024*1024;
+ static void checkArchiveSize(long bytes)throws IOException{
+  if(bytes<0||bytes>MAX_ARCHIVE)throw new PaperStore.SourceFailure("ARCHIVE_SIZE","备份文件超过 4192 MiB 上限");
+ }
+ static void requireSpace(File dir,long bytes)throws IOException{
+  long free=dir.getUsableSpace();
+  if(free>0&&free<bytes)throw new PaperStore.SourceFailure("ARCHIVE_SPACE","恢复空间不足，请释放存储空间后重试");
+ }
+ static void copyArchive(InputStream in,OutputStream out,File dir)throws IOException{
+  if(in==null)throw new FileNotFoundException();
+  byte[] buf=new byte[65536];int n;long total=0,available=0;
+  while((n=in.read(buf))!=-1){
+   total+=n;checkArchiveSize(total);
+   if(available<n){requireSpace(dir,n);available=8L*1024*1024;}
+   out.write(buf,0,n);available-=n;
+  }
+ }
  static final int MAX_ENTRIES=10000;
  static final String[] CORE={"workspaces","sources","versions","pages","fragments","anchors","anchor_regions","anchor_polygons","blocks","block_anchors","revisions","operations","block_derivations","jobs","workspace_operations"};
  static final String[] KNOW={"knowledge_props","knowledge_tags","knowledge_links","knowledge_derivations","knowledge_reviews","knowledge_review_log"};
@@ -180,6 +198,7 @@ final class PaperStoreArchive {
     for(Map.Entry<String,File> e:composerFiles.entrySet())zipFile(z,"composer/"+e.getKey(),e.getValue());
     z.finish();raw.getFD().sync();
    }
+   checkArchiveSize(tmp.length());
    // Verify copied bytes after writing, not merely the original before copy.
    try(ZipFile z=new ZipFile(tmp)){
     for(String sha:files.keySet())try(InputStream in=z.getInputStream(z.getEntry("originals/"+sha))){
@@ -245,7 +264,7 @@ final class PaperStoreArchive {
   }return v;
  }
  static JSONObject restoreLocked(PaperStore store,File archive,String nw)throws Exception{
-  workspaceId(nw);
+  workspaceId(nw);checkArchiveSize(archive.length());
   File staging=new File(store.appContext().getCacheDir(),"paper-restore-"+UUID.randomUUID());need(staging.mkdir(),"Restore staging unavailable");
   try(ZipFile z=new ZipFile(archive)){
    Set<String> entries=new HashSet<>();Enumeration<? extends ZipEntry> enumeration=z.entries();
@@ -264,7 +283,7 @@ final class PaperStoreArchive {
    JSONArray fileRows=new JSONArray();for(String table:new String[]{"versions","renditions"}){JSONArray items=tables.getJSONArray(table);for(int i=0;i<items.length();i++)fileRows.put(items.getJSONObject(i));}
    for(int i=0;i<fileRows.length();i++){
     JSONObject v=fileRows.getJSONObject(i);String sha=v.getString("sha256");long n=v.getLong("byte_count");need(sha.matches("[a-f0-9]{64}")&&n>0&&n<=MAX_ENTRY&&originals.getLong(sha)==n,"Bad original/rendition metadata");
-    if(expected.add(sha)){total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
+    if(expected.add(sha)){total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");requireSpace(staging,n);
      ZipEntry e=z.getEntry("originals/"+sha);need(e!=null&&e.getSize()==n,"Missing or invalid original");
      File staged=new File(staging,sha);MessageDigest md=MessageDigest.getInstance("SHA-256");
      try(InputStream in=z.getInputStream(e);FileOutputStream out=new FileOutputStream(staged)){byte[] b=new byte[65536];long seen=0;int len;while((len=in.read(b))!=-1){seen+=len;need(seen<=n,"Original exceeds declared size");out.write(b,0,len);md.update(b,0,len);}need(seen==n,"Truncated original");out.getFD().sync();}
@@ -280,7 +299,7 @@ final class PaperStoreArchive {
    JSONObject cm=m.getJSONObject("composer");File stagedComposer=new File(staging,"composer");need(stagedComposer.mkdir(),"Composer staging failed");Iterator<String> ck=cm.keys();
    while(ck.hasNext()){
     String path=ck.next();need(composerPath(path),"Invalid composer path in manifest");JSONObject f=cm.getJSONObject(path);long n=f.getLong("byte_count");String sha=f.getString("sha256");
-    need(n>=0&&n<=MAX_ENTRY&&sha.matches("[a-f0-9]{64}"),"Invalid composer metadata");total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");
+    need(n>=0&&n<=MAX_ENTRY&&sha.matches("[a-f0-9]{64}"),"Invalid composer metadata");total+=n;need(total<=MAX_TOTAL,"Archive expansion exceeds size limit");requireSpace(staging,n);
     ZipEntry e=z.getEntry("composer/"+path);need(e!=null&&e.getSize()==n,"Composer entry missing or wrong size");File staged=new File(stagedComposer,path);File parent=staged.getParentFile();need(parent.isDirectory()||parent.mkdirs(),"Composer staging directory failed");
     MessageDigest md=MessageDigest.getInstance("SHA-256");try(InputStream in=z.getInputStream(e);FileOutputStream out=new FileOutputStream(staged)){byte[] b=new byte[65536];int len;long seen=0;while((len=in.read(b))!=-1){seen+=len;need(seen<=n,"Composer entry exceeds declared size");out.write(b,0,len);md.update(b,0,len);}need(seen==n,"Truncated composer entry");out.getFD().sync();}
     need(hex(md.digest()).equals(sha),"Composer checksum mismatch");

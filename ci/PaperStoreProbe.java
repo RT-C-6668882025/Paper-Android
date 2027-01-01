@@ -11,6 +11,36 @@ import java.util.UUID;
 public final class PaperStoreProbe {
  private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
  private static JSONArray rect(double y)throws JSONException{return new JSONArray().put(new JSONArray().put(.2).put(y).put(.4).put(y+.05));}
+ static void testLegacyArchive(Context c,PaperStore store,File backup)throws Exception{
+  PaperStoreArchive.checkArchiveSize(1024L*1024*1024+1);
+  PaperStoreArchive.checkArchiveSize(PaperStoreArchive.MAX_ARCHIVE);
+  boolean refused=false;
+  try{PaperStoreArchive.checkArchiveSize(PaperStoreArchive.MAX_ARCHIVE+1);}catch(IOException expected){refused=true;}
+  check(refused,"compressed archive boundary");
+  File old=File.createTempFile("legacy-paper-",".zip",c.getCacheDir());
+  String target="legacy_"+UUID.randomUUID();
+  File root=new File(new File(c.getFilesDir(),"composer"),target);
+  try{
+   try(java.util.zip.ZipFile src=new java.util.zip.ZipFile(backup);
+       java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new FileOutputStream(old))){
+    JSONObject m=new JSONObject(new String(PaperStoreArchive.read(src,"manifest.json",PaperStoreArchive.MAX_MANIFEST),"UTF-8"));
+    m.remove("page_state");m.put("schema_version",5);
+    byte[] bytes=m.toString().getBytes("UTF-8");
+    java.util.Enumeration<? extends java.util.zip.ZipEntry> entries=src.entries();
+    while(entries.hasMoreElements()){
+     java.util.zip.ZipEntry e=entries.nextElement();String name=e.getName();
+     out.putNextEntry(new java.util.zip.ZipEntry(name));
+     if(name.equals("manifest.json"))out.write(bytes);
+     else if(name.equals("manifest.sha256"))out.write(PaperStoreArchive.digest(bytes).getBytes("US-ASCII"));
+     else try(InputStream in=src.getInputStream(e)){PaperStoreArchive.copyArchive(in,out,c.getCacheDir());}
+     out.closeEntry();
+    }
+   }
+   JSONObject result=store.restoreWorkspace(old,target);
+   check(!result.getBoolean("includes_page_state")&&store.listVersions(target).length()==3&&
+    new File(root,"testdoc/head.json").isFile()&&new File(root,"testdoc/assets/test.png").length()==3,"v5 sources and composer without page settings");
+  }finally{old.delete();PaperStoreArchive.deleteDir(root);}
+ }
  static void testFaults(Context c,File fixture)throws Exception{
   String dbName="paper-fault-"+UUID.randomUUID()+".db",ws="fault_"+UUID.randomUUID();
   PaperStore store=new PaperStore(c,dbName);File copied=File.createTempFile("paper-moving-original-",".pdf",c.getCacheDir()),moved=new File(copied.getPath()+".moved"),encrypted=File.createTempFile("paper-encrypted-",".pdf",c.getCacheDir());
@@ -204,6 +234,8 @@ public final class PaperStoreProbe {
     try(android.database.Cursor cursor=store.getReadableDatabase().rawQuery("SELECT strokes,undo_log FROM paper_ink WHERE version_id=? AND page=0",new String[]{rvid})){check(cursor.moveToFirst(),"ink row restored");JSONObject stroke=new JSONArray(cursor.getString(0)).getJSONObject(0);check(stroke.getString("anchor_id").equals(ranchor)&&stroke.getString("block_id").equals(rbid),"ink references remapped");JSONObject oldStroke=new JSONArray(new JSONArray(cursor.getString(1)).getString(0)).getJSONObject(0);check(oldStroke.getString("anchor_id").equals(ranchor),"ink undo references remapped");}
     File restoredDoc=new File(targetComposer,"testdoc");JSONObject restoredState;try(InputStream in=new FileInputStream(new File(restoredDoc,"head.json"))){restoredState=new JSONObject(new String(PaperStoreArchive.limited(in,4096),java.nio.charset.StandardCharsets.UTF_8));}
     JSONObject restoredBlock=restoredState.getJSONArray("blocks").getJSONObject(0);check(restoredBlock.getJSONArray("sources").getString(0).equals(ranchor)&&restoredBlock.getString("derived_from_block").equals(rbid)&&restoredBlock.getString("text").equals("unchanged md")&&new File(new File(restoredDoc,"assets"),"test.png").length()==3,"composer metadata and bytes restored/remapped");
+    check(restored.getBoolean("includes_page_state"),"v6 page settings");
+    testLegacyArchive(c,store,backup);
     boolean occupied=false;try{store.restoreWorkspace(backup,destination);}catch(IOException e){occupied=true;}
     check(occupied&&store.listVersions(destination).length()==3,"conflict-safe restore");
     try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(malicious))){z.putNextEntry(new java.util.zip.ZipEntry("../escape"));z.write(0);z.closeEntry();}

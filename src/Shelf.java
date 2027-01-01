@@ -31,7 +31,7 @@ final class Shelf {
    JSONObject doc=docs.optJSONObject(i);if(doc==null||doc.optBoolean("pending_review"))continue;
    Entry e=new Entry();e.revision=doc.optLong("revision");e.id=doc.optString("document_id");String k=prefix(e);
    if(meta.getBoolean(k+"trash",false))continue;
-   e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名讲义"));
+   e.book=PaperEditor.Document.libraryName(doc);e.name=meta.getString(k+"name",doc.optString("title","未命名页面"));
    e.attachments=MediaStoreApi.media(doc).length();e.parent=doc.optString("parent_id");e.order=meta.getInt(k+"order",doc.optInt("sort_order"));JSONArray tags=doc.optJSONArray("tags");if(tags!=null)for(int j=0;j<tags.length();j++)e.tags.add(tags.optString(j));
    e.last=meta.getLong(k+"recent",0);e.starred=meta.getBoolean(k+"star",false);
    all.add(e);books.computeIfAbsent(e.book,n->new ArrayList<>()).add(e);
@@ -123,7 +123,7 @@ final class Shelf {
    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(h.dp(86),h.dp(118),Gravity.CENTER);book.setTranslationX(k*h.dp(48));book.setTranslationY(k==0?-h.dp(5):h.dp(5));art.addView(book,p);
   }
   group.addView(art,-1,h.dp(148));TextView title=heading("从第一份资料开始");title.setGravity(Gravity.CENTER);group.addView(title);
-  TextView note=h.label("拍照、导入文件或新建讲义",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
+  TextView note=h.label("拍照、导入文件或新建页面",15);note.setTextColor(h.gray());note.setGravity(Gravity.CENTER);group.addView(note);
   h.gap(group,10);TextView start=h.action("添加资料",h::addPaper);h.primary(start);group.addView(start,h.dp(176),-2);
   host.addView(group,-1,-2);h.appear(group,true);
  }

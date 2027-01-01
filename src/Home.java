@@ -103,7 +103,7 @@ public class Home extends Chrome {
  }
  PageText pageText;
  String chosenBook;
- void newHandout(){openComposer("新讲义","");}
+ void newHandout(){openComposer("新页面","");}
  void searchShelf(){
   LibraryPanel p=new LibraryPanel();p.show();
   if(p.search!=null)p.search.post(()->{
@@ -132,7 +132,7 @@ public class Home extends Chrome {
   }catch(Exception ex){if(file!=null)file.delete();cameraName=null;msg("无法打开相机，请从相册导入");}
  }
  void addPaper(){
-  String[] names={"拍照","导入图片或 PDF","新建讲义"};String[] icons={"camera","import","pen"};
+  String[] names={"拍照","导入图片或 PDF","新建页面"};String[] icons={"camera","import","pen"};
   Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout stack=box(1);stack.setBackground(round(sheet(),22));stack.setPadding(dp(16),dp(8),dp(16),dp(12));
   TextView title=label("添加资料",22);title.setAccessibilityHeading(true);stack.addView(title);
@@ -260,11 +260,11 @@ public class Home extends Chrome {
   }catch(Exception e){runOnUiThread(()->msg("备份失败："+PaperStore.userError(e)));}finally{archive.delete();}});
  }
  void restoreBackup(Uri src){
-  new PaperSheet().setTitle("恢复为新的独立工作区").setMessage("验证备份摘要后再恢复，不覆盖当前或其他工作区。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
+  new PaperSheet().setTitle("恢复为新的独立工作区").setMessage("验证备份摘要后再恢复，不覆盖已有工作区。请为备份和解压后的内容预留空间。").setNegativeButton("取消",null).setPositiveButton("恢复",(d,i)->{
    String ws=UUID.randomUUID().toString();work.execute(()->{File archive=null;try{
     archive=File.createTempFile("paper-restore-",".zip",getCacheDir());
     try(InputStream in=cr.openInputStream(src);OutputStream out=new FileOutputStream(archive)){
-     byte[] buf=new byte[65536];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;if(total>1024L*1024*1024)throw new IOException("备份过大");out.write(buf,0,n);}
+     PaperStoreArchive.copyArchive(in,out,getCacheDir());
     }
     boolean hasState=intake.store.restoreWorkspace(archive,ws).optBoolean("includes_page_state");
     runOnUiThread(()->{Set<String> list=new HashSet<>(prefs.getStringSet("restored_workspaces",Collections.emptySet()));list.add(ws);prefs.edit().putStringSet("restored_workspaces",list).putString("managed_ws",ws).remove("root").apply();home();if(hasState)msg("恢复成功，已切换到新工作区");else popup("已恢复到新工作区。旧备份不含页面回收状态、收藏或自定义排序。请先核对页面，再授权 AI。",new String[]{"知道了"},k->{});});
@@ -346,9 +346,10 @@ public class Home extends Chrome {
      }
     }
     for(String alias:meta.getStringSet(prefix+"copies",Collections.emptySet())){
-     String origin=meta.getString(key(alias,"origin"),"");if(alias.startsWith("link-")&&origin.startsWith("pdf-")&&docs.containsKey(origin)&&!flag(origin,"trash")){ids.add(alias);docs.put(alias,docs.get(origin));}
+     String origin=meta.getString(key(alias,"origin"),"");if(alias.matches("link-[A-Za-z0-9_-]{1,128}")&&origin.startsWith("pdf-")&&docs.containsKey(origin)&&!flag(origin,"trash")){ids.add(alias);docs.put(alias,docs.get(origin));}
     }
    }catch(Exception e){msg("读取页面失败");return;}
+   indexPages();
    dialog=new Dialog(Home.this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
    LinearLayout layout=box(1);layout.setBackgroundColor(bg());layout.setPadding(dp(10),dp(6),dp(10),dp(6));
    LinearLayout top=box(0);top.addView(glyph("back","返回",false,dialog::dismiss));TextView heading=label(libraryName==null?"全部文档":"知识库 · "+libraryName,21);heading.setAccessibilityHeading(true);truncate(heading);cell(top,heading);
@@ -362,16 +363,19 @@ public class Home extends Chrome {
     });
    })));layout.addView(top);
    search=new EditText(Home.this);search.setHint("搜索标题、正文或知识库");search.setSingleLine();search.setTextSize(16);search.setBackground(round(surface(),14));search.setPadding(dp(14),0,dp(10),0);search.setMinimumHeight(dp(48));search.setTextColor(ink());search.setHintTextColor(gray());search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);layout.addView(search,-1,-2);
-   LinearLayout options=box(0);filter=action("全部",()->popup("查看",!hasLegacyPaths()?Arrays.copyOf(filters,4):filters,i->{mode=i;checked.clear();order=i==2?3:0;refresh();}));
+   LinearLayout options=box(0);filter=action("全部",()->popup("查看",!hasLegacyPaths()?Arrays.copyOf(filters,4):filters,i->{mode=i;limit=80;checked.clear();order=i==2?3:0;refresh();}));
    truncate(filter);cell(options,filter);sort=action("排序",()->popup("排序",orders,i->{order=i;refresh();}));options.addView(sort);layout.addView(options);
    ScrollView sc=new ScrollView(Home.this);rows=box(1);rows.setGravity(Gravity.TOP);sc.addView(rows);fill(layout,sc);
    bar=box(0);layout.addView(bar);for(int child=0;child<layout.getChildCount();child++)limitWidth(layout.getChildAt(child),720);
    search.addTextChangedListener(new android.text.TextWatcher(){
     public void beforeTextChanged(CharSequence s,int a,int b,int c){}
     public void onTextChanged(CharSequence s,int a,int b,int c){}
-    public void afterTextChanged(android.text.Editable s){checked.clear();refresh();}
+    public void afterTextChanged(android.text.Editable s){
+     generation++;checked.clear();limit=80;bar.removeAllViews();rows.removeAllViews();
+     search.removeCallbacks(delayedSearch);search.postDelayed(delayedSearch,120);
+    }
    });
-   dialog.setOnDismissListener(q->{if(current==null)refreshLibraries();});dialog.setContentView(layout);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+   dialog.setOnDismissListener(q->{generation++;search.removeCallbacks(delayedSearch);if(current==null)refreshLibraries();});dialog.setContentView(layout);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
    dialog.show();dialog.getWindow().setLayout(-1,-1);refresh();appear(layout,false);
   }
   void chooseBook(java.util.function.Consumer<String> fn){
@@ -379,21 +383,15 @@ public class Home extends Chrome {
    if(bookNames.isEmpty()){msg("请先新建知识库");return;}
    String[] names=bookNames.toArray(new String[0]);popup("选择知识库",names,i->fn.accept(names[i]));
   }
-  void refresh(){
-   rows.removeAllViews();bar.removeAllViews();selectMany.setText(multiple?"完成":"多选");
-   filter.setText(filters[mode]+" ▾");sort.setText(orders[order]+" ▾");
-   String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
-   ArrayList<String> shown=new ArrayList<>();
-   for(String id:ids){
-    org.json.JSONObject v=docs.get(id);
-    if(libraryName!=null&&!libraryName.equals(v.optString("library")))continue;
-    if(!id.equals(v.optString("version_id"))&&flag(v.optString("version_id"),"trash"))continue;
-    if(flag(id,"trash")!=(mode==3)||mode==1&&!flag(id,"star")||mode==2&&recent(id)==0||mode==4&&path(id).isEmpty())continue;
-    if((nameOf(id)+" "+v.optString("name")+" "+v.optString("library")+" "+path(id)).toLowerCase(Locale.ROOT).contains(q)||contents.getOrDefault(v.optString("version_id"),"").contains(q))shown.add(id);
-   }
-   Map<String,Integer> depths=new HashMap<>();
-   if(order==0){
-    // Sort siblings once, then filter the traversal so searches retain depth.
+  final Map<String,Integer> depths=new HashMap<>();
+  final ArrayList<String> hierarchy=new ArrayList<>();
+  final Map<String,String> keywords=new HashMap<>();
+  volatile int generation;
+  String lastQuery;
+  Set<String> lastHits;
+  int limit=80;
+  final Runnable delayedSearch=()->refresh();
+  void indexPages(){
     ArrayList<Shelf.Entry> entries=new ArrayList<>();
     for(String id:ids){
      org.json.JSONObject v=docs.get(id);
@@ -404,19 +402,56 @@ public class Home extends Chrome {
      row.order=meta.getInt(key(id,"order"),v.optInt("order"));entries.add(row);
     }
     entries.sort(Comparator.comparingInt(row->row.order));
-    LinkedHashSet<String> rest=new LinkedHashSet<>(shown);shown.clear();
+    LinkedHashSet<String> rest=new LinkedHashSet<>(ids);
     for(Shelf.Entry row:Shelf.ordered(entries))if(rest.remove(row.id)){
-     depths.put(row.id,row.depth);shown.add(row.id);
+     depths.put(row.id,row.depth);hierarchy.add(row.id);
     }
-    shown.addAll(rest); // Legacy references and malformed hierarchies stay reachable.
+    hierarchy.addAll(rest);
+    for(String id:ids){
+     org.json.JSONObject v=docs.get(id);
+     keywords.put(id,(nameOf(id)+" "+v.optString("name")+" "+v.optString("library")+" "+path(id)).toLowerCase(Locale.ROOT));
+    }
+  }
+  boolean active(int token){
+   return generation==token&&dialog.isShowing()&&!isFinishing()&&!isDestroyed()&&workspace.equals(intake.workspace());
+  }
+  void refresh(){
+   search.removeCallbacks(delayedSearch);
+   int token=++generation;
+   if(!active(token))return;
+   bar.removeAllViews();selectMany.setText(multiple?"完成":"多选");
+   filter.setText(filters[mode]+" ▾");sort.setText(orders[order]+" ▾");
+   String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
+   if(q.isEmpty()){render(null);return;}
+   if(q.equals(lastQuery)){render(lastHits);return;}
+   rows.removeAllViews();
+   ForkJoinPool.commonPool().execute(()->{
+    HashSet<String> hits=new HashSet<>();
+    for(String id:ids){
+     if(token!=generation)return;
+     if(keywords.get(id).contains(q)||contents.getOrDefault(docs.get(id).optString("version_id"),"").contains(q))hits.add(id);
+    }
+    runOnUiThread(()->{if(active(token)){lastQuery=q;lastHits=hits;render(hits);}});
+   });
+  }
+  void render(Set<String> hits){
+   rows.removeAllViews();
+   ArrayList<String> shown=new ArrayList<>();
+   for(String id:(order==0?hierarchy:ids)){
+    if(hits!=null&&!hits.contains(id))continue;
+    org.json.JSONObject v=docs.get(id);
+    if(libraryName!=null&&!libraryName.equals(v.optString("library")))continue;
+    if(!id.equals(v.optString("version_id"))&&flag(v.optString("version_id"),"trash"))continue;
+    if(flag(id,"trash")!=(mode==3)||mode==1&&!flag(id,"star")||mode==2&&recent(id)==0||mode==4&&path(id).isEmpty())continue;
+    shown.add(id);
    }
    if(order==1)shown.sort((a,b)->nameOf(a).compareToIgnoreCase(nameOf(b)));
    if(order==2)shown.sort((a,b)->Integer.compare(docs.get(b).optInt("page_count"),docs.get(a).optInt("page_count")));
    if(order==3)shown.sort((a,b)->Long.compare(recent(b),recent(a)));
    if(shown.isEmpty())rows.addView(label(ids.isEmpty()?"确认 PDF 并命名后，知识库会显示在这里。":"没有符合条件的内容",15));
-   for(String id:shown){
+   for(String id:shown.subList(0,Math.min(limit,shown.size()))){
     LinearLayout line=box(0);touch(line,checked.contains(id)?tint():sheet(),14);
-    int depth=depths.getOrDefault(id,0);
+    int depth=order==0?depths.getOrDefault(id,0):0;
     LinearLayout info=box(1);
     if(depth>0)info.setPaddingRelative(dp(Math.min(depth,3)*12),0,0,0);
     TextView n=label((depth>3?"第 "+(depth+1)+" 层 · ":depth>0?"↳ ":"")+(multiple?(checked.contains(id)?"☑  ":"☐  "):"")+(flag(id,"star")?"★  ":"")+nameOf(id),16);truncate(n);info.addView(n);
@@ -428,6 +463,7 @@ public class Home extends Chrome {
     if(!multiple)line.addView(glyph("more","管理 "+nameOf(id),false,()->manage(Collections.singletonList(id))));
     rows.addView(line,-1,-2);gap(rows,4);
    }
+   if(shown.size()>limit)rows.addView(action("加载更多（剩余 "+(shown.size()-limit)+"）",()->{limit+=80;refresh();}));
    if(multiple){
     cell(bar,action("全选",()->{checked.addAll(shown);refresh();}));
     cell(bar,action("管理 ("+checked.size()+")",()->{if(!checked.isEmpty())manage(new ArrayList<>(checked));}));
@@ -1048,7 +1084,7 @@ public class Home extends Chrome {
  }
  void syncComposer(PaperEditor.Document doc,String kind,Uri tree){
   boolean inspect="sync-status".equals(kind);
-  msg(inspect?"正在验证已发布版本…":"正在同步讲义与附件…");
+  msg(inspect?"正在验证已发布版本…":"正在同步页面与附件…");
   work.execute(()->{try{
    org.json.JSONObject state=inspect?PaperSync.inspect(this,tree,doc):PaperSync.sync(this,tree,doc);
    runOnUiThread(()->showSyncResult(state));

@@ -323,14 +323,14 @@ public final class PaperStore extends SQLiteOpenHelper {
    try(com.tom_roush.pdfbox.pdmodel.PDDocument doc=com.tom_roush.pdfbox.pdmodel.PDDocument.load(data)){
     if(doc.isEncrypted())throw new SourceFailure("ENCRYPTED","PDF 已加密；请先在可信工具中解密再导入");
     if(doc.getNumberOfPages()!=pageCount)throw new SourceFailure("PAGE_COUNT","PDF 页数校验失败；请重新选择原文件");
-   }catch(SourceFailure e){throw e;}catch(com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 已损坏或格式无效，未写入资料库",e);}
+   }catch(SourceFailure e){throw e;}catch(com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 已损坏或格式无效，未导入工作区",e);}
    android.os.ParcelFileDescriptor fd=null;android.graphics.pdf.PdfRenderer renderer=null;
    try{fd=android.os.ParcelFileDescriptor.open(data,android.os.ParcelFileDescriptor.MODE_READ_ONLY);renderer=new android.graphics.pdf.PdfRenderer(fd);if(renderer.getPageCount()!=pageCount)throw new SourceFailure("PAGE_COUNT","PDF 页数校验失败；请重新选择原文件");}
-   catch(SourceFailure e){throw e;}catch(SecurityException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 无法正常渲染，未写入资料库",e);}
+   catch(SourceFailure e){throw e;}catch(SecurityException e){throw new SourceFailure("ENCRYPTED","PDF 已加密；请先解密再导入",e);}catch(IOException|RuntimeException e){throw new SourceFailure("CORRUPT_PDF","PDF 无法正常渲染，未导入工作区",e);}
    finally{if(renderer!=null)renderer.close();else if(fd!=null)fd.close();}
   }else if(mime.startsWith("image/")){
    android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeFile(data.getPath(),opts);
-   if(opts.outWidth<=0||opts.outHeight<=0||pageCount!=1)throw new SourceFailure("CORRUPT_IMAGE","图片已损坏或页数无效，未写入资料库");
+   if(opts.outWidth<=0||opts.outHeight<=0||pageCount!=1)throw new SourceFailure("CORRUPT_IMAGE","图片已损坏或页数无效，未导入工作区");
   }else if(mime.startsWith("text/")){
    java.nio.charset.CharsetDecoder decoder=java.nio.charset.StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
    try(java.io.Reader reader=new InputStreamReader(new FileInputStream(data),decoder)){char[] chars=new char[4096];while(reader.read(chars)!=-1){}}
