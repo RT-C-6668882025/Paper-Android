@@ -1,0 +1,24 @@
+name: MCP book relay
+on:
+  push:
+    paths:
+      - 'book-relay/**'
+      - '.github/workflows/book-relay-tests.yml'
+  pull_request:
+    paths:
+      - 'book-relay/**'
+      - '.github/workflows/book-relay-tests.yml'
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test book-relay/test.mjs
