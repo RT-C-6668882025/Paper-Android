@@ -17,6 +17,8 @@ public class AiConnectionService extends Service {
     public interface Observer { void event(JSONObject value); }
     public static volatile Observer observer;
     private static volatile AiConnectionService current;
+    private volatile boolean imageTools;
+    static boolean supportsImages(){AiConnectionService s=current;return s!=null&&s.running.get()&&s.imageTools;}
     static volatile String phase="connecting", lastAction="";
     static volatile long acknowledged,actionTime;
     static void forget(){phase="connecting";acknowledged=actionTime=0;lastAction="";}
@@ -88,7 +90,7 @@ public class AiConnectionService extends Service {
         if (nextOwner == null || nextUrl == null || nextToken == null || !nextUrl.startsWith("https://")) { stopSelf(); return START_NOT_STICKY; }
         if (running.get() && nextOwner.equals(owner) && nextUrl.equals(url) && nextToken.equals(token)) return START_REDELIVER_INTENT;
         running.set(false); wake(); disconnect();
-        if(token!=null&&!nextToken.equals(token))RecognitionRequest.clear();
+        imageTools=false;RecognitionRequest.endSession();
         owner = nextOwner; url = nextUrl; token = nextToken; AtomicBoolean session = new AtomicBoolean(true); running = session;
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification("正在连接"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTIFICATION, notification("正在连接"));
@@ -107,7 +109,7 @@ public class AiConnectionService extends Service {
                 if(!synced){
                     try{
                         JSONArray catalog=BookLink.tools(new File(getFilesDir(),"composer"));
-                        try{request(base,secret,"/device/tools",new JSONObject().put("tools",catalog));}
+                        try{request(base,secret,"/device/tools",new JSONObject().put("tools",catalog));if(session.get())imageTools=true;}
                         catch(Rejected rejected){
                             if(rejected.code!=400)throw rejected;
                             request(base,secret,"/device/tools",new JSONObject().put("tools",BookLink.basicTools(catalog)));
@@ -125,15 +127,20 @@ public class AiConnectionService extends Service {
                     sessionState(session, "working", "AI 正在处理请求");
                     JSONObject transaction;
                     try { transaction = books.execute(this, row); }
-                    catch (Exception error) { transaction = new JSONObject().put("response", new JSONObject().put("error", "Book保存状态未确认，请用原指令编号查询或重试").put("data_changed", true)).put("changed", false); }
+                    catch (Exception error) { transaction = new JSONObject().put("response", new JSONObject().put("error", "保存状态未确认，请用原指令编号查询或重试").put("data_changed", true)).put("changed", false); }
                     JSONObject response = transaction.getJSONObject("response"); response.put("id", id); outbox = RecognitionRequest.handles(row.optString("name")) ? null : response;
                     JSONObject event = new JSONObject().put("type", "completed").put("owner", sessionOwner).put("request", row).put("response", response);
                     if (transaction.optBoolean("changed")) BookLink.refresh();
-                    boolean accepted=deliver(base,secret,outbox); outbox = null;
+                    if(!session.get())break;
+                    JSONObject result=response.optJSONObject("result");
+                    if(result!=null&&result.has("image_base64")&&"read_recognition_image".equals(row.optString("name"))&&!RecognitionRequest.canSend(result))
+                        response=new JSONObject().put("id",id).put("error","临时共享已结束");
+                    // Always deliver once. Only ordinary replies may be retried from the outbox.
+                    boolean accepted=deliver(base,secret,response); outbox = null;
                     if(session.get()){
                         lastAction=!accepted?"回执未确认，请核对文档":response.has("error")?"AI 操作未完成":transaction.optBoolean("changed")?"AI 已更新文档":"AI 已处理请求";
                         actionTime=SystemClock.elapsedRealtime();
-                        emit(event);
+                        if(!RecognitionRequest.handles(row.optString("name")))emit(event);
                     }
                 }
                 // The relay currently waits one second; keep idle polling below one request per second.
@@ -184,7 +191,7 @@ public class AiConnectionService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopSelf(); }
     @Override public void onDestroy() {
         try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
-        RecognitionRequest.clear();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
+        RecognitionRequest.endSession();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
         if (current == this) {current = null;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }

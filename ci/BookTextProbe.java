@@ -36,6 +36,26 @@ final class BookTextProbe {
   check(grants.getAll().isEmpty());
   try{
    BookLink link=new BookLink();
+   {
+    RecognitionRequest photo=new RecognitionRequest(null,testRoot.getName(),"original",0,0,"selection","YWJj",new JSONArray(),null);
+    check(RecognitionRequest.offer(photo));
+    JSONObject input=obj("task_id",photo.id),call=obj("name","read_recognition_image","arguments",input);
+    try{
+     JSONObject image=link.execute(ctx,call).getJSONObject("response").getJSONObject("result");
+     check(RecognitionRequest.canSend(image)&&"YWJj".equals(image.getString("image_base64")));
+     for(String field:new String[]{"book","workspace_id"}){
+      input.put(field,"private");check(link.execute(ctx,call).getJSONObject("response").has("error"));input.remove(field);
+     }
+     input.put("task_id","wrong");check(link.execute(ctx,call).getJSONObject("response").has("error"));
+     input.put("task_id",photo.id);call.put("name","list_recognition_requests");check(link.execute(ctx,call).getJSONObject("response").has("error"));
+     call.put("name","submit_recognition");input.put("text","识别");
+     for(int i=0;i<2;i++)check(link.execute(ctx,call).getJSONObject("response").getJSONObject("result").getInt("changed_count")==0);
+     check(!RecognitionRequest.canSend(image));input.put("text","改写");check(link.execute(ctx,call).getJSONObject("response").has("error"));
+     call.put("name","read_recognition_image");check(link.execute(ctx,call).getJSONObject("response").has("error"));
+     RecognitionRequest.endSession();check(!RecognitionRequest.offer(photo));check(link.execute(ctx,call).getJSONObject("response").has("error"));
+     check(grants.getAll().isEmpty());
+    }finally{RecognitionRequest.discard(photo);}
+   }
    grants.edit().putString("root",testRoot.getAbsolutePath()).putInt("book:英语",3).putInt("book:日语",1).apply();
    JSONObject list=obj("name","list_books","arguments",obj());
    check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==2);

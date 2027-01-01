@@ -38,7 +38,11 @@ final class BookLink {
  JSONObject execute(Context c,JSONObject row)throws Exception{
   String name=row.getString("name");JSONObject args=row.getJSONObject("arguments"),result;
   try{
-   if(Spaces.TOOLS.contains(name)){result=Spaces.run(c,name,args);if(!name.equals("list_workspaces"))clear();}
+   if(RecognitionRequest.handles(name)&&!args.has("book")){
+    try{result=RecognitionRequest.isolatedCall(name,args);}
+    catch(SecurityException denied){return obj("response",obj("error","Temporary task unavailable or expired","data_changed",false));}
+   }
+   else if(Spaces.TOOLS.contains(name)){result=Spaces.run(c,name,args);if(!name.equals("list_workspaces"))clear();}
    else if(name.equals("paper_info")){
     SharedPreferences p=grants(c);
     result=obj("app","Paper","version",c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName,
@@ -73,7 +77,7 @@ final class BookLink {
   for(int i=0;i<list.length();i++){
    JSONObject tool=list.getJSONObject(i),props=tool.getJSONObject("inputSchema").getJSONObject("properties");
    if(tool.getString("name").equals("finish_document"))props.put("sha256",obj("type","string","description","Optional SHA-256 hex of complete UTF-8 body. Mismatches prevent publication."));
-   if(props.has("book")||TreeTools.PAGE.contains(tool.getString("name")))props.put("workspace_id",obj("type","string","description","Current ID from paper_info. Mandatory when workspace management is enabled."));
+   if(props.has("book")||TreeTools.PAGE.contains(tool.getString("name")))props.put("workspace_id",obj("type","string","description",RecognitionRequest.handles(tool.getString("name"))?"Legacy Book tasks only. Omit for temporary task IDs supplied by the user.":"Current ID from paper_info. Mandatory when workspace management is enabled."));
   }
   return list;
  }
@@ -141,7 +145,7 @@ final class BookLink {
     }
     PaperModelClient.Config saved=key.load();String[] tokens=saved.token.split(":");
     if(unlink){
-     post(saved.endpoint,"/device/close",tokens[0],new JSONObject());key.clear();AiConnectionService.forget();
+     post(saved.endpoint,"/device/close",tokens[0],new JSONObject());key.clear();RecognitionRequest.endSession();AiConnectionService.forget();
      h.runOnUiThread(()->h.msg("已解除配对"));return;
     }
     h.runOnUiThread(()->{

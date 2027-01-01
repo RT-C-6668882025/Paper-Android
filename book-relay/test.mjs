@@ -115,6 +115,10 @@ test('temporary recognition: MCP image content, no receipt replay, no saved payl
  assert.ok(!out.content[0].text.includes(data));assert.ok(!JSON.stringify(out.structuredContent).includes(data));
  const response=await exchange('submit_recognition',{...args,text:'private transcription'},{status:'awaiting_user_review',changed_count:0});
  assert.equal(response.structuredContent.data_changed,false);
+ const temp={task_id:'one-off-private-id'};
+ const image=await exchange('read_recognition_image',temp,{...temp,image_base64:data});
+ assert.equal(image.content[1].data,data);
+ await exchange('submit_recognition',{...temp,text:'temporary text'},{status:'awaiting_user_review',changed_count:0});
  const saved=fs.readFileSync(dataFile,'utf8');
- for(const marker of [data,'private transcription',args.task_id])assert.ok(!saved.includes(marker));
+ for(const marker of [data,temp.task_id,'temporary text','private transcription',args.task_id])assert.ok(!saved.includes(marker));
 });
