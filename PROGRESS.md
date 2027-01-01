@@ -1,8 +1,12 @@
 # Paper 实施追踪表
 
-## 0.6.28 · 页面管理统一（开发中）
+## 0.6.28 · 页面管理统一（已发布）
 
-- [Android #114](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53071627902) 的 APK 和网关已通过，API 29、33、36 模拟器结果待核对。[ARM64 #35](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53071627889) 未签名包构建通过。
+- [0.6.28 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.28) 已换签名，旧版不能覆盖安装。[先备份并验证迁移](RELEASE-0.6.28.md)。旧签名校验脚本 ci/sign_0628.py 仅用于原证书构建。
+- [Android #115](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310568) 全部通过。API 29 首轮重启测试第 7 页识别超时，重跑通过升级、离线、重启和百页测试。API 33、36 通过。测试证书的升级结果不适用于本次换签迁移。
+- [ARM64 #36](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53072310571) 的 980 个应用文件签名前后一致。[发布任务](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53077805879) 校验签名、证书、版本和架构后发布 APK 及摘要。真实设备迁移和外部 AI 联调仍待验证。
+
+- [Android #114](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53071627902) 的 APK 和网关已通过，API 29、33、36 模拟器均通过。[ARM64 #35](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53071627889) 未签名包构建通过。
 - [daa5db5](https://github.com/RT-C-6668882025/Paper-Android/commit/daa5db514344ad44b0906d8c4c70d98b7da9d310) 统一工作区导出和恢复的 ZIP 上限为 4192 MiB，单文件展开上限 1 GiB，原件、渲染件及编辑器文件合计最多 4 GiB。恢复时分段检查缓存空间，解压前逐项检查空间。保留原摘要和事务检查。
 - 桌面 Java 测试使用 1,132,462,274 字节普通 ZIP，复制后逐字节一致，两项 CRC 校验通过。模拟流覆盖上限和超限 1 字节，模拟低空间拒绝写入。新增 Android 测试从格式 6 生成格式 5 样本，检查原件数量、页面和附件。仍需验证真实 v3/v4 备份、超大工作区真机恢复及低空间中断。
 - 管理面板打开时缓存层级和搜索文本。输入停顿 120 毫秒后后台匹配，切换工作区或关闭面板后丢弃旧结果。每批展示 80 项，全选包含未展开的匹配项。首次扫描和排序仍在主线程，需手机、平板大库实测。保留旧键，未自动清理孤立引用。
