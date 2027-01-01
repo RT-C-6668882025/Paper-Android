@@ -19,7 +19,7 @@ jobs:
         run: |
           gh run download 53108172372 -n unsigned-validation-build -D previous
           for attempt in {1..47}; do
-            gh run download 53133655103 -n unsigned-validation-build && exit 0
+            gh run download 53134112020 -n unsigned-validation-build && exit 0
             sleep 15
           done
           exit 1
