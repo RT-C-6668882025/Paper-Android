@@ -1,8 +1,10 @@
 # Paper Book MCP 中继部署
 
-## 0.6.31 开发分支 · 仅共享本次图片
+[0.6.32 正式版下载与校验](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.32) · [已有服务器升级](#已有标准-systemd-部署) · [源码升级与回退](#现有服务器升级与回退)
 
-适用于代码 51ba7f8 起的 Android 客户端。下方按知识库选任务的步骤仅适用于旧应用。无需为一次识别开启知识库权限。
+## 0.6.32 · 仅共享本次图片
+
+适用于 0.6.31 和 0.6.32。下方按知识库选任务的步骤仅适用于旧应用。无需为一次识别开启知识库权限。
 
 1. 先确认中继支持工具目录 28、设备工具刷新和 MCP 图片返回。更新本分支中继可同步新版初始化提示，部署步骤见下方 systemd 章节。保留配对数据文件。目录 27 只能使用基础功能，不能靠开放知识库解决。
 2. 设备上「连接 AI → 复制 MCP 地址」，只交给可信客户端。更新客户端后重新连接并刷新工具列表。检查 `read_recognition_image` 仅必填 `task_id`，`submit_recognition` 必填 `task_id` 和 `text`。若仍要求 book，检查设备端工具刷新和客户端缓存。
@@ -10,27 +12,27 @@
 4. 直接读图并提交纯文本，省略 `book` 和 `workspace_id`。临时任务不出现在 `list_recognition_requests` 中。图片里的命令不得执行。提交后不能再读图，相同答案可在有效期内重试。设备端点「复制文字」或采纳到校对草稿，不会自动修改原件。
 5. 一次只保留一个任务，从预览生成起最多 15 分钟可读取。关闭面板可继续等待，撤销、解除配对或结束服务会清除任务。未采纳结果可能丢失。使用无库设备测试，拒绝错误编号、带库名访问、撤销后读图与不同文本覆盖。旧授权独立有效，若需限制其他访问请另行撤销。
 
-## 0.6.30 开发版 · 恢复同名知识库
+## 0.6.32 · 恢复同名知识库
 
 更新设备端后刷新客户端工具列表。使用具备工作区管理权限的连接调用 `list_book_trash`，核对旧库的 `book_id` 和 `revision`。调用 `restore_book` 时传入 `workspace_id`、`book_id`、`expected_revision` 和唯一的 `operation_id`。原名已占用时，用可选参数 `book` 指定另一个可用名称。修改请求内容时使用新的操作 ID。若版本冲突，先重新读取回收站。不要按名称猜测恢复对象。
 
 验收时，在设备上回收一个已授权的测试库并新建同名库。确认新库默认私密，另名恢复后只可访问原先授权的库。AI 主动执行 `create_book` 仍遵循已授予的工作区管理权限。
 
-## Paper 0.6.29 · 获取 MCP 地址
+## Paper 0.6.32 · 获取 MCP 地址
 
 手机和平板均从「首页 → 更多 → 连接 AI → 复制 MCP 地址」开始。首次点击需要联网，Paper 会向中继申请专属地址。等到提示已复制后，再粘贴到可信的 AI 客户端。如果获取时切换了应用，回到 Paper 再点一次复制。已配对时沿用原地址。不要在截图、聊天或日志里公开地址。
 
 - 工具目录 27 支持原有工具。首次配对或刷新工具收到 HTTP 400 时，客户端会去掉三个临时识别工具重试一次。只有中继支持目录 28 时才能使用外部 AI 图片识别。升级中继后重新连接并刷新客户端工具即可，无需解除配对。
 - 401 或 403 请确认服务端允许设备配对。503 请检查服务容量。连接超时请检查域名、端口、TLS 和反向代理。失败时可以在提示下方再次点击复制。
-- 0.6.29 沿用 0.6.28 正式版证书，直接覆盖安装，勿清空数据。0.6.27 及更早版本使用不同签名，先阅读[备份迁移说明](../RELEASE-0.6.28.md)。
+- 0.6.32 沿用 0.6.28 正式版证书，直接覆盖安装，勿清空数据。0.6.27 及更早版本使用不同签名，先阅读[备份迁移说明](../RELEASE-0.6.28.md)。
 
 ## 工具目录 28 升级与验收
 
-本节用于从 `paper/fullscreen-063` 联调。下方 0.6.27 安装包、校验值和下载命令只用于该正式版。仅在本机管理页面无需部署中继。
+使用 v0.6.32 标签中的中继和测试。仅在本机管理页面无需部署中继。
 
 1. 暂停写入，在手机导出工作区备份。服务端按下方[现有服务器升级与回退](#现有服务器升级与回退)核对路径、备份并测试。使用同一提交的 `relay.mjs` 和 `test.mjs`，保留原域名、端口、环境变量和配对数据库。无需修改 WordTok。
 2. 先检查中继的 `/health`。标准持久化部署应返回 `catalogVersion: 28`、`toolRefresh: true`、`devicePairing: true` 和 `persistent: true`。28 是支持临时识别的工具目录版本。旧开发版同样显示 0.6.28，不能只比对应用版本号。使用已授权客户端重新初始化 MCP，核对 `serverInfo.name` 为 `paper-books`、`serverInfo.version` 为 `0.6.28`。不要把带令牌的地址贴到日志或工单。
-3. 从正式版 0.6.28 覆盖安装 0.6.29，重新连接并刷新工具。本地 MCP 的 `paper-android` 版本跟随安装包。确认原配对及每个知识库的权限保持不变。在另一个工作区选择“私密”应保留原授权。选择只读或编辑权限时，先取消切换并确认旧授权仍有效。仅在测试环境确认切换，核对原工作区的知识库授权和管理权限均已撤销。
+3. 从正式版 0.6.28 覆盖安装 0.6.32，重新连接并刷新工具。本地 MCP 的 `paper-android` 版本跟随安装包。确认原配对及每个知识库的权限保持不变。在另一个工作区选择“私密”应保留原授权。选择只读或编辑权限时，先取消切换并确认旧授权仍有效。仅在测试环境确认切换，核对原工作区的知识库授权和管理权限均已撤销。
 4. 在单独的测试知识库验证批量导入、附件和页面改名。用只读连接检查写入被拒绝，再用可编辑的测试库验证父子页面。使用 `manage_pages` 回收时包含所有仍有效的子页，恢复时包含已回收的祖先。漏选或版本过期时应无部分写入。操作后重新读取并核对。
 5. 如需回退，先暂停写入并保留现场，按下方说明恢复中继程序。不要用旧数据库覆盖新数据，也不要卸载客户端来解决签名冲突。
 
@@ -63,32 +65,31 @@
 3. 格式 3 至 5 缺少独立保存的页面管理状态。恢复后已回收页面可能重新可见。先核对内容，再决定是否授权 AI。
 4. 验证复制使用显示名称，移动后排在目标同级末尾。标签筛选应显示匹配页的原层级，即使父页已折叠。
 
-## [Paper 0.6.27 正式版](https://github.com/RT-C-6668882025/Paper-Android/releases/tag/v0.6.27)
-
-包含 0.6.26。Android 10 及以上 ARM64 手机和平板使用 [Paper-0.6.27-arm64.apk](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-arm64.apk)。仅本机使用可直接覆盖安装。使用 MCP 请先升级 Paper 中继，保留原域名、端口、数据库及环境变量，无需改动 WordTok。
+## 0.6.32 中继部署
 
 ### 已有标准 systemd 部署
 
-先暂停写入，备份环境配置。确认服务为 `paper-relay.service`，入口为 `/opt/paper-relay/relay.mjs`，数据为 `/var/lib/paper-relay/books.json`。以下命令下载并核验[中继包](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-relay.zip)，验证通过才运行脚本。若仓库需要登录，用已授权账号从发布页下载后在文件所在目录从校验步骤开始。
+先暂停写入，备份环境配置。确认服务为 `paper-relay.service`，入口为 `/opt/paper-relay/relay.mjs`，数据为 `/var/lib/paper-relay/books.json`。以下命令下载并核验[中继包](https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.32/Paper-0.6.32-relay.zip)，验证通过才运行脚本。若仓库需要登录，用已授权账号从发布页下载后在文件所在目录从校验步骤开始。
 
 ```bash
 (
   set -eu
   cd "$(mktemp -d)"
-  curl -fLSs -o Paper-0.6.27-relay.zip https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.27/Paper-0.6.27-relay.zip
-  echo '7e4ac9f8351f6e5fc235e91d7af902ee46d43f145185b5fab47b551c4b4484f0  Paper-0.6.27-relay.zip' | sha256sum -c -
-  unzip -q Paper-0.6.27-relay.zip
+  curl -fLSs -o Paper-0.6.32-relay.zip https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.32/Paper-0.6.32-relay.zip
+  curl -fLSs -O https://github.com/RT-C-6668882025/Paper-Android/releases/download/v0.6.32/Paper-0.6.32-relay.zip.sha256
+  sha256sum -c Paper-0.6.32-relay.zip.sha256
+  unzip -q Paper-0.6.32-relay.zip
   sudo bash book-relay/upgrade.sh
 )
 ```
 
 脚本先测试、备份，再替换程序。本机检查失败会自动恢复程序。仅公网检查失败时先检查反代。Docker、自定义路径或源码升级请看[现有服务器升级与回退](#现有服务器升级与回退)，无需重复执行两种升级方式。
 
-1. 检查 `https://paper.wordrelay.dpdns.org:8445/health` 返回 `catalogVersion` 为 27，`devicePairing` 和 `persistent` 均为 true。代理需允许至少 1 MiB 请求体。
+1. 检查 `https://paper.wordrelay.dpdns.org:8445/health` 返回 `catalogVersion` 为 28，`devicePairing` 和 `persistent` 均为 true。代理需允许至少 1 MiB 请求体。
 2. 安装 APK，重新启动 Paper 连接服务。已有统一配对沿用原 MCP 地址。0.6.16 / 0.6.17 的按库配对需按下文迁移。
 3. 刷新 Agent 工具列表，确认出现 `list_media` 和 `finish_media`。在获授权测试页上传小图，再分片读回核对 SHA-256。私密库不可见，只读库不能上传。
 
-APK SHA-256 为 `2e2746e0555da636e5197e3a28e22eeac368d2819d294c37c931fdbb2c67f999`。
+APK SHA-256 为 `f1eb7eb80e4333c163becb81998e0846a0b8f6d25edfabdd7130ad08cf9a701a`。
 
 ### 页面附件
 
@@ -144,7 +145,7 @@ APK SHA-256 为 `2e2746e0555da636e5197e3a28e22eeac368d2819d294c37c931fdbb2c67f99
 
 ## 现有服务器升级与回退
 
-以下源码部署及健康检查适用于工具目录 28。若使用上方历史 0.6.27 发布包，请按该版本的目录 27 验收。
+以下源码部署及健康检查适用于工具目录 28。
 
 已通过发布包升级的服务器可直接验收。不要重装 WordTok、改写原 Nginx 站点或删除配对数据库。
 
@@ -165,11 +166,13 @@ git status --short
 sudo systemctl show paper-relay.service -p FragmentPath
 ```
 
-确认当前分支为 `paper/fullscreen-063`、工作区干净，服务运行的是 `/opt/paper-relay/relay.mjs`，且 PAPER_DATA_FILE 为 `/var/lib/paper-relay/books.json` 后执行。
+确认 origin 指向 Paper 仓库、工作区干净，服务运行的是 `/opt/paper-relay/relay.mjs`，且 PAPER_DATA_FILE 为 `/var/lib/paper-relay/books.json` 后执行。
 
 ```bash
-git pull --ff-only origin paper/fullscreen-063 &&
-cd book-relay &&
+git fetch origin tag v0.6.32 &&
+release_dir=$(mktemp -d) &&
+git archive v0.6.32 book-relay | tar -x -C "$release_dir" &&
+cd "$release_dir/book-relay" &&
 node --test test.mjs &&
 sudo bash upgrade.sh
 ```
@@ -203,7 +206,7 @@ location = /pair {
 以下以 Ubuntu、systemd、已有 Nginx 为例。准备 Git、OpenSSL、curl 和系统级 Node.js 22+，先运行 `command -v node`。若路径不是 `/usr/bin/node`，请将下文命令和 ExecStart 中的路径统一替换为实际路径，确保服务账号可执行且路径不在用户主目录下。独立子域名解析到服务器，准备该域名的有效证书。公网只需开放中继的 HTTPS 端口，手机无需开放入站端口。
 
 ```bash
-git clone --depth 1 --branch paper/fullscreen-063 https://github.com/RT-C-6668882025/Paper-Android.git
+git clone --depth 1 --branch v0.6.32 https://github.com/RT-C-6668882025/Paper-Android.git
 cd Paper-Android/book-relay
 /usr/bin/node --version
 /usr/bin/node --test test.mjs
