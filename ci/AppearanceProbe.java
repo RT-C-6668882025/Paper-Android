@@ -122,8 +122,9 @@ final class AppearanceProbe {
      controls(h,h.header,2,"header");
      if(h.footer.isShown())throw new AssertionError("editing tools visible before editing");
      controls(h,(ViewGroup)h.pageBar,6,"page navigation");
-     controls(h,(ViewGroup)h.recognitionRow,1,"recognition");
+     controls(h,(ViewGroup)h.recognitionRow,2,"reader actions");
      ViewGroup dockRow=(ViewGroup)h.recognitionRow;
+     if(TabletReviewProbe.text(dockRow,"编辑 PDF")==null)throw new AssertionError("missing PDF editing entry");
      if(TabletReviewProbe.text(dockRow,"识别文字")==null)throw new AssertionError("missing recognition entry");
      for(String name:new String[]{"上一页","下一页","缩小","适合窗口","放大"}){
       boolean found=false;ViewGroup nav=(ViewGroup)h.pageBar;
