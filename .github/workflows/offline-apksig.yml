@@ -1,0 +1,22 @@
+name: Offline APK verification tools
+on:
+  push:
+    branches: [build/offline-apksig-0628]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare Android signing library for offline release
+        run: |
+          set -euo pipefail
+          base=https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.7.3/apksig-8.7.3.jar
+          curl --fail --silent --show-error --location "$base" -o apksig.jar
+          echo "$(curl -fsSL "$base.sha1")  apksig.jar" | sha1sum -c -
+          sha256sum apksig.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-apksig
+          path: apksig.jar
+          retention-days: 1
