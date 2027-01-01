@@ -66,7 +66,9 @@ public class Probe extends Instrumentation {
  void ui(File doc)throws Exception{
   android.content.Intent intent=new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
   Home h=(Home)startActivitySync(intent);snap(h,"HOME");
-  runOnMainSync(()->{h.current=android.net.Uri.fromFile(doc);h.copy=doc;h.count=1;h.title="非谓语动词复习笔记.pdf";h.render();});
+  File source=File.createTempFile("reader-",".pdf",h.getCacheDir());
+  java.nio.file.Files.copy(doc.toPath(),source.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  runOnMainSync(()->h.open(android.net.Uri.fromFile(source)));
   waitPage(h);snap(h,"PAGE");
   for(int i=0;i<50&&h.board.hits.isEmpty();i++){waitForIdleSync();Thread.sleep(100);}
   if(h.board.hits.isEmpty())throw new AssertionError("missing text hitboxes");
@@ -92,6 +94,10 @@ public class Probe extends Instrumentation {
   });snap(h,"INK");
   runOnMainSync(()->h.setRequestedOrientation(0));Thread.sleep(1400);snap(h,"WIDE");
   if(h.board.getWidth()<h.board.getHeight())throw new AssertionError("rotate");
+  runOnMainSync(()->{h.home();h.open(android.net.Uri.fromFile(source));});
+  waitPage(h);
+  if(!h.dirty||Engine.layers(h.copy,0).length()!=1||Engine.layers(source,0).length()!=0)throw new AssertionError("draft recovery or original isolation");
+  h.pdfDraft.save(null);source.delete();
   runOnMainSync(()->h.finish());
  }
  void sample(File f)throws Exception{
