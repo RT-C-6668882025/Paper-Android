@@ -1,0 +1,68 @@
+name: Publish verified Paper 0.6.32
+on:
+  push:
+    branches: [build/publish-0632-arm64]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: RT-C-6668882025/Paper-Android
+      TARGET: 45311d5545c5bad3dd4ea13a11c3b7b9fd82a370
+      BUILD: f8fde4a4a674183abf8b3112948ca7a6f57728e4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require passing candidate tests and matching source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BUILD" "$TARGET" -- src res build.gradle AndroidManifest.xml
+          for run in 53142024715 53142024732; do
+            while true; do
+              info=$(gh api "repos/$GH_REPO/actions/runs/$run")
+              test "$(jq -r .head_sha <<< "$info")" = "$BUILD"
+              if [[ $(jq -r .status <<< "$info") == completed ]]; then
+                test "$(jq -r .conclusion <<< "$info")" = success
+                break
+              fi
+              sleep 60
+            done
+          done
+          gh run download 53142024715 -n arm64-unsigned
+      - name: Verify the signed APK before publication
+        run: |
+          set -euo pipefail
+          node --test book-relay/test.mjs
+          git archive --format=zip -o Paper-0.6.32-relay.zip "$TARGET" book-relay
+          sha256sum Paper-0.6.32-relay.zip > Paper-0.6.32-relay.zip.sha256
+          python3 apply-release.py
+          apk=Paper-0.6.32-arm64.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          grep -Fqx 'Signer #1 certificate SHA-256 digest: ca7264ff95977b7a9ea7bc76d6e9580dc392502699d545affe312ac40e55062c' cert.txt
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='studio.paper.workspace' versionCode='42' versionName='0.6.32'" badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" badging.txt
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish signed APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v0.6.32 Paper-0.6.32-arm64.apk Paper-0.6.32-arm64.apk.sha256 Paper-0.6.32-relay.zip Paper-0.6.32-relay.zip.sha256 --latest --target "$TARGET" --title "Paper 0.6.32 · PDF 自动保存与继续阅读" --notes-file RELEASE-0.6.32.md
+          gh release view v0.6.32 --json url,assets,isDraft,isPrerelease
+          mkdir verify && cd verify
+          gh release download v0.6.32
+          sha256sum -c *.sha256
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.6.32
