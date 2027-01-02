@@ -148,9 +148,16 @@ final class Board extends View {
  void finish(){
   if(pen&&strokes.isEmpty()){h.leave();return;}
   if(!pen&&(selected.width()>W()+1||selected.height()>H()+1)){h.msg("内容超出页面，请缩小或缩短文字");return;}
-  Bitmap layer=Bitmap.createBitmap(W(),H(),Bitmap.Config.ARGB_8888);paintLayer(new Canvas(layer));
+  // PDFBox also allocates RGB and alpha buffers. Scale only the overlay,
+  // keeping the reader and OCR input at their original resolution.
+  int edge=Math.min(2048,(int)Math.sqrt(Runtime.getRuntime().maxMemory()/48L));
+  float scale=Math.min(1f,(float)edge/Math.max(W(),H()));
+  Bitmap layer=Bitmap.createBitmap(Math.max(1,Math.round(W()*scale)),Math.max(1,Math.round(H()*scale)),Bitmap.Config.ARGB_8888);
+  Canvas output=new Canvas(layer);
+  output.scale((float)layer.getWidth()/W(),(float)layer.getHeight()/H());
+  paintLayer(output);
   File base=h.background;int rgba=color;
-  h.change((f,p,out)->Engine.overlay(base,p,layer,out,new JSONObject().put("kind",pen?"ink":text!=null?"text":"image").put("text",text).put("x",x).put("y",y).put("size",size).put("color",rgba).put("w",selected.width()/W()).put("h",selected.height()/H()).toString(),photo));
+  h.change((f,p,out)->{try{Engine.overlay(base,p,layer,out,new JSONObject().put("kind",pen?"ink":text!=null?"text":"image").put("text",text).put("x",x).put("y",y).put("size",size).put("color",rgba).put("w",selected.width()/W()).put("h",selected.height()/H()).toString(),photo);}finally{layer.recycle();}});
  }
  public boolean performClick(){super.performClick();return true;}
  public boolean onTouchEvent(MotionEvent e){

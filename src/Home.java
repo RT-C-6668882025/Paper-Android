@@ -1045,7 +1045,7 @@ public class Home extends Chrome {
     }
     draft.save(next);
     runOnUiThread(()->{if(token==version){redo.clear();undo.push(old);copy=next;dirty=true;editing=false;render();}});
-   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(token==version){busy=false;msg("修改未保存，请检查可用空间、字体或文件权限。上一版已保留");}});}
+   }catch(Exception|OutOfMemoryError e){android.util.Log.w("PaperEdit","Save failed: "+e.getClass().getSimpleName());runOnUiThread(()->{if(token==version){busy=false;msg("修改未保存，请检查可用空间、字体或文件权限。上一版已保留");}});}
   });
  }
  TextView selectionPreview;
