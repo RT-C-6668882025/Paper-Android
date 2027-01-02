@@ -1312,7 +1312,29 @@ final class PaperEditor {
   LinearLayout body=h.box(1);body.setBackgroundColor(h.bg());
   LinearLayout nav=h.box(0);nav.setBackgroundColor(h.bg());nav.setMinimumHeight(h.dp(54));body.addView(nav,-1,-2);h.limitWidth(nav,720);
 
-  ImageView image=new ImageView(h);image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  String markPrefix="linked:"+d.directory.getAbsolutePath()+":"+expected+":";
+  class MarkedPage extends ImageView {
+   int index=page;
+   final Paint marker=new Paint();
+   MarkedPage(){super(h);}
+   String markKey(JSONObject region){return markPrefix+region.optString("block_id")+":"+region.optInt("region");}
+   protected void onDraw(Canvas canvas){
+    super.onDraw(canvas);
+    if(getDrawable()==null||body.getChildAt(0)!=nav)return;
+    float w=getDrawable().getIntrinsicWidth(),height=getDrawable().getIntrinsicHeight();
+    canvas.save();canvas.concat(getImageMatrix());
+    for(int i=0;i<locations.length();i++){
+     JSONObject r=locations.optJSONObject(i);if(r==null||r.optInt("page")!=index)continue;
+     String id=markKey(r);boolean highlight=h.prefs.getBoolean(id,false);
+     if(!highlight&&h.prefs.getString(id+":note","").isEmpty())continue;
+     JSONArray rect=r.optJSONArray("rect");if(rect==null)continue;
+     marker.setColor(highlight?0x60ffca28:0x5549a4ff);
+     canvas.drawRect((float)rect.optDouble(0)*w,(float)rect.optDouble(1)*height,(float)rect.optDouble(2)*w,(float)rect.optDouble(3)*height,marker);
+    }
+    canvas.restore();
+   }
+  }
+  MarkedPage image=new MarkedPage();image.setImageBitmap(bitmap);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
   PaperZoom sc=new PaperZoom(h,image);h.fill(body,sc);
   boolean pending=state.optBoolean("pending_review");
   image.setContentDescription(pending?"只读预览，确认入库后可编辑":"点文字编辑，长按查看来源或手写批注");
@@ -1373,7 +1395,7 @@ final class PaperEditor {
    void hit(MotionEvent event,boolean menu){
     if(cursor.wanted!=cursor.shown||cursor.locating||!dialog.isShowing())return;
     if(nav.getVisibility()!=View.VISIBLE){nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);h.appear(bottom,true);return;}
-    if(pending)return;
+    if(pending){nav.setVisibility(View.GONE);bottom.setVisibility(View.GONE);return;}
     try{
      Matrix inv=new Matrix();if(!image.getImageMatrix().invert(inv)||image.getDrawable()==null)return;
      float[] xy={event.getX(),event.getY()};inv.mapPoints(xy);
@@ -1404,7 +1426,7 @@ final class PaperEditor {
        if(callback!=null)callback.edited(updated);dialog.dismiss();try{previewLinked(h,d,cursor.shown,callback);}catch(Exception err){h.msg(err.getMessage());}
       });}catch(Exception err){h.msg(err.getMessage());}
      });
-     if(menu)WordTools.popup(h,image,event.getX(),event.getY(),block.optString("text"),null,edit,more);
+     if(menu)WordTools.popup(h,image,event.getX(),event.getY(),loc.optString("signature").startsWith("text:")?loc.optString("signature").substring(5):block.optString("text"),image.markKey(loc),edit,more);
      else more.run();
     }catch(Exception e){h.msg("无法定位文字");}
    }
@@ -1431,7 +1453,7 @@ final class PaperEditor {
       Bitmap ready=previewFrame(source,dest);
       h.runOnUiThread(()->{
        if(ticket!=cursor.serial||!dialog.isShowing()||!body.isEnabled()){ready.recycle();return;}
-       cursor.frame=ready;cursor.shown=dest;
+       cursor.frame=ready;cursor.shown=dest;image.index=dest;
        image.setImageBitmap(ready);sc.scrollTo(0,0);refresh();
       });
      }catch(Exception|OutOfMemoryError failure){

@@ -74,7 +74,10 @@ final class Board extends View {
   offsetX=clamp(offsetX,Math.max(0,(w-getWidth())/2+h.dp(10)));offsetY=clamp(offsetY,Math.max(0,(a-getHeight())/2+h.dp(6)));
   page.set((getWidth()-w)/2+offsetX,(getHeight()-a)/2+offsetY,(getWidth()+w)/2+offsetX,(getHeight()+a)/2+offsetY);
  }
- String markId(Hit hit){return WordTools.key(h,h.page)+":"+hit.id+":"+java.util.Objects.hashCode(hit.value);}
+ String markId(Hit hit){
+  if(hit.mark==null)hit.mark=WordTools.key(h,h.page)+":"+hit.id+":"+java.util.Objects.hashCode(hit.value);
+  return hit.mark;
+ }
  void menu(float x,float y){
   float u=(x-page.left)/page.width(),v=(y-page.top)/page.height();
   for(Hit hit:hits)if(hit.r.contains(u,v)){
@@ -99,7 +102,10 @@ final class Board extends View {
      if(d<dist){dist=d;best=hit;}
     }
    }
-   if(best!=null){if(best.layer)menu(px,py);else h.pickHit(best);}else if(!h.select)h.toggleBars();else h.msg("这里没有可识别的对象，可用「文字」添加内容");
+   if(best!=null){
+    if(best.layer){Hit chosen=best;int rev=h.version;WordTools.popup(h,this,px,py,chosen.value,null,()->{if(rev==h.version)h.pickHit(chosen);},h::layers);}
+    else h.pickHit(best);
+   }else if(!h.select)h.toggleBars();else h.msg("这里没有可识别的对象，可用「文字」添加内容");
   }else h.toggleBars();
  }
  void setPage(Bitmap b){paper=b;invalidate();}
@@ -241,7 +247,7 @@ final class Board extends View {
  }
  boolean strokeActive;
  static class Hit{
-  RectF r;int id;boolean layer;String value;JSONObject meta;
+  RectF r;int id;boolean layer;String value,mark;JSONObject meta;
   final ArrayList<Integer> runIds=new ArrayList<>();final ArrayList<String> runTexts=new ArrayList<>();float baseline,spaceWidth;boolean horizontal;
   Hit(RectF r,int id,String value,JSONObject meta){this.r=r;this.id=id;this.value=value;this.meta=meta;layer=meta!=null;if(!layer){runIds.add(id);runTexts.add(value);}}
   int[] ids(){int[] out=new int[runIds.size()];for(int i=0;i<out.length;i++)out[i]=runIds.get(i);return out;}

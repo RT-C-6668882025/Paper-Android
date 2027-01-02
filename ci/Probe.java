@@ -106,6 +106,23 @@ public class Probe extends Instrumentation {
   waitForIdleSync();
   runOnMainSync(()->{
    if(seek(flow[0].getWindow().getDecorView(),"返回翻页")==null)throw new AssertionError("continuous mode");
+   android.widget.ListView pages=(android.widget.ListView)seek(flow[0].getWindow().getDecorView(),"连续阅读页面");
+   if(pages.getCount()!=count)throw new AssertionError("missing PDF pages");
+   pages.setSelection(count-1);
+  });
+  boolean[] loaded={false};
+  for(int n=0;n<100&&!loaded[0];n++){
+   Thread.sleep(60);
+   runOnMainSync(()->{
+    android.view.View last=seek(flow[0].getWindow().getDecorView(),"第 "+count+" 页，点按返回单页");
+    if(last instanceof android.widget.ImageView&&((android.widget.ImageView)last).getDrawable()!=null){
+     loaded[0]=true;last.performClick();
+    }
+   });
+  }
+  waitForIdleSync();
+  runOnMainSync(()->{
+   if(!loaded[0]||selected[0]!=count-1)throw new AssertionError("last page handoff");
    flow[0].dismiss();
   });
   waitForIdleSync();

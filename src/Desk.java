@@ -40,7 +40,7 @@ final class Desk {
    JSONArray sources=versions;
    h.runOnUiThread(()->{
     if(!active()||shelf!=h.activeShelf)return;
-    for(int i=0;i<sources.length();i++){Item item=new Item(sources.optJSONObject(i));if(item.recent>0||item.star)items.add(item);}
+    for(int i=0;i<sources.length();i++){Item item=new Item(sources.optJSONObject(i));if(!meta.getBoolean(item.key+"trash",false))items.add(item);}
     items.sort((a,b)->Long.compare(b.recent,a.recent));
     draw(quick);
    });

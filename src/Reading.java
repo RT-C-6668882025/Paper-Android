@@ -67,7 +67,7 @@ final class Reading {
  static Dialog flow(Home h,File file,int start,int count,IntConsumer jump){
   Dialog win=new Dialog(h,android.R.style.Theme_Material_NoActionBar);
   LinearLayout body=h.box(1),head=h.box(0);body.setBackgroundColor(h.bg());
-  ListView list=new ListView(h);list.setDividerHeight(h.dp(8));list.setBackgroundColor(0xff383838);
+  ListView list=new ListView(h);list.setContentDescription("连续阅读页面");list.setDividerHeight(h.dp(8));list.setBackgroundColor(0xff383838);
   TextView status=h.label((start+1)+" / "+count,14);status.setGravity(Gravity.CENTER);
   head.addView(h.action("返回翻页",win::dismiss));h.cell(head,status);head.addView(h.action("定位",()->h.input("","跳至页码","1 – "+count,s->{
    try{int i=Integer.parseInt(s)-1;if(i<0||i>=count)throw new Exception();list.setSelection(i);}catch(Exception e){h.msg("页码超出范围");}

@@ -119,7 +119,10 @@ final class AppearanceProbe {
    Bitmap reader=renderedFrame(p,h);
    try{
     p.runOnMainSync(()->{
-     controls(h,h.header,2,"header");
+     controls(h,h.header,3,"header");
+     View settings=p.seek(h.header,"阅读设置与连续滚动");
+     if(settings==null)throw new AssertionError("missing reader settings");
+     target(h,settings,"reader settings");
      if(h.footer.isShown())throw new AssertionError("editing tools visible before editing");
      controls(h,(ViewGroup)h.pageBar,6,"page navigation");
      controls(h,(ViewGroup)h.recognitionRow,2,"reader actions");
