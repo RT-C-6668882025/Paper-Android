@@ -47,6 +47,28 @@ public class AiConnectionService extends Service {
     private void pause(long millis)throws InterruptedException{
         synchronized(signal){if(!pending)signal.wait(millis);pending=false;}
     }
+    static volatile boolean awaiting;
+    static boolean resumeConnection(){
+        AiConnectionService s=current;
+        if(s==null||!s.running.get())return false;
+        if(!s.imageTools||SystemClock.elapsedRealtime()-acknowledged>=20000)s.refreshTools.set(true);
+        s.wake();return true;
+    }
+    Home awaitApprovalScreen(Mcp.Library library)throws InterruptedException{
+        if(BookLink.visible!=null)return BookLink.visible;
+        if(current!=this||!running.get()||!getSystemService(NotificationManager.class).areNotificationsEnabled())return null;
+        long deadline=SystemClock.elapsedRealtime()+12000;
+        awaiting=true;
+        try{
+            state("working","有编辑请求待确认，点此返回 Paper");
+            while(current==this&&running.get()&&!library.revoked&&SystemClock.elapsedRealtime()<deadline){
+                Home h=BookLink.visible;
+                if(h!=null)return h;
+                Thread.sleep(150);
+            }
+            return null;
+        }finally{awaiting=false;}
+    }
     static boolean retry(){
         AiConnectionService s=current;
         if(s==null||!s.running.get())return false;
@@ -64,7 +86,7 @@ public class AiConnectionService extends Service {
         PaperEditor.Renderer.resources=getAssets(); PaperRegions.assets=getAssets();
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(CHANNEL, "AI 连接", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("后台接收Book指令及显示连接状态");
+            channel.setDescription("后台接收 AI 指令及显示连接状态");
             getSystemService(NotificationManager.class).createNotificationChannel(channel);
         }
     }
@@ -198,7 +220,7 @@ public class AiConnectionService extends Service {
     @Override public void onDestroy() {
         try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
         RecognitionRequest.endSession();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
-        if (current == this) {current = null;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
+        if (current == this) {current = null;acknowledged=0;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) { return null; }

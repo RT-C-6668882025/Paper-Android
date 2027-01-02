@@ -57,6 +57,11 @@ final class BookTextProbe {
     }finally{RecognitionRequest.discard(photo);}
    }
    grants.edit().putString("root",testRoot.getAbsolutePath()).putInt("book:英语",3).putInt("book:日语",1).apply();
+   check("完全编辑".equals(AiAccess.mode(grants,testRoot,"英语")));
+   check("只读".equals(AiAccess.mode(grants,testRoot,"日语")));
+   check("私密".equals(AiAccess.mode(grants,testRoot,"未授权")));
+   check(AiAccess.summary(grants,testRoot,null).startsWith("2 项"));
+   check(AiAccess.summary(grants,new File(testRoot,"different"),null).contains("其他工作区"));
    JSONObject list=obj("name","list_books","arguments",obj());
    check(link.execute(ctx,list).getJSONObject("response").getJSONObject("result").getJSONArray("items").length()==2);
    RecognitionRequest task=new RecognitionRequest("英语",testRoot.getName(),"original",0,3,"selection","YWJj",new JSONArray(),null);

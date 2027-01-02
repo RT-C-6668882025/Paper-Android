@@ -31,13 +31,13 @@ public class Home extends Chrome {
   LinearLayout bar=box(0);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(16),0);
   aiBadge=label("",13);aiBadge.setPadding(dp(8),0,dp(8),0);aiBadge.setMinHeight(dp(40));aiBadge.setGravity(Gravity.CENTER);
   aiBadge.setOnClickListener(v->libraryGrant(composerRoot()));aiBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  aiAction=label("",13);aiAction.setTextColor(gray());truncate(aiAction);aiAction.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+  aiAction=label("",13);aiAction.setOnClickListener(v->libraryGrant(composerRoot()));aiAction.setTextColor(gray());truncate(aiAction);aiAction.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
   bar.addView(aiBadge);cell(bar,aiAction);l.addView(bar,-1,-2);updateAi();return l;
  }
  void msg(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  public void onCreate(Bundle b){
   super.onCreate(b);if(b!=null){cameraName=b.getString("paper.camera");batchBook=b.getString("batch.book");batchWorkspace=b.getString("batch.ws");batchId=b.getString("batch.id");}requestWindowFeature(Window.FEATURE_NO_TITLE);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());PaperEditor.Renderer.resources=getAssets();PaperRegions.assets=getAssets();prefs=getSharedPreferences("paper",0);cr=getContentResolver();intake=new PaperIntake(this);
-  getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();BookLink.connect(this,null,false,false);
+  getWindow().setStatusBarColor(bg());getWindow().setNavigationBarColor(bg());getWindow().getDecorView().setSystemUiVisibility(dark()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);home();offerExcerptCleanup();
  }
  static final String OLD_EXCERPTS="SELECT b.block_id,b.revision FROM blocks b WHERE b.workspace_id=? AND b.status='confirmed' AND EXISTS(SELECT 1 FROM block_anchors a WHERE a.block_id=b.block_id) ORDER BY b.block_id";
  TreeMap<String,Long> excerptIds(android.database.sqlite.SQLiteDatabase db,String ws){
@@ -95,9 +95,18 @@ public class Home extends Chrome {
    aiBadge.setTextColor(state.equals("已就绪")?(dark()?0xff93d5bc:0xff286453):!paired?gray():blue());
   }
   String action=paired&&now-AiConnectionService.actionTime<4500?AiConnectionService.lastAction:"";
+  String task=AiAccess.task();
+  SharedPreferences access=BookLink.grants(this);
+  if(paired&&action.isEmpty())action=task.isEmpty()?AiAccess.summary(access,composerRoot(),current==null?chosenBook:null):task;
+  if(AiConnectionService.awaiting)action="等待你确认编辑";
   if(!action.contentEquals(aiAction.getText()))aiAction.setText(action);
   if(aiInfo!=null){
    String info=state+(paired&&age>=0?" · 上次中继响应 "+age/1000+" 秒前":"");
+   String scope=AiAccess.summary(access,composerRoot(),null);
+   info+="\n"+scope+" · 工作区管理"+(access.getBoolean("spaces",false)?"已开":"已关")+" · 知识库管理"+(access.getBoolean("manage",false)?"已开":"已关");
+   info+="\n"+(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())?"已豁免电池优化":"未豁免电池优化");
+   if(!task.isEmpty())info+="\n"+task;
+   if(!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())info+="\n通知已关闭，后台无法提醒确认";
    if(!info.contentEquals(aiInfo.getText()))aiInfo.setText(info);
   }
  }
@@ -194,7 +203,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.32",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.33",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -1062,7 +1071,7 @@ public class Home extends Chrome {
  void applyColors(int light,int night){
   appearancePrefs().edit().putInt("light",light).putInt("night",night).apply();recreate();
  }
- protected void onResume(){super.onResume();BookLink.visible=this;AiConnectionService.observer=liveAi;aiTick.run();}
+ protected void onResume(){super.onResume();BookLink.visible=this;AiConnectionService.observer=liveAi;if(BookLink.keys(this).hasToken()&&!"revoked".equals(AiConnectionService.phase)&&!AiConnectionService.resumeConnection())BookLink.connect(this,null,false,false);aiTick.run();}
  protected void onPause(){if(mediaPlayer!=null)mediaPlayer.pause();aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
   if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
@@ -1089,6 +1098,8 @@ public class Home extends Chrome {
   TextView status=label(AiConnectionService.status,15);status.setTextColor(blue());status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status,-1,-2);
   TextView hint=label("只把地址交给可信的 AI。你可以随时调整每个知识库的权限，无需更换地址。",14);hint.setTextColor(gray());hint.setLineSpacing(dp(3),1);body.addView(hint,-1,-2);gap(body,10);
   TextView copyLink=action("复制 MCP 地址",()->copyMcp(endpoint));primary(copyLink);body.addView(copyLink,-1,-2);gap(body,6);
+  if(!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled())
+   body.addView(action("开启后台确认通知",()->{try{startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));}catch(RuntimeException e){msg("请在系统设置中打开通知");}}),-1,-2);
   body.addView(action("工作区管理权限",()->{dialog.dismiss();Spaces.toggle(this);}),-1,-2);
   body.addView(action("知识库管理权限",()->{dialog.dismiss();new LibraryMenu(this).permission();}),-1,-2);
   body.addView(action("知识库权限",()->{dialog.dismiss();libraryGrant(composerRoot(),null);}),-1,-2);
@@ -1096,11 +1107,12 @@ public class Home extends Chrome {
     status.setText("正在连接");
     if(!AiConnectionService.retry())BookLink.connect(this,null,false,false);
   }),-1,-2);
+
   body.addView(action("后台连接与电池优化",()->new PaperSheet().setTitle("后台连接")
     .setMessage("锁屏后经常掉线时，可在系统电池优化中将纸页设为不受限制。这可能增加耗电。")
     .setPositiveButton("打开设置",(d,i)->{
-      try{startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
-      catch(ActivityNotFoundException e){msg("请在系统设置中打开纸页的电池选项");}
+      try{startActivity(getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())?new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS):new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+getPackageName())));}
+      catch(RuntimeException e){msg("请在系统设置中打开纸页的电池选项");}
     }).setNegativeButton("取消",null).show()),-1,-2);
   View rule=new View(this);rule.setBackgroundColor(gray());rule.setAlpha(.2f);body.addView(rule,-1,1);
   TextView unlink=action("解除配对",()->new PaperSheet().setTitle("解除配对？").setMessage("原地址将失效，所有知识库恢复私密。")
@@ -1130,7 +1142,9 @@ public class Home extends Chrome {
     }
     if(names.isEmpty()){msg("暂无可授权的知识库，请在首页新建");return;}
     String[] options=names.toArray(new String[0]);
-    popup("选择授权的知识库",options,i->libraryGrant(dir,options[i]));
+    String[] labels=options.clone();
+    for(int j=0;j<labels.length;j++)labels[j]+=" · "+AiAccess.mode(BookLink.grants(this),dir,options[j]);
+    popup("知识库权限",labels,i->libraryGrant(dir,options[i]));
    }catch(Exception e){msg("读取失败");}return;
   }
 
@@ -1174,7 +1188,8 @@ public class Home extends Chrome {
   }
   refreshLibraries();msg(scope+" · "+BookLink.MODES[mode]);
  }
- boolean confirmBook(Mcp.Library l,String summary,String body)throws Exception{
+ boolean confirmBook(Mcp.Library l,String summary,String body)throws Exception{return confirmBook(l,summary,body,90000);}
+ boolean confirmBook(Mcp.Library l,String summary,String body,long waitMs)throws Exception{
    CountDownLatch done=new CountDownLatch(1);boolean[] yes={false};
    Dialog[] box={null};
    runOnUiThread(()->{
@@ -1183,7 +1198,7 @@ public class Home extends Chrome {
      .setPositiveButton("仅允许这一次",(d,i)->yes[0]=true).setNegativeButton("拒绝",null)
      .setOnDismissListener(d->done.countDown()).show();
    });
-   try{return done.await(90,TimeUnit.SECONDS)&&yes[0]&&!l.revoked;}
+   try{return done.await(waitMs,TimeUnit.MILLISECONDS)&&yes[0]&&!l.revoked;}
    finally{done.countDown();runOnUiThread(()->{if(box[0]!=null)box[0].dismiss();});}
 
  }

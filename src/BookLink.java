@@ -31,7 +31,9 @@ final class BookLink {
    l.textApi.staging=new File(c.getCacheDir(),"paper-parts/"+BookText.digest(epoch+"|"+root.getName()+"|"+name));
   }
   if(mode==2)l.textApi.approval=(title,body)->{
-   Home h=visible;return h!=null&&h.confirmBook(l,title,body);
+   long deadline=android.os.SystemClock.elapsedRealtime()+17500;
+   Home h=c instanceof AiConnectionService?((AiConnectionService)c).awaitApprovalScreen(l):visible;
+   return h!=null&&h.confirmBook(l,title,body,Math.max(1,deadline-android.os.SystemClock.elapsedRealtime()));
   };
   active.put(name,l);return l;
  }
@@ -59,7 +61,7 @@ final class BookLink {
    }
    return obj("changed",result.optInt("changed_count")>0,"response",obj("result",result));
   }catch(IllegalArgumentException|JSONException bad){return obj("response",obj("error","Invalid arguments, reserved name or invalid hierarchy","data_changed",false));}
-  catch(SecurityException denied){return obj("response",obj("error","Book permission denied or approval unavailable"));}
+  catch(SecurityException denied){return obj("response",obj("error","权限不足或未完成确认，请回到 Paper 核对授权后再试"));}
  }
  static JSONArray tools(File root)throws Exception{
   JSONArray list=new Mcp(new Mcp.Library(root,true,null,"schema")).tools();
