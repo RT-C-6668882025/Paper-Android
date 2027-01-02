@@ -73,15 +73,9 @@ public class Probe extends Instrumentation {
  }
  void linked()throws Exception{
   Home h=(Home)startActivitySync(new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
-  PaperEditor.Document d=PaperEditor.Document.unpublished(h.getCacheDir(),"linked"+System.nanoTime());
-  org.json.JSONObject head=new org.json.JSONObject().put("document_id",d.id).put("title","test").put("revision",1)
-   .put("layout",new org.json.JSONArray()).put("blocks",new org.json.JSONArray());
-  PaperEditor.write(d.head,head.toString().getBytes("UTF-8"));
-  File fixture=d.currentPdf();fixture.getParentFile().mkdirs();
-  try(PDDocument pdf=new PDDocument()){
-   for(int i=0;i<3;i++)pdf.addPage(new PDPage(new com.tom_roush.pdfbox.pdmodel.common.PDRectangle(320+40*i,500)));
-   pdf.save(fixture);
-  }
+  StringBuilder text=new StringBuilder();
+  for(int i=0;i<180;i++)text.append("Paragraph ").append(i).append(" in the document. 中文翻页测试\n\n");
+  PaperEditor.Document d=new PaperEditor.Document(h.getCacheDir(),"linked"+System.nanoTime(),"test",text.toString());
   int count;
   try(android.graphics.pdf.PdfRenderer r=h.reader(d.currentPdf())){count=r.getPageCount();}
   if(count<3)throw new AssertionError("fixture");

@@ -502,8 +502,24 @@ final class PaperEditor {
   static final int WIDTH=595,HEIGHT=842,MARGIN=42,INNER=WIDTH-MARGIN*2;
   float y;int pageNumber=-1,regionOrdinal;String blockId;JSONObject activeBlock;final JSONArray locations=new JSONArray();
   Renderer()throws IOException{try{next();}catch(IOException e){pdf.close();throw e;}}
+  // PDFBox's stream parser duplicates the entire CJK font in the Java heap.
+  // Publish a complete private cache file before opening the file-backed parser.
+  static synchronized File fontFile()throws IOException{
+   File dir=new File(System.getProperty("java.io.tmpdir"));
+   File cached=new File(dir,"paper-sc-45.ttf");
+   if(cached.isFile()&&cached.length()>0)return cached;
+   File tmp=File.createTempFile("paper-sc-", ".tmp",dir);
+   try{
+    try(InputStream in=PDFBoxResourceLoader.getStream("fonts/PaperSansSC-Regular.ttf");FileOutputStream out=new FileOutputStream(tmp)){
+     byte[] buf=new byte[32768];
+     for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
+    }
+    if(!tmp.renameTo(cached))throw new IOException("字体缓存写入失败");
+    return cached;
+   }finally{tmp.delete();}
+  }
   PDType0Font font()throws IOException{
-   if(unicode==null)try(InputStream in=PDFBoxResourceLoader.getStream("fonts/PaperSansSC-Regular.ttf")){unicode=PDType0Font.load(pdf,in,true);}
+   if(unicode==null)unicode=PDType0Font.load(pdf,fontFile());
    return unicode;
   }
   void next()throws IOException{
