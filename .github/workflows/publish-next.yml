@@ -1,0 +1,39 @@
+name: Publish Paper independent 0.6.33
+on:
+  push:
+    branches: [build/publish-next-0633]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: e41bab5f9598368b40572a12407a5eb61ec0a615
+        run: |
+          set -euo pipefail
+          git diff --exit-code ccae2e0e833249efe531717a9ba3b90bd6dbca37 "$TARGET" -- src build.gradle
+          gh run download 53253983641 -n arm64-unsigned
+          python3 apply-release.py
+          apk=Paper-0.6.33-arm64.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | grep -F 'Signer #1 certificate SHA-256 digest: bf386bc7d927ae699b8df1da2dedf65da2f6c017908d713d76ecc355b2af7799'
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > app.txt
+          grep -F "package: name='studio.paper.workspace.next' versionCode='43' versionName='0.6.33'" app.txt
+          sha256sum "$apk" > "$apk.sha256"
+          test "$(gh release view v0.6.33 --json isDraft --jq .isDraft)" = true
+          gh release edit v0.6.33 --target "$TARGET" --notes-file RELEASE-0.6.33.md --title 'Paper 0.6.33 · 独立新版与后台连接'
+          test "$(gh release view v0.6.33 --json targetCommitish --jq .targetCommitish)" = "$TARGET"
+          gh release upload v0.6.33 "$apk" "$apk.sha256"
+          gh release edit v0.6.33 --draft=false --latest
+          mkdir check && cd check
+          gh release download v0.6.33
+          sha256sum -c *.sha256
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v0.6.33
