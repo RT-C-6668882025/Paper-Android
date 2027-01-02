@@ -296,7 +296,7 @@ final class PaperIntake {
   if(h.dirty||!original.equals(h.copy)){h.msg("编辑稿已存本机，点「查看原件」即可识别");return;}
   inkActive=false;enabled=!enabled;
   h.select=false;h.styleSelect();bar();h.board.invalidate();
-  if(enabled){h.msg("轻点原图定位文字，拖动全文标题调节高度");load();}
+  if(enabled){h.cacheEpoch++;h.nearby.evictAll();h.msg("轻点原图定位文字，拖动全文标题调节高度");load();}
   else if(h.board!=null)h.board.invalidate();
  }
  void pageChanged(){resetSpan();

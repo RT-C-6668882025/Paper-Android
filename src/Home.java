@@ -720,7 +720,6 @@ public class Home extends Chrome {
  TextView previousPage,nextPage,pageCount;
  volatile boolean cachePaused;
  volatile int cacheEpoch;
- final int pageEdge=Math.min(2048,(int)Math.sqrt(Runtime.getRuntime().maxMemory()/48L));
  void dropPages(){
   cachePaused=true;cacheEpoch++;nearby.evictAll();
  }
@@ -735,20 +734,20 @@ public class Home extends Chrome {
  };
  Bitmap drawPage(File f,int index)throws IOException{
   try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
-   float s=(float)pageEdge/Math.max(p.getWidth(),p.getHeight());
+   float s=2400f/Math.max(p.getWidth(),p.getHeight());
    Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*s)),Math.max(1,Math.round(p.getHeight()*s)),Bitmap.Config.ARGB_8888);
    b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;
   }
  }
  void warm(File f,int index,int serial,int direction){
   int i=index+direction,epoch=cacheEpoch;
-  if(cachePaused||pagesWorker.isShutdown()||i<0||i>=count||nearby.get(i)!=null)return;
+  if(cachePaused||intake.enabled||preview==null||preview.getAllocationByteCount()>nearby.maxSize()||pagesWorker.isShutdown()||i<0||i>=count||nearby.get(i)!=null)return;
   pagesWorker.execute(()->{
    if(serial!=navSerial||cachePaused||epoch!=cacheEpoch)return;
    try{
     Bitmap b=drawPage(f,i);
     runOnUiThread(()->{
-     if(serial==navSerial&&copy==f&&!cachePaused&&epoch==cacheEpoch)nearby.put(i,b);
+     if(serial==navSerial&&copy==f&&!intake.enabled&&!cachePaused&&epoch==cacheEpoch)nearby.put(i,b);
      else b.recycle();
     });
    }catch(OutOfMemoryError oom){runOnUiThread(this::dropPages);}
@@ -774,7 +773,7 @@ public class Home extends Chrome {
      }
      wanted=-1;
      nearby.remove(index);
-     if(!cachePaused&&preview!=null)nearby.put(page,preview);
+     if(!cachePaused&&!intake.enabled&&preview!=null)nearby.put(page,preview);
      page=index;zoomPage=index;int stamp=++version;
      intake.pageChanged();board.hits=Collections.emptyList();preview=image;board.setPage(image);
      pageCount.setText((page+1)+" / "+count);pageCount.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");
@@ -969,7 +968,7 @@ public class Home extends Chrome {
   int firstSerial=navSerial;
   pagesWorker.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
-    float s=(float)pageEdge/Math.max(p.getWidth(),p.getHeight());
+    float s=2400f/Math.max(p.getWidth(),p.getHeight());
     Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*s)),Math.max(1,Math.round(p.getHeight()*s)),Bitmap.Config.ARGB_8888);
     b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
     int bitmapWidth=b.getWidth(),bitmapHeight=b.getHeight();
@@ -1079,7 +1078,7 @@ public class Home extends Chrome {
     File bg=File.createTempFile("paperbg",".pdf",getCacheDir());temps.add(bg);
     Engine.remove(f,p,id,bg);Bitmap picture=value==null?Engine.picture(f,p,id):null;
     try(PdfRenderer pdf=reader(bg);PdfRenderer.Page pg=pdf.openPage(p)){
-     float s=(float)pageEdge/Math.max(pg.getWidth(),pg.getHeight());
+     float s=2400f/Math.max(pg.getWidth(),pg.getHeight());
      Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(s*pg.getWidth())),Math.max(1,Math.round(s*pg.getHeight())),Bitmap.Config.ARGB_8888);
      b.eraseColor(Color.WHITE);pg.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
      runOnUiThread(()->{if(token==version){preview=b;mark(value,picture,bg,o);}});
