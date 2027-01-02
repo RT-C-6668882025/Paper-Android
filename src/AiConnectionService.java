@@ -153,6 +153,7 @@ public class AiConnectionService extends Service {
                 for (int i = 0; i < rows.length() && session.get(); i++) {
                     JSONObject row = rows.getJSONObject(i); String id = row.getString("id");
                     sessionState(session, "working", "AI 正在处理请求");
+                    AiLog.phase="处理中";AiLog.active=AiLog.label(row.optString("name"));
                     JSONObject transaction;
                     try { transaction = books.execute(this, row); }
                     catch (Exception error) { transaction = new JSONObject().put("response", new JSONObject().put("error", "保存状态未确认，请用原指令编号查询或重试").put("data_changed", true)).put("changed", false); }
@@ -164,7 +165,16 @@ public class AiConnectionService extends Service {
                     if(result!=null&&result.has("image_base64")&&"read_recognition_image".equals(row.optString("name"))&&!RecognitionRequest.canSend(result))
                         response=new JSONObject().put("id",id).put("error","临时共享已结束");
                     // Always deliver once. Only ordinary replies may be retried from the outbox.
-                    boolean accepted=deliver(base,secret,response); outbox = null;
+                    boolean accepted;
+                    try{accepted=deliver(base,secret,response);}
+                    catch(Exception e){AiLog.record(this,row,"回执未确认，请核对结果");throw e;}
+                    finally{AiLog.active="";}
+                    outbox=null;
+                    String outcome=result==null?"":result.optString("status");
+                    String reason=response.optString("error","");
+                    AiLog.record(this,row,!accepted?"回执未确认":response.has("error")?
+                      (reason.contains("权限")?"权限不足或未确认":reason.contains("expired")?"共享已失效":"请求失败，请检查参数"):
+                      "conflict".equals(outcome)?"版本冲突":"failed".equals(outcome)?"操作失败":"awaiting_user_review".equals(outcome)?"等待校对":"已完成");
                     if(session.get()){
                         lastAction=!accepted?"回执未确认，请核对文档":response.has("error")?"AI 操作未完成":transaction.optBoolean("changed")?"AI 已更新文档":"AI 已处理请求";
                         actionTime=SystemClock.elapsedRealtime();
@@ -219,7 +229,7 @@ public class AiConnectionService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopSelf(); }
     @Override public void onDestroy() {
         try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);}catch(RuntimeException ignored){}
-        RecognitionRequest.endSession();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
+        AiLog.active="";RecognitionRequest.endSession();books.clear();running.set(false);wake(); disconnect(); worker.shutdownNow();
         if (current == this) {current = null;acknowledged=0;if(!status.contains("失效")){phase="reconnecting";status="未连接";}}
         stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
     }

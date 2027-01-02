@@ -162,6 +162,7 @@ final class Board extends View {
   int k=e.getActionMasked();float px=e.getX(),py=e.getY();
   float u=(px-page.left)/s,v=(py-page.top)/s;
   if(k==0){intakeLong=false;intakeDrag=null;intakePoints.clear();multi=false;moving=false;downX=lastX=px;downY=lastY=py;}
+  if(k==5||k==1||k==3){animate().translationX(0).setDuration(115).start();}
   if(k==5){h.intake.hideBubble();
    intakeLong=false;intakeDrag=null;invalidate();
    if(pen&&!multi&&!strokes.isEmpty()&&strokeActive)strokeHistory(false);
@@ -202,7 +203,8 @@ final class Board extends View {
    else if(h.editing&&moving){
     if(resize)size=Math.max(.2f,Math.min(3f,startScale*(float)Math.hypot(u-selected.left,v-selected.top)/startDistance));
     else{x+=(px-lastX)/page.width();y+=(py-lastY)/page.height();}
-   }else if(zoom>1){offsetX+=px-lastX;offsetY+=py-lastY;}
+   }else if(!h.editing&&!h.intake.enabled&&zoom<=1.01f&&h.motion()&&Math.abs(px-downX)>Math.abs(py-downY)*1.4f){animate().cancel();setTranslationX(Math.max(-h.dp(50),Math.min(h.dp(50),(px-downX)*.36f)));}
+   else if(zoom>1){offsetX+=px-lastX;offsetY+=py-lastY;}
    lastX=px;lastY=py;
   }else if(k==1){
    strokeActive=false;

@@ -14,7 +14,7 @@ copy_single() {
 copy_single '*release-unsigned.apk' aligned.apk
 copy_single '*release-androidTest.apk' probe.apk
 badging=$("$BT/aapt" dump badging aligned.apk)
-grep -F "package: name='studio.paper.workspace.next' versionCode='43' versionName='0.6.33'" <<< "$badging"
+grep -F "package: name='studio.paper.workspace.next' versionCode='44' versionName='0.6.34'" <<< "$badging"
 grep -Fx "sdkVersion:'29'" <<< "$badging"
 grep -Fx "targetSdkVersion:'33'" <<< "$badging"
 grep -F "launchable-activity: name='studio.paper.workspace.Home'" <<< "$badging"
