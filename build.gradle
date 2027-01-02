@@ -11,7 +11,7 @@ android {
     compileSdk 35
     buildToolsVersion '35.0.0'
     defaultConfig {
-        applicationId 'studio.paper.workspace'
+        applicationId 'studio.paper.workspace.next'
         minSdk 29
         targetSdk 33
         if (!paperMultiAbi) {

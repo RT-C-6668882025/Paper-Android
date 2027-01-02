@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - 'paper/fullscreen-063'
+      - 'release/paper-0633-independent'
     paths-ignore:
       - 'gateway/**'
       - 'README.md'
@@ -39,14 +39,18 @@ jobs:
           "$bt/zipalign" -c 4 mobile.apk
           "$bt/aapt" dump badging mobile.apk > mobile.txt
           grep -Fx "native-code: 'arm64-v8a'" mobile.txt
-          grep -F "package: name='studio.paper.workspace' versionCode='43' versionName='0.6.33'" mobile.txt
+          grep -F "package: name='studio.paper.workspace.next' versionCode='43' versionName='0.6.33'" mobile.txt
           python3 - <<'PY'
           import zipfile
           libs=[f for f in zipfile.ZipFile('mobile.apk').infolist() if f.filename.startswith('lib/')]
           assert libs and all(f.filename.startswith('lib/arm64-v8a/') and f.compress_type==8 for f in libs)
           PY
+          cp "$bt/lib/apksigner.jar" .
+          grep -F "launchable-activity: name='studio.paper.workspace.Home'" mobile.txt
       - uses: actions/upload-artifact@v4
         with:
           name: arm64-unsigned
-          path: mobile.apk
+          path: |
+            mobile.apk
+            apksigner.jar
           retention-days: 3
