@@ -51,7 +51,9 @@ final class Board extends View {
   });pinch.setQuickScaleEnabled(false);
   gestures=new GestureDetector.SimpleOnGestureListener(){
    public boolean onDown(MotionEvent e){return true;}
-   public void onLongPress(MotionEvent e){if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);h.intake.resetSpan();intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
+   public void onLongPress(MotionEvent e){
+    if(!h.editing&&!h.intake.enabled&&!multi){menu(e.getX(),e.getY());return;}
+    if(!h.editing&&h.intake.enabled&&page.contains(e.getX(),e.getY())){performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);h.intake.resetSpan();intakeLong=true;float x=(e.getX()-page.left)/page.width(),y=(e.getY()-page.top)/page.height();intakeDrag=new RectF(x,y,x,y);intakePoints.clear();intakePoints.add(new PointF(x,y));if(h.intake.selectionMode==0)h.intake.range(x,y,x,y);invalidate();}}
    public boolean onDoubleTap(MotionEvent e){if(!h.editing)scaleAt(e.getX(),e.getY(),zoom>1?1:2.25f);return true;}
    public boolean onSingleTapUp(MotionEvent e){if(h.intake.enabled&&!multi&&!h.editing&&h.board==Board.this)tap(e.getX(),e.getY());return true;}
    public boolean onSingleTapConfirmed(MotionEvent e){
@@ -72,6 +74,16 @@ final class Board extends View {
   offsetX=clamp(offsetX,Math.max(0,(w-getWidth())/2+h.dp(10)));offsetY=clamp(offsetY,Math.max(0,(a-getHeight())/2+h.dp(6)));
   page.set((getWidth()-w)/2+offsetX,(getHeight()-a)/2+offsetY,(getWidth()+w)/2+offsetX,(getHeight()+a)/2+offsetY);
  }
+ String markId(Hit hit){return WordTools.key(h,h.page)+":"+hit.id+":"+java.util.Objects.hashCode(hit.value);}
+ void menu(float x,float y){
+  float u=(x-page.left)/page.width(),v=(y-page.top)/page.height();
+  for(Hit hit:hits)if(hit.r.contains(u,v)){
+   performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+   int rev=h.version;
+   WordTools.popup(h,this,x,y,hit.value,hit.layer?null:markId(hit),()->{if(rev==h.version)h.pickHit(hit);},h::layers);return;
+  }
+  h.msg("未找到文字，扫描件请先开启识别");
+ }
  void tap(float px,float py){
   if(paper==null)return;
   float u=(px-page.left)/page.width(),v=(py-page.top)/page.height();
@@ -87,7 +99,7 @@ final class Board extends View {
      if(d<dist){dist=d;best=hit;}
     }
    }
-   if(best!=null)h.pickHit(best);else if(!h.select)h.toggleBars();else h.msg("这里没有可识别的对象，可用「文字」添加内容");
+   if(best!=null){if(best.layer)menu(px,py);else h.pickHit(best);}else if(!h.select)h.toggleBars();else h.msg("这里没有可识别的对象，可用「文字」添加内容");
   }else h.toggleBars();
  }
  void setPage(Bitmap b){paper=b;invalidate();}
@@ -123,9 +135,16 @@ final class Board extends View {
   if(paper==null)return;
   layoutPage();paint.setStyle(Paint.Style.FILL);paint.setColor(0x11000000);
   for(int i=1;i<=3;i++)c.drawRoundRect(page.left-i,page.top,page.right+i,page.bottom+2*i,3,3,paint);
-  paint.setColor(Color.WHITE);c.drawBitmap(paper,null,page,paint);
+  paint.setColor(Color.WHITE);paint.setColorFilter(h.editing?null:Reading.filter(h));c.drawBitmap(paper,null,page,paint);paint.setColorFilter(null);
   if(!h.editing&&h.intake.ink!=null&&h.intake.original!=null&&h.intake.original.equals(h.copy))h.intake.ink.draw(c,page,h.intake.rotation);
   c.save();c.translate(page.left,page.top);c.scale(s,s);
+  if(!h.editing)for(Hit hit:hits)if(!hit.layer){
+   String id=markId(hit);
+   if(h.prefs.getBoolean(id,false)||!h.prefs.getString(id+":note","").isEmpty()){
+    paint.setColor(h.prefs.getBoolean(id,false)?0x66ffca28:0x5549a4ff);
+    c.drawRect(hit.r.left*W(),hit.r.top*H(),hit.r.right*W(),hit.r.bottom*H(),paint);
+   }
+  }
   if(!h.editing&&h.select){
    for(Hit hit:hits){
     RectF b=new RectF(hit.r.left*W(),hit.r.top*H(),hit.r.right*W(),hit.r.bottom*H());

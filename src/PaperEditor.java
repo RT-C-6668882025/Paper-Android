@@ -827,7 +827,7 @@ final class PaperEditor {
    ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();String[] previous={edit.getText().toString()};boolean[] applying={false},jumping={false};
    edit.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){}public void afterTextChanged(Editable s){
      String md=s.toString();if(!applying[0]&&!md.equals(previous[0])){undo.push(previous[0]);if(undo.size()>100)undo.removeLast();redo.clear();}
-     previous[0]=md;try{d.saveDraft(revision[0],md);}catch(Exception e){header.setText("草稿保存失败："+e.getMessage());}
+     previous[0]=md;try{d.saveDraft(revision[0],md);header.setText(title+" · 草稿已自动保存");}catch(Exception e){header.setText("草稿保存失败："+e.getMessage());}
    }});
    java.util.function.Consumer<String> set=s->{applying[0]=true;edit.setText(s);edit.setSelection(edit.length());applying[0]=false;};
    Runnable save=()->{try{
@@ -1334,11 +1334,18 @@ final class PaperEditor {
    if(pending){chooseLibrary(h,d,expected,updated->{dialog.dismiss();if(callback!=null)callback.edited(updated);try{previewLinked(h,d,cursor.shown,callback,sc.getScrollY(),sc.scale,sc.pan);}catch(Exception ex){h.msg("已保存，请从知识库打开");}});}else{dialog.dismiss();if(callback==null)h.pdfActions(d);}
   })));
   sc.post(()->{sc.zoom(level,0,0);sc.move(left);sc.post(()->sc.scrollTo(0,scroll));});View.OnTouchListener[] restore=new View.OnTouchListener[1];
+  Reading.brightness(h,dialog.getWindow());image.setColorFilter(Reading.filter(h));
+  final java.util.function.IntConsumer[] turn={null};
   class Tap extends GestureDetector.SimpleOnGestureListener {
    
    public boolean onDown(MotionEvent e){return true;}
    public void onLongPress(MotionEvent e){hit(e,true);}
-   public boolean onSingleTapUp(MotionEvent e){hit(e,false);return true;}
+   public boolean onSingleTapConfirmed(MotionEvent e){hit(e,false);return true;}
+   public boolean onDoubleTap(MotionEvent e){sc.zoom(sc.scale>1?1:2.25f,e.getX()+sc.pan,e.getY()-sc.getScrollY());return true;}
+   public boolean onFling(MotionEvent a,MotionEvent b,float vx,float vy){
+    if(a==null||sc.scale>1||Math.abs(vx)<Math.abs(vy)*1.5f||Math.abs(a.getX()-b.getX())<h.dp(48))return false;
+    turn[0].accept(cursor.wanted+(vx<0?1:-1));return true;
+   }
    void hit(MotionEvent event,boolean menu){
     if(cursor.wanted!=cursor.shown||cursor.locating||!dialog.isShowing())return;
     if(nav.getVisibility()!=View.VISIBLE){nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);h.appear(bottom,true);return;}
@@ -1366,13 +1373,15 @@ final class PaperEditor {
      };
      if(!menu&&!loc.optString("signature").startsWith("image:")){edit.run();return;}
      boolean sourced=block.getJSONArray("sources").length()>0;
-     h.popup("段落",sourced?new String[]{"原位编辑","手写批注","查看原文位置"}:new String[]{"原位编辑","手写批注"},i->{
+     Runnable more=()->h.popup("段落",sourced?new String[]{"原位编辑","手写批注","查看原文位置"}:new String[]{"原位编辑","手写批注"},i->{
       if(i==0){edit.run();return;}
       if(i==2){dialog.dismiss();h.showComposerSources(d,id);return;}
       try{showInkDialog(h,d,expected,id,loc,block,cursor.frame,updated->{
        if(callback!=null)callback.edited(updated);dialog.dismiss();try{previewLinked(h,d,cursor.shown,callback);}catch(Exception err){h.msg(err.getMessage());}
       });}catch(Exception err){h.msg(err.getMessage());}
      });
+     if(menu)WordTools.popup(h,image,event.getX(),event.getY(),block.optString("text"),null,edit,more);
+     else more.run();
     }catch(Exception e){h.msg("无法定位文字");}
    }
   }
@@ -1385,6 +1394,7 @@ final class PaperEditor {
    void refresh(){
     prev.setEnabled(cursor.wanted>0);prev.setAlpha(prev.isEnabled()?1:.25f);
     next.setEnabled(cursor.wanted+1<count);next.setAlpha(next.isEnabled()?1:.25f);
+    if(!pending)h.prefs.edit().putInt("position:"+d.directory.getAbsolutePath(),cursor.shown).apply();
     number.setText((cursor.shown+1)+" / "+count);
    }
    public void accept(int dest){
@@ -1410,7 +1420,8 @@ final class PaperEditor {
     });
    }
   }
-  Pager jump=new Pager();jump.refresh();
+  Pager jump=new Pager();turn[0]=jump;jump.refresh();
+  nav.addView(h.glyph("layers","阅读设置与连续滚动",false,()->Reading.options(h,dialog.getWindow(),source,cursor.shown,count,jump,()->image.setColorFilter(Reading.filter(h)))));
   bottom.addView(jump.prev);number.setGravity(Gravity.CENTER);number.setPadding(0,0,0,0);number.setSingleLine();h.cell(bottom,number);
   bottom.setGravity(Gravity.CENTER);
   bottom.addView(jump.next);
