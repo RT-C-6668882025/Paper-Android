@@ -1,6 +1,6 @@
 set -eu
 adb install -r test.apk
-adb shell am start -W -n studio.paper.workspace/.Home
+adb shell am start -W -n studio.paper.workspace.next/studio.paper.workspace.Home
 sleep 2
 adb shell uiautomator dump /sdcard/ui.xml
 adb shell cat /sdcard/ui.xml | grep -q 'text="知识库"' || { adb logcat -d -b crash;exit 1; }
