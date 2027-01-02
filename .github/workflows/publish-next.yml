@@ -1,0 +1,35 @@
+name: Publish Paper independent 0.6.34
+on:
+  push:
+    branches: [build/publish-next-0634]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: 194bbfa8fadd46654274116d6d2c3c565799c58b
+        run: |
+          set -euo pipefail
+          git diff --exit-code 0083f1330b22c7903b9e0cea1bd20caf4e2b5f6f "$TARGET" -- src build.gradle
+          gh run download 53260872630 -n arm64-unsigned
+          python3 apply-release.py
+          apk=Paper-0.6.34-arm64.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | grep -F 'Signer #1 certificate SHA-256 digest: bf386bc7d927ae699b8df1da2dedf65da2f6c017908d713d76ecc355b2af7799'
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > app.txt
+          grep -F "package: name='studio.paper.workspace.next' versionCode='44' versionName='0.6.34'" app.txt
+          sha256sum "$apk" > "$apk.sha256"
+          gh release create v0.6.34 "$apk" "$apk.sha256" --target "$TARGET" --title 'Paper 0.6.34 · 连续阅读与 AI 授权' --notes-file RELEASE-0.6.34.md --latest
+          mkdir check && cd check
+          gh release download v0.6.34
+          sha256sum -c *.sha256
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v0.6.34
