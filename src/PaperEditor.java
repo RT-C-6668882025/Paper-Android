@@ -1257,7 +1257,7 @@ final class PaperEditor {
  }
  static void previewLinked(Home h,Document d,int requested,LinkedEdit callback)throws Exception{previewLinked(h,d,requested,callback,0);}
  static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll)throws Exception{previewLinked(h,d,requested,callback,scroll,1,0);}
- static void previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll,float level,float left)throws Exception{
+ static Dialog previewLinked(Home h,Document d,int requested,LinkedEdit callback,int scroll,float level,float left)throws Exception{
   JSONObject state=d.get();long expected=state.getLong("revision");File file=d.currentPdf();
   JSONArray layout=state.optJSONArray("layout");
   if(layout==null){file=new File(d.directory,"preview.pdf");layout=renderLayout(state.getJSONArray("blocks"),d.assets,file);}
@@ -1280,6 +1280,9 @@ final class PaperEditor {
   View origin=h.shelfOrigin;
   LinearLayout spread=h.box(0);spread.setBackgroundColor(h.bg());spread.addView(body,new LinearLayout.LayoutParams(0,-1,1));
   Dialog dialog=full(h,spread);
+  final File source=file;
+  class Cursor {int shown=page,wanted=page;volatile int serial;Bitmap frame=bitmap;boolean locating;}
+  Cursor cursor=new Cursor();
   Shelf shelf=h.activeShelf;
   if(!pending&&callback==null&&shelf!=null&&h.current==null&&shelf.workspace.equals(h.intake.workspace())&&h.wide()){
    View rail=shelf.sidebar(d.id,entry->{
@@ -1308,20 +1311,20 @@ final class PaperEditor {
    });
    dialog.setOnKeyListener((dlg,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP)close.run();return true;});
   }
-  dialog.setOnDismissListener(q->{if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);bitmap.recycle();});
+  dialog.setOnDismissListener(q->{cursor.serial++;if(h.current==null)h.refreshLibraries();image.setImageDrawable(null);cursor.frame.recycle();});
   nav.addView(h.glyph("back","返回",false,close));
   TextView title=h.label(pending?"预览":state.optString("title","PDF"),16);title.setGravity(Gravity.CENTER);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);h.cell(nav,title);
   nav.addView(h.action(pending?"确认入库":callback==null?"更多":"返回",(()->{
-   if(pending){chooseLibrary(h,d,expected,updated->{dialog.dismiss();if(callback!=null)callback.edited(updated);try{previewLinked(h,d,page,callback,sc.getScrollY(),sc.scale,sc.pan);}catch(Exception ex){h.msg("已保存，请从知识库打开");}});}else{dialog.dismiss();if(callback==null)h.pdfActions(d);}
+   if(pending){chooseLibrary(h,d,expected,updated->{dialog.dismiss();if(callback!=null)callback.edited(updated);try{previewLinked(h,d,cursor.shown,callback,sc.getScrollY(),sc.scale,sc.pan);}catch(Exception ex){h.msg("已保存，请从知识库打开");}});}else{dialog.dismiss();if(callback==null)h.pdfActions(d);}
   })));
   sc.post(()->{sc.zoom(level,0,0);sc.move(left);sc.post(()->sc.scrollTo(0,scroll));});View.OnTouchListener[] restore=new View.OnTouchListener[1];
   class Tap extends GestureDetector.SimpleOnGestureListener {
-   boolean locating;
+   
    public boolean onDown(MotionEvent e){return true;}
    public void onLongPress(MotionEvent e){hit(e,true);}
    public boolean onSingleTapUp(MotionEvent e){hit(e,false);return true;}
    void hit(MotionEvent event,boolean menu){
-    if(locating||!dialog.isShowing())return;
+    if(cursor.wanted!=cursor.shown||cursor.locating||!dialog.isShowing())return;
     if(nav.getVisibility()!=View.VISIBLE){nav.setVisibility(View.VISIBLE);bottom.setVisibility(View.VISIBLE);h.appear(bottom,true);return;}
     if(pending)return;
     try{
@@ -1330,28 +1333,28 @@ final class PaperEditor {
      float nx=xy[0]/image.getDrawable().getIntrinsicWidth(),ny=xy[1]/image.getDrawable().getIntrinsicHeight();
      JSONObject best=null;float min=.025f;
      for(int i=0;i<locations.length();i++){
-      JSONObject item=locations.getJSONObject(i);if(item.getInt("page")!=page)continue;
+      JSONObject item=locations.getJSONObject(i);if(item.getInt("page")!=cursor.shown)continue;
       JSONArray box=item.getJSONArray("rect");float dist=(float)Math.max(0,Math.max(box.getDouble(1)-ny,ny-box.getDouble(3)));
       if(dist<min){best=item;min=dist;}
      }
-     if(best==null){if(locations.length()==0)inline(h,d,state,0,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);else if(!menu){nav.setVisibility(View.GONE);bottom.setVisibility(View.GONE);}return;}
+     if(best==null){if(locations.length()==0)inline(h,d,state,0,dialog,cursor.shown,callback,image,sc,nav,bottom,body,locations,restore[0]);else if(!menu){nav.setVisibility(View.GONE);bottom.setVisibility(View.GONE);}return;}
      JSONObject loc=best;String id=loc.getString("block_id");
      JSONObject chosen=null;for(int i=0;i<blocks.length();i++)if(id.equals(blocks.getJSONObject(i).getString("block_id")))chosen=blocks.getJSONObject(i);
      if(chosen==null)return;JSONObject block=chosen;
      Runnable edit=()->{
-      locating=true;
+      cursor.locating=true;
       h.work.execute(()->{try(Renderer r=new Renderer()){
        int offset=tapOffset(blocks,locations,loc,nx,ny,r);
-       h.runOnUiThread(()->{locating=false;if(dialog.isShowing())try{inline(h,d,state,offset,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);}catch(Exception err){h.msg("无法编辑："+err.getMessage());}});
-      }catch(Exception ex){h.runOnUiThread(()->{locating=false;h.msg("光标定位失败");});}});
+       h.runOnUiThread(()->{cursor.locating=false;if(dialog.isShowing())try{inline(h,d,state,offset,dialog,cursor.shown,callback,image,sc,nav,bottom,body,locations,restore[0]);}catch(Exception err){h.msg("无法编辑："+err.getMessage());}});
+      }catch(Exception ex){h.runOnUiThread(()->{cursor.locating=false;h.msg("光标定位失败");});}});
      };
      if(!menu&&!loc.optString("signature").startsWith("image:")){edit.run();return;}
      boolean sourced=block.getJSONArray("sources").length()>0;
      h.popup("段落",sourced?new String[]{"原位编辑","手写批注","查看原文位置"}:new String[]{"原位编辑","手写批注"},i->{
       if(i==0){edit.run();return;}
       if(i==2){dialog.dismiss();h.showComposerSources(d,id);return;}
-      try{showInkDialog(h,d,expected,id,loc,block,bitmap,updated->{
-       if(callback!=null)callback.edited(updated);dialog.dismiss();try{previewLinked(h,d,page,callback);}catch(Exception err){h.msg(err.getMessage());}
+      try{showInkDialog(h,d,expected,id,loc,block,cursor.frame,updated->{
+       if(callback!=null)callback.edited(updated);dialog.dismiss();try{previewLinked(h,d,cursor.shown,callback);}catch(Exception err){h.msg(err.getMessage());}
       });}catch(Exception err){h.msg(err.getMessage());}
      });
     }catch(Exception e){h.msg("无法定位文字");}
@@ -1359,12 +1362,42 @@ final class PaperEditor {
   }
   GestureDetector detector=new GestureDetector(h,new Tap());
   restore[0]=(v,event)->detector.onTouchEvent(event);image.setOnTouchListener(restore[0]);
-  java.util.function.IntConsumer jump=dest->{try{dialog.dismiss();previewLinked(h,d,dest,callback,0,sc.scale,sc.pan);}catch(Exception e){h.msg(e.getMessage());}};
-  TextView prev=h.glyph("back","上一页",false,()->jump.accept(page-1)),next=h.glyph("next","下一页",false,()->jump.accept(page+1));
-  prev.setEnabled(page>0);prev.setAlpha(page>0?1:.25f);next.setEnabled(page+1<count);next.setAlpha(page+1<count?1:.25f);
-  bottom.addView(prev);TextView number=h.label((page+1)+" / "+count,14);number.setGravity(Gravity.CENTER);number.setPadding(0,0,0,0);number.setSingleLine();h.cell(bottom,number);
+  TextView number=h.label((page+1)+" / "+count,14);
+  class Pager implements java.util.function.IntConsumer {
+   final TextView prev=h.glyph("back","上一页",false,()->accept(cursor.wanted-1));
+   final TextView next=h.glyph("next","下一页",false,()->accept(cursor.wanted+1));
+   void refresh(){
+    prev.setEnabled(cursor.wanted>0);prev.setAlpha(prev.isEnabled()?1:.25f);
+    next.setEnabled(cursor.wanted+1<count);next.setAlpha(next.isEnabled()?1:.25f);
+    number.setText((cursor.shown+1)+" / "+count);
+   }
+   public void accept(int dest){
+    if(dest<0||dest>=count||cursor.locating||!body.isEnabled())return;
+    int ticket=++cursor.serial;cursor.wanted=dest;refresh();
+    if(dest==cursor.shown)return;
+    h.pagesWorker.execute(()->{
+     if(ticket!=cursor.serial)return;
+     try{
+      Bitmap ready=previewFrame(source,dest);
+      h.runOnUiThread(()->{
+       if(ticket!=cursor.serial||!dialog.isShowing()||!body.isEnabled()){ready.recycle();return;}
+       cursor.frame=ready;cursor.shown=dest;
+       image.setImageBitmap(ready);sc.scrollTo(0,0);refresh();
+      });
+     }catch(Exception|OutOfMemoryError failure){
+      h.runOnUiThread(()->{
+       if(ticket!=cursor.serial||!dialog.isShowing())return;
+       cursor.wanted=cursor.shown;refresh();
+       h.new PaperSheet().setTitle("第 "+(dest+1)+" 页加载失败").setPositiveButton("重试",(v,k)->accept(dest)).setNegativeButton("取消",null).show();
+      });
+     }
+    });
+   }
+  }
+  Pager jump=new Pager();jump.refresh();
+  bottom.addView(jump.prev);number.setGravity(Gravity.CENTER);number.setPadding(0,0,0,0);number.setSingleLine();h.cell(bottom,number);
   bottom.setGravity(Gravity.CENTER);
-  bottom.addView(next);
+  bottom.addView(jump.next);
   LinearLayout zoom=h.box(0);zoom.setTag("zoom");zoom.setGravity(Gravity.CENTER);
   if(h.getResources().getConfiguration().screenWidthDp<400||h.getResources().getConfiguration().fontScale>1.25f){
    zoom.addView(h.glyph("more","缩放选项",false,()->h.popup("缩放",new String[]{"缩小","适合宽度","放大"},i->sc.step(i==0?.8f:i==1?0f:1.25f))));
@@ -1388,20 +1421,37 @@ final class PaperEditor {
    if(labels.isEmpty()){h.msg("没有可定位的识别段落");return;}
    h.popup("识别结构 · 点按跳转",labels.toArray(new String[0]),k->jump.accept(pages.get(k)));
   }));
-  if(!pending)bottom.addView(h.action("编辑",()->{try{
-   int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==page){id=locations.getJSONObject(i).getString("block_id");break;}
+  if(!pending)bottom.addView(h.action("编辑",()->{if(cursor.wanted!=cursor.shown||cursor.locating)return;try{
+   int pos=0;String id=null;for(int i=0;i<locations.length();i++)if(locations.getJSONObject(i).getInt("page")==cursor.shown){id=locations.getJSONObject(i).getString("block_id");break;}
    for(int i=0;id!=null&&i<blocks.length();i++){JSONObject b=blocks.getJSONObject(i);if(id.equals(b.getString("block_id")))break;pos+=b.getString("text").length()+1;}
-   inline(h,d,state,pos,dialog,page,callback,image,sc,nav,bottom,body,locations,restore[0]);
+   inline(h,d,state,pos,dialog,cursor.shown,callback,image,sc,nav,bottom,body,locations,restore[0]);
   }catch(Exception e){h.msg("无法打开编辑器");}}));
+  return dialog;
  }
- static void preview(Context context,File pdf,int page)throws IOException{
-  try(ParcelFileDescriptor p=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer=new PdfRenderer(p);PdfRenderer.Page pr=renderer.openPage(page)){
-   Bitmap b=Bitmap.createBitmap(pr.getWidth()*2,pr.getHeight()*2,Bitmap.Config.ARGB_8888);b.eraseColor(Color.WHITE);pr.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-   ImageView image=new ImageView(context);image.setImageBitmap(b);image.setAdjustViewBounds(true);ScrollView sc=new ScrollView(context);sc.addView(image);int count=renderer.getPageCount();
-   AlertDialog.Builder a=new AlertDialog.Builder(context).setTitle("预览 "+(page+1)+"/"+count).setView(sc).setNeutralButton("关闭",null);
-   if(page>0)a.setNegativeButton("上一页",(x,k)->{try{preview(context,pdf,page-1);}catch(IOException e){Toast.makeText(context,e.getMessage(),0).show();}});
-   if(page+1<count)a.setPositiveButton("下一页",(x,k)->{try{preview(context,pdf,page+1);}catch(IOException e){Toast.makeText(context,e.getMessage(),0).show();}});a.show();
+ static Bitmap previewFrame(File pdf,int page)throws IOException{
+  try(ParcelFileDescriptor p=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(p);PdfRenderer.Page pr=r.openPage(page)){
+   Bitmap b=Bitmap.createBitmap(pr.getWidth()*2,pr.getHeight()*2,Bitmap.Config.ARGB_8888);
+   b.eraseColor(Color.WHITE);pr.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;
   }
  }
+ static void preview(Context context,File pdf,int page)throws IOException{
+  final int count;
+  try(ParcelFileDescriptor p=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(p)){count=r.getPageCount();}
+  ImageView image=new ImageView(context);image.setImageBitmap(previewFrame(pdf,page));image.setAdjustViewBounds(true);
+  ScrollView sc=new ScrollView(context);sc.addView(image);
+  AlertDialog dialog=new AlertDialog.Builder(context).setTitle("预览 "+(page+1)+"/"+count).setView(sc).setNeutralButton("关闭",null)
+   .setNegativeButton("上一页",null).setPositiveButton("下一页",null).show();
+  Button prev=dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE),next=dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+  int[] pos={page};
+  java.util.function.IntConsumer move=delta->{
+   int target=pos[0]+delta;
+   if(target<0||target>=count)return;
+   try{
+    if(delta!=0){image.setImageBitmap(previewFrame(pdf,target));sc.scrollTo(0,0);}
+    pos[0]=target;dialog.setTitle("预览 "+(target+1)+"/"+count);
+    prev.setEnabled(target>0);next.setEnabled(target+1<count);
+   }catch(IOException|RuntimeException|OutOfMemoryError e){Toast.makeText(context,"加载失败，请重试",0).show();}
+  };
+  move.accept(0);prev.setOnClickListener(v->move.accept(-1));next.setOnClickListener(v->move.accept(1));
+ }
 }
-

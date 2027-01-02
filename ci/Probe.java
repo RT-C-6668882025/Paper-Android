@@ -63,6 +63,40 @@ public class Probe extends Instrumentation {
  void event(Board b,int kind,float x,float y){
   long time=SystemClock.uptimeMillis();android.view.MotionEvent e=android.view.MotionEvent.obtain(time,time,kind,x,y,0);b.dispatchTouchEvent(e);e.recycle();
  }
+ android.view.View seek(android.view.View v,String key){
+  if(key.contentEquals(String.valueOf(v.getContentDescription()))||v instanceof android.widget.TextView&&key.contentEquals(((android.widget.TextView)v).getText()))return v;
+  if(v instanceof android.view.ViewGroup){
+   android.view.ViewGroup group=(android.view.ViewGroup)v;
+   for(int i=0;i<group.getChildCount();i++){android.view.View child=seek(group.getChildAt(i),key);if(child!=null)return child;}
+  }
+  return null;
+ }
+ void linked()throws Exception{
+  Home h=(Home)startActivitySync(new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+  StringBuilder text=new StringBuilder();
+  for(int i=0;i<180;i++)text.append("Paragraph ").append(i).append(" in the document.\n\n");
+  PaperEditor.Document d=new PaperEditor.Document(h.getCacheDir(),"linked"+System.nanoTime(),"test",text.toString());
+  int count;
+  try(android.graphics.pdf.PdfRenderer r=h.reader(d.currentPdf())){count=r.getPageCount();}
+  if(count<3)throw new AssertionError("fixture");
+  android.app.Dialog[] panel={null};
+  runOnMainSync(()->{try{panel[0]=PaperEditor.previewLinked(h,d,0,null,0,1,0);}catch(Exception ex){throw new RuntimeException(ex);}});
+  waitForIdleSync();
+  android.view.View root=panel[0].getWindow().getDecorView(),next=seek(root,"下一页"),prev=seek(root,"上一页");
+  if(next==null||prev==null)throw new AssertionError("missing controls");
+  boolean[] detached={false};
+  next.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener(){
+   public void onViewDetachedFromWindow(android.view.View v){detached[0]=true;}
+   public void onViewAttachedToWindow(android.view.View v){}
+  });
+  for(int target:new int[]{2,3,2,1,3}){
+   runOnMainSync(()->{if(target==3&&seek(root,"1 / "+count)!=null)next.performClick();if(target==3||target==2&&seek(root,"1 / "+count)!=null)next.performClick();else prev.performClick();});
+   boolean[] ok={false};
+   for(int j=0;j<100&&!ok[0];j++){Thread.sleep(60);runOnMainSync(()->ok[0]=panel[0].isShowing()&&!detached[0]&&next.isAttachedToWindow()&&seek(root,target+" / "+count)!=null);}
+   if(!ok[0])throw new AssertionError("linked page "+target+" detached="+detached[0]);
+  }
+  runOnMainSync(()->{panel[0].dismiss();h.finish();});
+ }
  void ui(File doc)throws Exception{
   android.content.Intent intent=new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
   Home h=(Home)startActivitySync(intent);snap(h,"HOME");
@@ -137,6 +171,7 @@ public class Probe extends Instrumentation {
   try{
    android.content.Context ctx=getTargetContext(); verifyOffline(ctx);
    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(ctx);PaperRegions.assets=ctx.getAssets();
+   if("linked".equals(restartPhase)){linked();result.putString("status","PAPER_LINKED_OK");finish(0,result);return;}
    if("seed".equals(restartPhase)){T02RestartProbe.writeRestart(this,ctx);result.putString("status","PAPER_RESTART_SEED_OK");finish(0,result);return;}
    if("verify".equals(restartPhase)){T02RestartProbe.verifyRestart(this,ctx);result.putString("status","PAPER_RESTART_VERIFY_OK");finish(0,result);return;}
    if(uiAppearance){AppearanceProbe.run(this,ctx);result.putString("status","PAPER_UI_APPEARANCE_OK");finish(0,result);return;}
