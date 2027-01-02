@@ -98,6 +98,20 @@ public class Probe extends Instrumentation {
   waitPage(h);
   if(!h.dirty||Engine.layers(h.copy,0).length()!=1||Engine.layers(source,0).length()!=0)throw new AssertionError("draft recovery or original isolation");
   h.pdfDraft.save(null);source.delete();
+  File multi=File.createTempFile("continuous-",".pdf",h.getCacheDir());
+  try(PDDocument pages=new PDDocument()){
+   for(int j=0;j<3;j++)pages.addPage(new PDPage());
+   pages.save(multi);
+  }
+  runOnMainSync(()->{h.home();h.open(android.net.Uri.fromFile(multi));});
+  waitPage(h);Board stable=h.board;
+  runOnMainSync(()->{stable.zoom=1.2f;h.turn(1);h.turn(1);});
+  for(int i=0;i<100&&h.page!=2;i++){Thread.sleep(100);waitForIdleSync();}
+  if(h.page!=2||stable!=h.board||stable.zoom<1.1f)throw new AssertionError("continuous navigation");
+  runOnMainSync(()->h.turn(-1));
+  for(int i=0;i<100&&h.page!=1;i++){Thread.sleep(100);waitForIdleSync();}
+  if(h.page!=1||stable!=h.board)throw new AssertionError("reverse navigation");
+  multi.delete();
   runOnMainSync(()->h.finish());
  }
  void sample(File f)throws Exception{

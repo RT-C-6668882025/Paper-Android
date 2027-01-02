@@ -1,5 +1,9 @@
 # Paper 实施追踪表
 
+## 0.6.34 · 连续阅读与 AI 授权（44）
+
+[更新说明](RELEASE-0.6.34.md) · [ARM64](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53260872630) · [Android 回归](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53260938137)。模拟器沿用旧测试包名，正式包沿用 0.6.33 的独立包名和证书。真机升级、全局授权及外部 AI 联调待验证。
+
 ## 0.6.33 · 后台连接与授权状态（43，独立正式版）
 
 [更新说明与构建记录](RELEASE-0.6.33.md)。Android 10、13、16 模拟器、网关和 ARM64 构建通过。实际锁屏联网和后台通知仍需真机验证。独立包名 studio.paper.workspace.next，需重新配对。
