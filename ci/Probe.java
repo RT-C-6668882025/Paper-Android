@@ -95,6 +95,20 @@ public class Probe extends Instrumentation {
    for(int j=0;j<100&&!ok[0];j++){Thread.sleep(60);runOnMainSync(()->ok[0]=panel[0].isShowing()&&!detached[0]&&next.isAttachedToWindow()&&seek(root,target+" / "+count)!=null);}
    if(!ok[0])throw new AssertionError("linked page "+target+" detached="+detached[0]);
   }
+  if(h.prefs.getInt("position:"+d.directory.getAbsolutePath(),-1)!=2)throw new AssertionError("resume page");
+  if(Desk.matchPage(d.get(),"paragraph 179")<1)throw new AssertionError("search deep link");
+  File file=d.currentPdf();Dialog[] flow={null};int[] selected={-1};
+  runOnMainSync(()->{
+   android.widget.EditText field=new android.widget.EditText(h);field.setText("abc def");field.setSelection(4,7);
+   if(!"def".equals(WordTools.range(field)))throw new AssertionError("translation range");
+   flow[0]=Reading.flow(h,file,1,count,i->selected[0]=i);
+  });
+  waitForIdleSync();
+  runOnMainSync(()->{
+   if(seek(flow[0].getWindow().getDecorView(),"返回翻页")==null)throw new AssertionError("continuous mode");
+   flow[0].dismiss();
+  });
+  waitForIdleSync();
   runOnMainSync(()->{panel[0].dismiss();h.finish();});
  }
  void ui(File doc)throws Exception{

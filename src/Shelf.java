@@ -95,6 +95,7 @@ final class Shelf {
    panes.addView(rail,h.dp(238),-2);h.gap(panes,26);
    View rule=h.hairline();panes.addView(rule,1,-1);h.gap(panes,28);h.cell(panes,details);
   }else{root.addView(rail,-1,-2);root.addView(details,-1,-2);}
+  h.desk=new Desk(this);h.desk.attach(rail);
   LinearLayout top=h.box(0);h.cell(top,heading("知识库"));
   top.addView(h.glyph("plus","新建知识库",false,()->new LibraryMenu(h).create()),h.dp(48),h.dp(48));
   if(!books.isEmpty()){
@@ -191,7 +192,7 @@ final class Shelf {
     TextView menu=h.glyph("more","页面操作 · "+e.name,false,actions);
     h.color(menu,h.gray());line.addView(menu,h.dp(48),h.dp(48));
    }
-   line.setOnLongClickListener(v->{actions.run();return true;});
+   line.setOnLongClickListener(v->{Home.LibraryPanel p=h.new LibraryPanel();p.multiple=true;p.checked.add("pdf-"+e.id);p.show();return true;});
    line.setOnClickListener(v->{h.shelfOrigin=thumb;open(e);h.shelfOrigin=null;});details.addView(line,-1,-2);
   }
   if(items.size()>limit)details.addView(h.action("显示更多页面",()->{limit+=20;draw(true);}),-1,-2);
@@ -234,11 +235,12 @@ final class Shelf {
   }
   ScrollView scroll=h.scrollForm(rail);scroll.setBackgroundColor(h.surface());return scroll;
  }
- void open(Entry e){
+ void open(Entry e){openAt(e,-1);}
+ void openAt(Entry e,int requested){
   try{
    if(!workspace.equals(h.intake.workspace())||meta.getBoolean(prefix(e)+"trash",false))return;
    PaperEditor.Document d=PaperEditor.Document.existing(h.composerRoot(),e.id);
-   PaperEditor.previewLinked(h,d,0,null);meta.edit().putLong(prefix(e)+"recent",System.currentTimeMillis()).apply();
+   PaperEditor.previewLinked(h,d,requested<0?h.prefs.getInt("position:"+d.directory.getAbsolutePath(),0):requested,null);meta.edit().putLong(prefix(e)+"recent",System.currentTimeMillis()).apply();
   }catch(Exception ex){h.msg("无法打开文档，请刷新知识库");}
  }
 }

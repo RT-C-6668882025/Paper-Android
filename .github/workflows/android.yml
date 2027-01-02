@@ -46,10 +46,10 @@ jobs:
             aligned.apk
             probe.apk
             build/reports/tests
-      - name: Rebuild 0.6.34 baseline for upgrade validation
+      - name: Rebuild 0.6.35 baseline for upgrade validation
         run: |
           mkdir -p legacy
-          git archive 194bbfa8fadd46654274116d6d2c3c565799c58b | tar -x -C legacy
+          git archive 0d2a7520a347975a25d4b7c3cab8dd6115ef6620 | tar -x -C legacy
           cd legacy
           bash gradlew --no-daemon -PpaperMultiAbi=true assembleRelease
           cp build/outputs/apk/release/*-unsigned.apk aligned.apk

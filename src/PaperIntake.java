@@ -168,11 +168,11 @@ final class PaperIntake {
   Board b=h.board;
   if(!enabled||!hasSelection()||b==null||!b.isAttachedToWindow()||b.getWidth()<h.dp(160))return;
   LinearLayout row=h.box(0);row.setBackground(h.round(0xff323230,18));
-  String[] names={"复制","全选","分享","AI 识别"};
+  String[] names={"复制","全选","分享","AI 识别","翻译"};
   for(int i=0;i<names.length;i++){
    final int n=i;
    TextView v=h.action(names[i],()->{
-    if(n==0)copySelection();else if(n==1)all();else if(n==2)sendText();else recognitionAI();
+    if(n==0)copySelection();else if(n==1)all();else if(n==2)sendText();else if(n==4)WordTools.translate(h,selectedText());else recognitionAI();
    });
    v.setTextSize(15);v.setTextColor(Color.WHITE);v.setPadding(0,0,0,0);
    v.setEnabled(!span.isEmpty()||i==3||i==1);if(!v.isEnabled())v.setAlpha(.4f);
@@ -268,6 +268,7 @@ final class PaperIntake {
     button(h.expandedTools?"收起工具":"编辑 PDF",()->{
      if(h.busy)return;
      h.expandedTools=!h.expandedTools;
+     if(h.expandedTools){h.select=true;h.styleSelect();h.board.invalidate();}
      if(!h.expandedTools){h.select=false;h.styleSelect();h.board.invalidate();}
      bar();
     },false);

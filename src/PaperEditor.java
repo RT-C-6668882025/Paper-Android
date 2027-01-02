@@ -1088,6 +1088,7 @@ final class PaperEditor {
   long rev=state.getLong("revision");JSONArray blocks=state.getJSONArray("blocks");
   String original=Document.toMarkdown(blocks);JSONObject draft=d.draft();
   if(draft!=null&&!original.equals(draft.optString("markdown"))){h.msg("请先处理未保存的草稿");return;}
+  File recovery=new File(h.getFilesDir(),"inline-"+UUID.nameUUIDFromBytes((d.directory.getAbsolutePath()+"@"+rev).getBytes(StandardCharsets.UTF_8))+".json");
   Bitmap originalPage=((android.graphics.drawable.BitmapDrawable)image.getDrawable()).getBitmap();
   LiveLines tracker=new LiveLines(blocks);
   class Input extends EditText{
@@ -1122,6 +1123,18 @@ final class PaperEditor {
     else if(p[3]>sc.getScrollY()+sc.getHeight()-h.dp(12))sc.scrollTo(0,(int)p[3]-sc.getHeight()+h.dp(36));
    }
    final Runnable blink=new Runnable(){public void run(){if(active&&win.isShowing()){caret.setAlpha(caret.getAlpha()==255?55:255);image.postDelayed(this,520);}}};
+   int editNumber;
+   final Runnable autosave=()->{
+    if(!active||saving)return;
+    String text=field.getText().toString();int n=editNumber;
+    h.work.execute(()->{
+     try{
+      if(original.equals(text))new AtomicFile(recovery).delete();
+      else write(recovery,new JSONObject().put("text",text).toString().getBytes(StandardCharsets.UTF_8));
+      h.runOnUiThread(()->{if(active&&!saving&&n==editNumber)status.setText(original.equals(text)?"未修改":"草稿已自动保存");});
+     }catch(Exception e){h.runOnUiThread(()->{if(active&&!saving&&n==editNumber)status.setText("草稿保存失败");});}
+    });
+   };
    final Runnable refresh=this::render;
    void request(){serial++;image.removeCallbacks(refresh);image.postDelayed(refresh,35);}
    void render(){
@@ -1177,7 +1190,7 @@ final class PaperEditor {
        if(ticket!=serial){if(next!=null)next.recycle();render();return;}
        if(next!=null)image.setImageBitmap(next);
        displayed=md;map=layout;lines=data;pg=target;cx=point[0];cy=point[1];ch=point[2];
-       status.setText("第 "+(pg+1)+" 页");caret.setAlpha(255);image.post(this::draw);
+       if(editNumber==0)status.setText("第 "+(pg+1)+" 页");caret.setAlpha(255);image.post(this::draw);
       });
      }catch(Exception ex){h.runOnUiThread(()->{running=false;if(ticket!=serial)render();else status.setText("预览失败，请撤销修改");});}
      finally{tmp.delete();}
@@ -1197,8 +1210,8 @@ final class PaperEditor {
     }catch(Exception ignored){}});
    }
    final View.OnLayoutChangeListener resize=(v,a,b,c,e,f,g,i,j)->{if(ch>0)draw();};
-   void stop(){((PaperZoom)sc).onZoom=null;sc.removeOnLayoutChangeListener(resize);active=false;image.removeCallbacks(blink);image.removeCallbacks(refresh);ime.hideSoftInputFromWindow(field.getWindowToken(),0);}
-   void discard(){stop();image.setImageBitmap(originalPage);image.getOverlay().remove(caret);body.removeView(field);body.removeView(bar);nav.setVisibility(View.VISIBLE);for(int i=0;i<bottom.getChildCount();i++)bottom.getChildAt(i).setVisibility(View.VISIBLE);((PaperZoom)sc).onZoom=null;win.setCancelable(true);win.setOnKeyListener(null);image.setOnTouchListener(normal);}
+   void stop(){image.removeCallbacks(autosave);((PaperZoom)sc).onZoom=null;sc.removeOnLayoutChangeListener(resize);active=false;image.removeCallbacks(blink);image.removeCallbacks(refresh);ime.hideSoftInputFromWindow(field.getWindowToken(),0);}
+   void discard(){stop();h.work.execute(()->new AtomicFile(recovery).delete());image.setImageBitmap(originalPage);image.getOverlay().remove(caret);body.removeView(field);body.removeView(bar);nav.setVisibility(View.VISIBLE);for(int i=0;i<bottom.getChildCount();i++)bottom.getChildAt(i).setVisibility(View.VISIBLE);((PaperZoom)sc).onZoom=null;win.setCancelable(true);win.setOnKeyListener(null);image.setOnTouchListener(normal);}
    View.OnTouchListener normal;
   }
   Session s=new Session();s.normal=restore;((PaperZoom)sc).onZoom=()->{if(s.ch>0)s.draw();};
@@ -1211,20 +1224,31 @@ final class PaperEditor {
   field.changed=s::request;field.addTextChangedListener(new TextWatcher(){
    public void beforeTextChanged(CharSequence v,int a,int b,int c){}
    public void onTextChanged(CharSequence v,int a,int b,int c){}
-   public void afterTextChanged(Editable v){s.request();}
+   public void afterTextChanged(Editable v){
+    s.editNumber++;s.request();status.setText("正在保存草稿…");
+    image.removeCallbacks(s.autosave);image.postDelayed(s.autosave,450);
+   }
   });
+  if(recovery.isFile()){
+   try{
+    String recovered=read(recovery).getString("text");
+    h.new PaperSheet().setTitle("继续上次未完成的编辑？").setMessage("恢复本机草稿后，点完成写入文档。")
+     .setPositiveButton("恢复",(dlg,w)->{field.setText(recovered);field.setSelection(Math.min(pos,field.length()));})
+     .setNegativeButton("放弃草稿",(dlg,w)->new AtomicFile(recovery).delete()).show();
+   }catch(Exception e){h.msg("草稿暂时无法读取");s.stop();win.dismiss();return;}
+  }
   sc.addOnLayoutChangeListener(s.resize);
   cancel.setOnClickListener(v->{if(s.saving)return;if(original.contentEquals(field.getText()))s.discard();
    else h.new PaperSheet().setTitle("放弃本次修改？").setNegativeButton("继续编辑",null).setPositiveButton("放弃",(q,z)->s.discard()).show();});
   win.setCancelable(false);win.setOnKeyListener((q,k,e)->{if(k!=KeyEvent.KEYCODE_BACK)return false;if(e.getAction()==KeyEvent.ACTION_UP)cancel.performClick();return true;});
   done.setOnClickListener(v->{
    String text=field.getText().toString();if(original.equals(text)){s.discard();return;}
-   s.saving=true;field.setEnabled(false);done.setEnabled(false);cancel.setEnabled(false);status.setText("正在保存…");
+   image.removeCallbacks(s.autosave);s.saving=true;field.setEnabled(false);done.setEnabled(false);cancel.setEnabled(false);status.setText("正在保存…");
    h.work.execute(()->{try{
     JSONObject updated;
     synchronized(PaperEditor.class){
      JSONObject latest=d.get();if(latest.getLong("revision")!=rev){d.saveConflict(rev,latest.getLong("revision"),text);throw new IOException("文档已有新版，修改已保留为冲突副本");}
-     updated=copy(latest).put("revision",rev+1).put("blocks",tracker.finish(text));d.publish(updated);new AtomicFile(d.draft).delete();
+     updated=copy(latest).put("revision",rev+1).put("blocks",tracker.finish(text));d.publish(updated);new AtomicFile(d.draft).delete();new AtomicFile(recovery).delete();
     }
     h.runOnUiThread(()->{if(!win.isShowing())return;s.stop();win.dismiss();try{
      if(callback!=null)callback.edited(updated);previewLinked(h,d,s.pg,callback,sc.getScrollY(),((PaperZoom)sc).scale,((PaperZoom)sc).pan);

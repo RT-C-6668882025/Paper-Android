@@ -64,7 +64,7 @@ final class Reading {
   rail.invalidateViews();
  }
  // ListView owns visible rows. A recycled cell must never receive an earlier page.
- static void flow(Home h,File file,int start,int count,IntConsumer jump){
+ static Dialog flow(Home h,File file,int start,int count,IntConsumer jump){
   Dialog win=new Dialog(h,android.R.style.Theme_Material_NoActionBar);
   LinearLayout body=h.box(1),head=h.box(0);body.setBackgroundColor(h.bg());
   ListView list=new ListView(h);list.setDividerHeight(h.dp(8));list.setBackgroundColor(0xff383838);
@@ -87,7 +87,7 @@ final class Reading {
     Cell v=old==null?new Cell():(Cell)old;
     if(v.position==i)return v;
     v.position=i;v.setImageDrawable(null);v.setColorFilter(filter(h));v.setContentDescription("第 "+(i+1)+" 页，点按返回单页");
-    int width=Math.max(1,group.getWidth());
+    int width=group.getWidth()>0?group.getWidth():h.getResources().getDisplayMetrics().widthPixels;
     v.setLayoutParams(new AbsListView.LayoutParams(-1,Math.round(width*1.414f)));
     v.setOnClickListener(x->{current[0]=i;win.dismiss();});
     if(!h.pagesWorker.isShutdown())h.pagesWorker.execute(()->{
@@ -100,7 +100,7 @@ final class Reading {
       b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
       h.runOnUiThread(()->{
        if(closed||v.position!=i){b.recycle();return;}
-       v.getLayoutParams().height=Math.max(1,Math.round(width*ratio));v.setImageBitmap(b);v.requestLayout();
+       v.getLayoutParams().height=Math.max(h.dp(64),Math.min(width*6,Math.round(width*ratio)));v.setImageBitmap(b);v.requestLayout();
       });
      }catch(Exception|OutOfMemoryError ex){h.runOnUiThread(()->{if(!closed&&v.position==i){v.setImageResource(android.R.drawable.ic_dialog_alert);v.setContentDescription("加载失败，点按单页重试");}});}
     });
@@ -118,6 +118,6 @@ final class Reading {
    }
   });
   win.setOnDismissListener(q->{pages.closed=true;list.setAdapter(null);if(!h.isFinishing()&&!h.isDestroyed()&&current[0]!=start)jump.accept(current[0]);});
-  win.show();brightness(h,win.getWindow());
+  win.show();brightness(h,win.getWindow());return win;
  }
 }
