@@ -1,0 +1,29 @@
+name: Stage Paper 0.6.33 for offline signing
+on:
+  push:
+    branches: [build/stage-paper-0633]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: e4a295a2e01da42425292c9d41ea0d7de3342c17
+          BUILD: e2e8698ee871c5902460ec78021514a2f992bbf0
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BUILD" "$TARGET" -- src build.gradle ci
+          for id in 53245972716 53245972725; do
+            test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$id --jq '.head_sha+" "+.conclusion')" = "$BUILD success"
+          done
+          gh run download 53245972725 -n arm64-unsigned
+          echo 'bf0ba8bb7d49b018bf7043cdb24b2c3d9db53772d8349dd149c88c93daac54a9  mobile.apk' | sha256sum -c -
+          gh release create v0.6.33 --draft --target "$TARGET" --title 'Paper 0.6.33 · 后台连接与授权状态' --notes-file RELEASE-0.6.33.md
+          gh release view v0.6.33 --json url,isDraft,targetCommitish
