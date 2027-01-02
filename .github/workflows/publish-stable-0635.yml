@@ -1,0 +1,48 @@
+name: Publish signed Paper 0.6.35
+on:
+  push:
+    branches: [build/publish-stable-0635]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: 0d2a7520a347975a25d4b7c3cab8dd6115ef6620
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/53279668041 --jq '.head_sha + ":" + .conclusion')" = "$TARGET:success"
+          gh run download 53279668041 -n arm64-unsigned
+          echo '59cc1cf544b35be4391d104d7facea67c521454d8672969198f7186568999947  mobile.apk' | sha256sum -c -
+          apk=Paper-0.6.35-arm64.apk
+          python3 - <<'PY'
+          import zipfile,base64,struct
+          a=open('mobile.apk','rb').read()
+          off=zipfile.ZipFile('mobile.apk').start_dir
+          sig=base64.b64decode(open('signature.b64','rb').read())
+          open('Paper-0.6.35-arm64.apk','wb').write(a[:off]+sig+a[off:-6]+struct.pack('<I',off+len(sig))+a[-2:])
+          PY
+          echo "9c58128a3e3bd222f9ca4e960e7015c91bd582c5df8e842a01cf09db512caf9a  $apk" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | grep -F 'Signer #1 certificate SHA-256 digest: 017a1f66556fef16ac5d6fbb292716a7341dd0eb36e4fbb861e9cc821c886014'
+          "$bt/zipalign" -c 4 "$apk"
+          "$bt/aapt" dump badging "$apk" > check.txt
+          grep -F "package: name='studio.paper.workspace.stable' versionCode='45' versionName='0.6.35'" check.txt
+          grep -Fx "native-code: 'arm64-v8a'" check.txt
+          sha256sum "$apk" > "$apk.sha256"
+          git show "$TARGET:RELEASE-0.6.35.md" > notes.md
+          echo >> notes.md
+          echo 'SHA-256 · 9c58128a3e3bd222f9ca4e960e7015c91bd582c5df8e842a01cf09db512caf9a' >> notes.md
+          gh release create v0.6.35 "$apk" "$apk.sha256" --target "$TARGET" --title 'Paper 0.6.35 · 内存修复稳定版' --notes-file notes.md --latest
+          mkdir verify && cd verify
+          gh release download v0.6.35
+          sha256sum -c *.sha256
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = v0.6.35
