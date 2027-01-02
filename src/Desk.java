@@ -50,10 +50,12 @@ final class Desk {
   quick.removeAllViews();
   if(items.isEmpty())return;
   HorizontalScrollView sc=new HorizontalScrollView(h);sc.setHorizontalScrollBarEnabled(false);
-  LinearLayout row=h.box(0);sc.addView(row);quick.addView(sc,-1,-2);
+  LinearLayout row=h.box(shelf.wide?1:0);
+  if(shelf.wide)quick.addView(row,-1,-2);
+  else{sc.addView(row);quick.addView(sc,-1,-2);}
   boolean first=true;int shown=0;
   for(int pass=0;pass<2;pass++)for(Item i:items){
-   if(pass==0?(i.recent==0||shown>=4):!i.star)continue;
+   if(pass==0?(i.recent==0||shown>=(shelf.wide?2:4)):!i.star)continue;
    String category=pass==1?"★ 常用文件":first?"继续阅读":"最近阅读";first=false;
    TextView tile=h.action(category+"\n"+i.name,()->i.open(-1));
    tile.setSingleLine(false);tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -62,8 +64,8 @@ final class Desk {
    tile.setOnLongClickListener(v->{h.popup(i.name,new String[]{i.star?"取消常用":"设为常用"},n->{
     if(!active())return;meta.edit().putBoolean(i.key+"star",!i.star).apply();h.refreshLibraries();
    });return true;});
-   row.addView(tile,h.dp(172),h.dp(64));h.gap(row,8);shown++;
-   if(shown>=16)break;
+   tile.setMinHeight(h.dp(64));row.addView(tile,shelf.wide?-1:h.dp(172),-2);h.gap(row,8);shown++;
+   if(shown>=(shelf.wide?3:16))break;
   }
   if(shown>0)h.gap(quick,12);
  }

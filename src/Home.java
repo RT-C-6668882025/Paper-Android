@@ -88,6 +88,7 @@ public class Home extends Chrome {
   if(aiBadge==null)return;
   long now=SystemClock.elapsedRealtime(),stamp=AiConnectionService.acknowledged,age=stamp==0?-1:now-stamp;
   boolean paired=BookLink.keys(this).hasToken();
+  ((View)aiBadge.getParent()).setVisibility(paired&&!hidden?View.VISIBLE:View.GONE);
   String state=LinkState.label(paired,AiConnectionService.phase,age);
   String title="●  "+state;
   if(!title.contentEquals(aiBadge.getText())){
@@ -208,7 +209,7 @@ public class Home extends Chrome {
   }catch(android.content.pm.PackageManager.NameNotFoundException impossible){throw new IllegalStateException(impossible);}
   boolean legacy=!prefs.getStringSet("trees",Collections.emptySet()).isEmpty()||!prefs.getStringSet("restored_workspaces",Collections.emptySet()).isEmpty();
   top.addView(glyph("search","搜索全部文档",false,this::searchShelf));
-  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.36",new String[]{"管理文档","连接 AI","备份 / 恢复","外观","管理知识库","切换工作区"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
+  top.addView(glyph("more","更多",false,()->popup("纸页 0.6.36",new String[]{"管理文档","外部连接 · MCP","备份 / 恢复","外观","管理知识库","切换工作区","阅读助手 · 模型 API"},i->{if(i==0)knowledge();else if(i==2)backupMenu();else if(i==3)appearance();else if(i==4)new LibraryMenu(this).show();else if(i==5)spaces();else if(i==6)ReaderAI.settings(this,()->msg("阅读助手已配置"));else libraryGrant(composerRoot());})));narrow(l,top,1160,12);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(true);LinearLayout content=box(1);content.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);sc.addView(content);list=box(1);list.setGravity(Gravity.TOP);narrow(content,list,1144,20);
   FrameLayout stage=new FrameLayout(this);stage.addView(sc,-1,-1);fill(l,stage);
   sc.setClipToPadding(false);sc.setPadding(0,0,0,dp(100));
@@ -746,7 +747,7 @@ public class Home extends Chrome {
    android.transition.TransitionManager.beginDelayedTransition((ViewGroup)header.getParent(),fade);
   }
   hidden=!hidden;if(pageRail!=null)pageRail.setVisibility(!hidden&&wide()?View.VISIBLE:View.GONE);int v=hidden?View.GONE:View.VISIBLE;
-  ((View)aiBadge.getParent()).setVisibility(v);header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
+  ((View)aiBadge.getParent()).setVisibility(BookLink.keys(this).hasToken()?v:View.GONE);header.setVisibility(v);footer.setVisibility(expandedTools&&!intake.enabled?v:View.GONE);pageBar.setVisibility(v);if(recognitionRow!=null)recognitionRow.setVisibility(v);setTabletReviewVisible();
  }
  final ExecutorService pagesWorker=Executors.newSingleThreadExecutor();
  volatile int navSerial;

@@ -56,6 +56,14 @@ public class Probe extends Instrumentation {
   String data=android.util.Base64.encodeToString(out.toByteArray(),2);
   for(int i=0;i<data.length();i+=2400)android.util.Log.i("PaperShot",label+"="+data.substring(i,Math.min(i+2400,data.length())));
  }
+ void captureView(android.view.View v,String label){
+  float scale=Math.min(1,640f/Math.max(v.getWidth(),v.getHeight()));
+  Bitmap bitmap=Bitmap.createBitmap(Math.round(scale*v.getWidth()),Math.round(scale*v.getHeight()),Bitmap.Config.ARGB_8888);
+  Canvas c=new Canvas(bitmap);c.scale(scale,scale);v.draw(c);
+  ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,85,out);bitmap.recycle();
+  String data=android.util.Base64.encodeToString(out.toByteArray(),2);
+  for(int i=0;i<data.length();i+=2400)android.util.Log.i("PaperShot",label+"="+data.substring(i,Math.min(i+2400,data.length())));
+ }
  void waitPage(Home h)throws Exception{
   for(int i=0;i<80;i++){waitForIdleSync();if(h.preview!=null&&!h.busy)return;Thread.sleep(100);}
   throw new AssertionError("render timed out");
@@ -73,6 +81,7 @@ public class Probe extends Instrumentation {
  }
  void linked()throws Exception{
   Home h=(Home)startActivitySync(new android.content.Intent(getTargetContext(),Home.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+  ReaderAiProbe.run(this,h);
   StringBuilder text=new StringBuilder();
   for(int i=0;i<180;i++)text.append("Paragraph ").append(i).append(" in the document. 中文翻页测试\n\n");
   PaperEditor.Document d=new PaperEditor.Document(h.getCacheDir(),"linked"+System.nanoTime(),"test",text.toString());

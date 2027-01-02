@@ -1467,6 +1467,7 @@ final class PaperEditor {
    }
   }
   Pager jump=new Pager();turn[0]=jump;jump.refresh();
+  if(!pending)nav.addView(h.action("问 AI",()->ReaderAI.linked(h,locations,cursor.shown)));
   nav.addView(h.glyph("layers","阅读设置与连续滚动",false,()->Reading.options(h,dialog.getWindow(),source,cursor.shown,count,jump,()->image.setColorFilter(Reading.filter(h)))));
   bottom.addView(jump.prev);number.setGravity(Gravity.CENTER);number.setPadding(0,0,0,0);number.setSingleLine();h.cell(bottom,number);
   bottom.setGravity(Gravity.CENTER);

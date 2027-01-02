@@ -16,6 +16,7 @@ final class WordTools {
  static void settings(Home h){
   LinearLayout box=h.box(1);box.setPadding(h.dp(18),0,h.dp(18),0);
   EditText url=new EditText(h),key=new EditText(h);
+  for(EditText t:new EditText[]{url,key}){t.setTextColor(h.ink());t.setHintTextColor(h.gray());t.setTypeface(h.sans());}
   url.setHint("https://…/translate");url.setSingleLine();url.setText(h.prefs.getString("translationURL",""));
   key.setHint("API Key（可选，仅本次运行）");key.setInputType(129);key.setSaveEnabled(false);
   box.addView(h.label("默认 Google 端侧翻译。自定义服务使用 LibreTranslate 格式，只向该地址发送选中文字。",14));box.addView(url);box.addView(key);
@@ -50,12 +51,12 @@ final class WordTools {
   boolean zh=text.codePoints().anyMatch(c->c>=0x3400&&c<=0x9fff);
   String src=zh?"zh":"en",dst=zh?"en":"zh",endpoint=h.prefs.getString("translationURL","");
   TextView result=h.label(endpoint.isEmpty()?"正在准备 Google 翻译，首次使用需要联网下载语言包…":"正在翻译…",17);
-  result.setTextIsSelectable(true);ScrollView scroll=new ScrollView(h);scroll.addView(result);
-  AlertDialog dialog=new AlertDialog.Builder(h).setTitle(zh?"中文 → 英文":"英文 → 中文").setView(scroll).setPositiveButton("关闭",null).setNeutralButton("翻译设置",(d,w)->settings(h)).create();
+  result.setTextIsSelectable(true);
+  Home.PaperSheet sheet=h.new PaperSheet().setTitle(zh?"中文 → 英文":"英文 → 中文").setView(result).setPositiveButton("关闭",null).setNeutralButton("翻译设置",(d,w)->settings(h));
   if(!endpoint.isEmpty()){
    String secret=endpoint.equals(tokenUrl)?token:"";
    h.new PaperSheet().setTitle("发送选区到外部服务？").setMessage(endpoint+"\n\n"+text).setNegativeButton("取消",null).setPositiveButton("发送",(d,w)->{
-    dialog.show();
+    Dialog dialog=sheet.show();
     java.util.concurrent.ForkJoinPool.commonPool().execute(()->{
      String reply;
      try{reply=request(endpoint,secret,text,src,dst);}catch(Exception e){reply="翻译失败，请检查网络、地址和密钥";}
@@ -63,7 +64,7 @@ final class WordTools {
     });
    }).show();return;
   }
-  dialog.show();
+  Dialog dialog=sheet.show();
   Translator client=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(src).setTargetLanguage(dst).build());
   client.downloadModelIfNeeded().onSuccessTask(unused->client.translate(text)).addOnCompleteListener(task->{
    client.close();if(dialog.isShowing())result.setText(task.isSuccessful()?task.getResult():"语言包未就绪，请联网重试或选择外部翻译服务");
@@ -80,9 +81,10 @@ final class WordTools {
   if(value!=null&&!value.isEmpty()){
    add.accept("复制",()->copy(h,value));
    add.accept("翻译",()->translate(h,value));
+   add.accept("问 AI",()->ReaderAI.open(h,value,"选中文字"));
    add.accept("选词",()->{
     EditText field=new EditText(h);field.setText(value);field.setSelectAllOnFocus(true);field.setMaxLines(8);
-    h.new PaperSheet().setTitle("拖动选择范围").setView(field).setPositiveButton("翻译",(d,w)->translate(h,range(field))).setNeutralButton("复制",(d,w)->copy(h,range(field))).setNegativeButton("取消",null).show();
+    h.new PaperSheet().setTitle("拖动选择范围").setView(field).setPositiveButton("翻译",(d,w)->translate(h,range(field))).setNeutralButton("复制",(d,w)->copy(h,range(field))).setNegativeButton("问 AI",(d,w)->ReaderAI.open(h,range(field),"选中文字")).show();
    });
    if(id!=null){
     boolean marked=h.prefs.getBoolean(id,false);
