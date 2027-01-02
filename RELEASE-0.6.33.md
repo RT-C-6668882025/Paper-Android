@@ -6,8 +6,8 @@
 
 ## 升级与验收
 
-Android 10 及以上 ARM64。请保留正式版数据，勿卸载。并排测试版使用独立包名和配对，测试版数据不会自动合并。重要 PDF 编辑稿请先导出。
+Android 10 及以上 ARM64。0.6.33 使用独立包名 `studio.paper.workspace.next` 和新证书，安装后显示为「Paper」。可与旧版「纸页」及测试版并存。不会自动迁移数据、授权或配对。请先在旧版导出重要 PDF 编辑稿并备份工作区，在新版核对恢复结果后再决定是否卸载旧版。重新复制新版 MCP 地址并设置权限。
 
 沿用 0.6.32 中继，本次客户端更新无需重装服务器。后台联网仍受系统、厂商省电策略和网络状况影响。从最近任务中划掉 Paper 会停止服务。
 
-[Android 回归](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53245972716) · [ARM64 构建](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53245972725)
+[应用逻辑回归（原包名）](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53245972716) · [ARM64 构建](https://github.com/RT-C-6668882025/Paper-Android/actions/runs/53253983641)
