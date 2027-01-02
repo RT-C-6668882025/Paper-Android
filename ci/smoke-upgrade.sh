@@ -59,6 +59,7 @@ instrument() {
   adb shell am instrument -w -e require_offline true "$@" studio.paper.probe/studio.paper.workspace.Probe | tee "$result_file" || return 1
   grep -F "$marker" "$result_file"
 }
+if stage_result instrument smoke-evidence/linked.txt PAPER_LINKED_OK -e restart_phase linked; then echo PAPER_LINKED_PHASE_OK; fi
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 29 ]; then
   if stage_result instrument smoke-evidence/restart-seed.txt PAPER_RESTART_SEED_OK -e restart_phase seed; then
     adb shell am force-stop studio.paper.workspace

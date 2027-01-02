@@ -1173,7 +1173,7 @@ final class PaperEditor {
        }finally{if(!dirty)pdf.delete();}
       }else next=null;
       h.runOnUiThread(()->{
-       running=false;if(!active||!win.isShowing()||saving)return;
+       running=false;if(!active||!win.isShowing()||saving){if(next!=null)next.recycle();return;}
        if(ticket!=serial){if(next!=null)next.recycle();render();return;}
        if(next!=null)image.setImageBitmap(next);
        displayed=md;map=layout;lines=data;pg=target;cx=point[0];cy=point[1];ch=point[2];
@@ -1297,8 +1297,8 @@ final class PaperEditor {
   LinearLayout spread=h.box(0);spread.setBackgroundColor(h.bg());spread.addView(body,new LinearLayout.LayoutParams(0,-1,1));
   Dialog dialog=full(h,spread);
   final File source=file;
-  class Cursor {int shown=page,wanted=page;volatile int serial;Bitmap frame=bitmap;boolean locating;}
-  Cursor cursor=new Cursor();
+  class Cursor {int shown=page,wanted=page;volatile int serial;Bitmap frame;boolean locating;}
+  Cursor cursor=new Cursor();cursor.frame=bitmap;
   Shelf shelf=h.activeShelf;
   if(!pending&&callback==null&&shelf!=null&&h.current==null&&shelf.workspace.equals(h.intake.workspace())&&h.wide()){
    View rail=shelf.sidebar(d.id,entry->{

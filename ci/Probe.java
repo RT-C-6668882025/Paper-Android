@@ -145,6 +145,13 @@ public class Probe extends Instrumentation {
   runOnMainSync(()->h.turn(-1));
   for(int i=0;i<100&&h.page!=1;i++){Thread.sleep(100);waitForIdleSync();}
   if(h.page!=1||stable!=h.board)throw new AssertionError("reverse navigation");
+  runOnMainSync(()->{
+   h.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW);
+   if(h.nearby.size()!=0||!h.cachePaused||h.preview.isRecycled())throw new AssertionError("trim");
+   h.turn(1);
+  });
+  for(int i=0;i<100&&h.page!=2;i++){Thread.sleep(100);waitForIdleSync();}
+  if(h.page!=2||h.nearby.size()!=0||h.preview.isRecycled())throw new AssertionError("navigation after trim");
   multi.delete();
   runOnMainSync(()->h.finish());
  }

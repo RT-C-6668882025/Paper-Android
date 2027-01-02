@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'release/paper-0633-independent'
+      - 'paper/memory-0635'
     paths-ignore:
       - 'gateway/**'
       - 'README.md'

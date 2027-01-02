@@ -718,26 +718,41 @@ public class Home extends Chrome {
  volatile int navSerial;
  int wanted=-1;
  TextView previousPage,nextPage,pageCount;
- final android.util.LruCache<Integer,Bitmap> nearby=new android.util.LruCache<Integer,Bitmap>((int)Math.min(40L<<20,Runtime.getRuntime().maxMemory()/7)){
+ volatile boolean cachePaused;
+ volatile int cacheEpoch;
+ final int pageEdge=Math.min(2048,(int)Math.sqrt(Runtime.getRuntime().maxMemory()/48L));
+ void dropPages(){
+  cachePaused=true;cacheEpoch++;nearby.evictAll();
+ }
+ @Override public void onTrimMemory(int level){
+  super.onTrimMemory(level);
+  if(level>=TRIM_MEMORY_RUNNING_LOW)dropPages();
+ }
+ @Override public void onLowMemory(){super.onLowMemory();dropPages();}
+ @Override protected void onStop(){dropPages();super.onStop();}
+ final android.util.LruCache<Integer,Bitmap> nearby=new android.util.LruCache<Integer,Bitmap>((int)Math.min(16L<<20,Runtime.getRuntime().maxMemory()/12)){
   protected int sizeOf(Integer key,Bitmap b){return b.getAllocationByteCount();}
  };
  Bitmap drawPage(File f,int index)throws IOException{
   try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
-   float s=2400f/Math.max(p.getWidth(),p.getHeight());
+   float s=(float)pageEdge/Math.max(p.getWidth(),p.getHeight());
    Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*s)),Math.max(1,Math.round(p.getHeight()*s)),Bitmap.Config.ARGB_8888);
    b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);return b;
   }
  }
  void warm(File f,int index,int serial,int direction){
-  int total=count;
-  if(pagesWorker.isShutdown())return;
+  int i=index+direction,epoch=cacheEpoch;
+  if(cachePaused||pagesWorker.isShutdown()||i<0||i>=count||nearby.get(i)!=null)return;
   pagesWorker.execute(()->{
-   for(int i:new int[]{index+direction,index-direction}){
-    if(serial!=navSerial)return;
-    if(i<0||i>=total||nearby.get(i)!=null)continue;
-    try{Bitmap b=drawPage(f,i);runOnUiThread(()->{if(serial==navSerial&&copy==f)nearby.put(i,b);});}
-    catch(Exception|OutOfMemoryError ignored){return;}
-   }
+   if(serial!=navSerial||cachePaused||epoch!=cacheEpoch)return;
+   try{
+    Bitmap b=drawPage(f,i);
+    runOnUiThread(()->{
+     if(serial==navSerial&&copy==f&&!cachePaused&&epoch==cacheEpoch)nearby.put(i,b);
+     else b.recycle();
+    });
+   }catch(OutOfMemoryError oom){runOnUiThread(this::dropPages);}
+   catch(Exception ignored){}
   });
  }
  void turn(int delta){navigate((wanted<0?page:wanted)+delta);}
@@ -753,25 +768,30 @@ public class Home extends Chrome {
     Bitmap cached=nearby.get(index);
     Bitmap image=cached==null?drawPage(f,index):cached;
     runOnUiThread(()->{
-     if(serial!=navSerial||version!=token||copy!=f||busy||editing)return;
+     if(serial!=navSerial||version!=token||copy!=f||busy||editing){
+      if(cached==null)image.recycle();
+      return;
+     }
      wanted=-1;
-     if(preview!=null)nearby.put(page,preview);
      nearby.remove(index);
+     if(!cachePaused&&preview!=null)nearby.put(page,preview);
      page=index;zoomPage=index;int stamp=++version;
      intake.pageChanged();board.hits=Collections.emptyList();preview=image;board.setPage(image);
      pageCount.setText((page+1)+" / "+count);pageCount.setContentDescription("第 "+(page+1)+" 页，共 "+count+" 页，跳转页码");
      if(pdfDraft!=null&&pausedDraft==null)prefs.edit().putInt(pdfDraft.position,page).apply();
      if(motion()){board.animate().cancel();board.setTranslationX(direction*dp(18));board.animate().translationX(0).setDuration(145).start();}
      intake.loadInk();if(!hidden)intake.bar();if(intake.enabled)intake.load();
+     int width=image.getWidth(),height=image.getHeight();
      work.execute(()->{
       if(serial!=navSerial)return;
-      try{List<Board.Hit> hits=Board.index(f,index,image.getWidth(),image.getHeight());
+      try{List<Board.Hit> hits=Board.index(f,index,width,height);
        runOnUiThread(()->{if(stamp==version)board.hits=hits;});
       }catch(Exception|OutOfMemoryError ignored){}
      });
      warm(f,index,serial,direction);
     });
    }catch(Exception|OutOfMemoryError failure){
+    if(failure instanceof OutOfMemoryError)runOnUiThread(this::dropPages);
     runOnUiThread(()->{if(serial==navSerial&&version==token){
      wanted=-1;previousPage.setEnabled(page>0);nextPage.setEnabled(page+1<count);
      previousPage.setAlpha(page>0?1:.23f);nextPage.setAlpha(page+1<count?1:.23f);
@@ -949,7 +969,7 @@ public class Home extends Chrome {
   int firstSerial=navSerial;
   pagesWorker.execute(()->{
    try(PdfRenderer pdf=reader(f);PdfRenderer.Page p=pdf.openPage(index)){
-    float s=2400f/Math.max(p.getWidth(),p.getHeight());
+    float s=(float)pageEdge/Math.max(p.getWidth(),p.getHeight());
     Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(p.getWidth()*s)),Math.max(1,Math.round(p.getHeight()*s)),Bitmap.Config.ARGB_8888);
     b.eraseColor(Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
     int bitmapWidth=b.getWidth(),bitmapHeight=b.getHeight();
@@ -1059,7 +1079,7 @@ public class Home extends Chrome {
     File bg=File.createTempFile("paperbg",".pdf",getCacheDir());temps.add(bg);
     Engine.remove(f,p,id,bg);Bitmap picture=value==null?Engine.picture(f,p,id):null;
     try(PdfRenderer pdf=reader(bg);PdfRenderer.Page pg=pdf.openPage(p)){
-     float s=2400f/Math.max(pg.getWidth(),pg.getHeight());
+     float s=(float)pageEdge/Math.max(pg.getWidth(),pg.getHeight());
      Bitmap b=Bitmap.createBitmap(Math.max(1,Math.round(s*pg.getWidth())),Math.max(1,Math.round(s*pg.getHeight())),Bitmap.Config.ARGB_8888);
      b.eraseColor(Color.WHITE);pg.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
      runOnUiThread(()->{if(token==version){preview=b;mark(value,picture,bg,o);}});
@@ -1138,7 +1158,7 @@ public class Home extends Chrome {
  void applyColors(int light,int night){
   appearancePrefs().edit().putInt("light",light).putInt("night",night).apply();recreate();
  }
- protected void onResume(){super.onResume();BookLink.visible=this;AiConnectionService.observer=liveAi;if(BookLink.keys(this).hasToken()&&!"revoked".equals(AiConnectionService.phase)&&!AiConnectionService.resumeConnection())BookLink.connect(this,null,false,false);aiTick.run();}
+ protected void onResume(){super.onResume();cachePaused=false;BookLink.visible=this;AiConnectionService.observer=liveAi;if(BookLink.keys(this).hasToken()&&!"revoked".equals(AiConnectionService.phase)&&!AiConnectionService.resumeConnection())BookLink.connect(this,null,false,false);aiTick.run();}
  protected void onPause(){if(mediaPlayer!=null)mediaPlayer.pause();aiClock.removeCallbacks(aiTick);if(AiConnectionService.observer==liveAi)AiConnectionService.observer=null;if(BookLink.visible==this)BookLink.visible=null;super.onPause();}
  void libraryGrant(File dir){
   if(BookLink.keys(this).hasToken()){BookLink.connect(this,null,true,false);return;}
